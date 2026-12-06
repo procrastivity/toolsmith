@@ -1,0 +1,31 @@
+package harness
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+)
+
+var fixtureCount int
+
+// Instrumentation exists only in the generated fixture, after real durable
+// mutation boundaries. A crash uses os.Exit, bypassing defers/kernel unlocks.
+func fixtureBoundary(name string) error {
+	fixtureCount++
+	if gate := os.Getenv("BLOCK_AT"); gate == name {
+		marker := os.Getenv("BLOCK_MARKER")
+		if err := os.WriteFile(marker, []byte(name), 0o600); err != nil { return err }
+		deadline := time.Now().Add(15*time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(marker+".release"); err == nil { return nil }
+			time.Sleep(5*time.Millisecond)
+		}
+		return fmt.Errorf("fixture gate timed out at %s", name)
+	}
+	if os.Getenv("FAIL_AT") == name || os.Getenv("FAIL_NUMBER") == strconv.Itoa(fixtureCount) {
+		if os.Getenv("CRASH") == "1" { os.Exit(99) }
+		return fmt.Errorf("injected failure after %s", name)
+	}
+	return nil
+}

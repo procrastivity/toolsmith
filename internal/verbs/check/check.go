@@ -55,7 +55,8 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 		Use:   "check [path]",
 		Short: "audit a tool repo against the mechanical ([check]) clauses of CONTRACT.md",
 		Long: "audit a tool repo against the mechanical ([check]-marked) clauses of CONTRACT.md.\n\n" +
-			"path defaults to the current directory. Findings are printed flat, one \"<clause>: <message>\" line each, exhaustively — every failing clause, never just the first.",
+			"path defaults to the current directory. Findings are printed flat, one \"<clause>: <message>\" line each, exhaustively — every failing clause, never just the first.\n\n" +
+			"C4 filesystem ownership, neighbor independence, deletion, serialization and interrupted-operation recovery are not mechanically audited. Prove them through executable lifecycle tests; a clean check is not a runtime safety verdict.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.MaximumNArgs(1)(cmd, args); err != nil {
 				return err

@@ -34,6 +34,7 @@ tool-specific answers it leaves open:
 - assets: what ships, what is encumbered (C5.4), what must be
   materialized as real files (C4.9);
 - splice targets and lifecycle hooks, if intake found any (C4.8, C4.10);
+- ownership boundaries: exclusive trees versus enumerated complete files in shared roots, mixed locations, supported historical names, and whether the loader tolerates temporary old/new-name overlap (C4.8);
 - state, if there is any that is neither config nor asset.
 
 Settle the existing flat verb surface now, before Stage 4 ports it. First
@@ -224,6 +225,8 @@ verbs are — the verb table is generated.
 Extra harnesses: `playbook/new-harness-target.md`, one sitting each.
 Splice targets, emit-only targets, and per-target variants (C4.8) get
 byte-golden tests and a one-time backup, without exception.
+
+For direct shared-directory files or mixed roots, follow that guide's component-plan path instead of extending `InstallDir` with `..` members or stamping a shared parent. One plan supplies install, doctor and receipt-based uninstall; private versioned XDG_STATE receipts and pending operations stay outside loader inputs. Supported historical scope is compiled, never inferred from old receipts. Preserve the old installer until its actual ownership and retirement procedure is understood; adopting the new path does not migrate old stamps automatically. Prove neighbor independence, scoped force, interrupted first installs/upgrades/removals and explicit recovery through generated executables in disposable HOME/XDG roots. Generic support adds no package manager, native service, reload or account prerequisite.
 
 ## Stage 7 — cutover, as a judgment call
 

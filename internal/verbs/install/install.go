@@ -41,6 +41,7 @@ import "github.com/procrastivity/toolsmith/internal/toolsmitherr"
 // registered on it (see internal/verbs/manifest for the same pattern).
 func Command(streams *iostreams.Streams, build buildinfo.Info, root *cobra.Command) *cobra.Command {
 	var force bool
+	var recoverOperation bool
 	cmd := &cobra.Command{
 		Use:   "install <harness>",
 		Short: "render and install toolsmith's self-projection into an agent harness",
@@ -53,6 +54,9 @@ func Command(streams *iostreams.Streams, build buildinfo.Info, root *cobra.Comma
 			flags := cliflags.FromContext(cmd.Context())
 
 			if len(args) == 0 {
+				if recoverOperation {
+					return toolsmitherr.New("validation.recovery-target-required", "--recover requires an explicit harness target")
+				}
 				m, err := manifest.Build(root, build)
 				if err != nil {
 					return err
@@ -78,6 +82,16 @@ func Command(streams *iostreams.Streams, build buildinfo.Info, root *cobra.Comma
 			// harnessName was already validated against registry.Names
 			// above, so Lookup is guaranteed to find it here.
 			h, _ := registry.Lookup(harnessName)
+			if h.Plan != nil {
+				dir, status, err := installPlan(h, m, force, recoverOperation, streams.Err)
+				if err != nil {
+					return err
+				}
+				return writeTargetedResult(streams, flags, harnessName, dir, status)
+			}
+			if recoverOperation {
+				return toolsmitherr.New("validation.recovery-unsupported", "--recover applies only to component-plan targets")
+			}
 
 			if !force {
 				installDir, err := h.InstallDir()
@@ -110,6 +124,7 @@ func Command(streams *iostreams.Streams, build buildinfo.Info, root *cobra.Comma
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite a target tree even if it was hand-edited or not written by toolsmith install")
+	cmd.Flags().BoolVar(&recoverOperation, "recover", false, "explicitly resume this target's recorded incomplete install after validating old/new content")
 	surface.Annotate(cmd, surface.Plumbing)
 	return cmd
 }
@@ -182,6 +197,20 @@ func installAll(streams *iostreams.Streams, flags cliflags.Flags, m manifest.Man
 	for _, h := range registry.All {
 		if !h.Available() {
 			results = append(results, harnessResult{Harness: h.Name, Status: "skipped", Reason: "not detected"})
+			continue
+		}
+		if h.Plan != nil {
+			dir, status, err := installPlan(h, m, force, false, streams.Err)
+			if err != nil {
+				var terr *toolsmitherr.Error
+				if !errors.As(err, &terr) {
+					return err
+				}
+				results = append(results, harnessResult{Harness: h.Name, Status: "refused", Error: &harnessResultError{Code: terr.Code, Message: terr.Message}})
+				refused = append(refused, h.Name)
+				continue
+			}
+			results = append(results, harnessResult{Harness: h.Name, Dir: dir, Status: status})
 			continue
 		}
 

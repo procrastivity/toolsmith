@@ -50,9 +50,10 @@ const StaleHarnessCode = "advisory.stale-harness-artifact"
 // per-target fact doctor's --json and text output carry beside findings
 // (C4.5).
 type TargetState struct {
-	Harness string        `json:"harness"`
-	Dir     string        `json:"dir"`
-	State   harness.State `json:"state"`
+	Harness    string                   `json:"harness"`
+	Dir        string                   `json:"dir"`
+	State      harness.State            `json:"state"`
+	Components []harness.ComponentState `json:"components,omitempty"`
 }
 
 // HarnessTargets derives every registered harness's drift state
@@ -89,6 +90,25 @@ func HarnessTargets(root *cobra.Command, build buildinfo.Info) ([]Finding, []Tar
 	targets := make([]TargetState, 0, len(registry.All))
 
 	for _, h := range registry.All {
+		if h.Plan != nil {
+			components, err := h.Plan(&m)
+			if err != nil {
+				return nil, nil, err
+			}
+			t, err := harness.NewTarget(h.Name, components)
+			if err != nil {
+				return nil, nil, err
+			}
+			i, err := t.Inspect()
+			if err != nil {
+				return nil, nil, err
+			}
+			targets = append(targets, TargetState{Harness: h.Name, Dir: t.Dir, State: i.State, Components: i.Components})
+			for _, f := range i.Findings {
+				findings = append(findings, Finding{Code: f.Code, Message: f.Message})
+			}
+			continue
+		}
 		dir, err := h.InstallDir()
 		if err != nil {
 			return nil, nil, err

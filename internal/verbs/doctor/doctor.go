@@ -65,6 +65,11 @@ func Command(streams *iostreams.Streams, build buildinfo.Info, root *cobra.Comma
 				if _, err := fmt.Fprintf(streams.Out, "%s: %s at %s\n", t.Harness, t.State, t.Dir); err != nil {
 					return err
 				}
+				for _, c := range t.Components {
+					if _, err := fmt.Fprintf(streams.Out, "  %s: %s at %s\n", c.ID, c.State, c.Root); err != nil {
+						return err
+					}
+				}
 			}
 			if len(findings) == 0 {
 				_, err := fmt.Fprintln(streams.Out, "no issues found")

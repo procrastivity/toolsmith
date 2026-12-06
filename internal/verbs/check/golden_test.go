@@ -433,7 +433,7 @@ func checkCases(t *testing.T) []checkCase {
 // manifestJSONLiteral is a compact, contract-conformant manifest document:
 // schemaVersion, contract, and manifest_digest all present with the exact
 // prefixes the field checks require (port spec §9.1).
-const manifestJSONLiteral = `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":6,"manifest_digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"}`
+const manifestJSONLiteral = `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":7,"manifest_digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"}`
 
 // prettyManifestJSON carries the same fields as manifestJSONLiteral,
 // MarshalIndent-spaced — port spec §9.1's condition, a pretty-printed
@@ -441,7 +441,7 @@ const manifestJSONLiteral = `{"schemaVersion":1,"contract":"toolsmith/v1","contr
 const prettyManifestJSON = `{
   "schemaVersion": 1,
   "contract": "toolsmith/v1",
-  "contractReconciledMinor": 6,
+  "contractReconciledMinor": 7,
   "manifest_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"
 }`
 
@@ -721,7 +721,7 @@ func TestGoldenCheckCLI(t *testing.T) {
 		copyFixture(t, filepath.Join(repoRootDir(), "internal", "verbs", "check", "testdata", "corpus", "toolsmith", "repo"), dir)
 
 		stdoutPath := filepath.Join(t.TempDir(), "manifest.stdout")
-		if err := os.WriteFile(stdoutPath, []byte(readCorpusFile(t, "toolsmith", "manifest.stdout")), 0o644); err != nil {
+		if err := os.WriteFile(stdoutPath, []byte(manifestJSONLiteral), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		logPath := filepath.Join(t.TempDir(), "fakego.log")
@@ -841,7 +841,7 @@ func TestCheckJSON(t *testing.T) {
 	sort.Strings(wantAudited)
 
 	t.Run("clean", func(t *testing.T) {
-		tc := findCheckCase(t, "corpus-toolsmith")
+		tc := findCheckCase(t, "probe-multicmd")
 		dir := t.TempDir()
 		tc.setup(t, dir)
 

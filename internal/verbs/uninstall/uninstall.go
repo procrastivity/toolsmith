@@ -22,6 +22,7 @@ import "github.com/procrastivity/toolsmith/internal/toolsmitherr"
 
 // Command constructs the `toolsmith uninstall <harness>` verb.
 func Command(streams *iostreams.Streams) *cobra.Command {
+	var recoverOperation bool
 	cmd := &cobra.Command{
 		Use:   "uninstall <harness>",
 		Short: "remove a previously installed harness self-projection",
@@ -30,6 +31,9 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
+				if recoverOperation {
+					return toolsmitherr.New("validation.recovery-target-required", "--recover requires an explicit harness target")
+				}
 				_, err := fmt.Fprintf(streams.Out, "available harnesses: %s\nusage: toolsmith uninstall <harness>\n", strings.Join(registry.Names, ", "))
 				return err
 			}
@@ -48,7 +52,15 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 			// harnessName was already validated against registry.Names
 			// above, so Lookup is guaranteed to find it here.
 			h, _ := registry.Lookup(harnessName)
-			dir, err := h.Uninstall()
+			var dir string
+			var err error
+			if h.Plan != nil {
+				dir, err = uninstallPlan(h, recoverOperation)
+			} else if recoverOperation {
+				return toolsmitherr.New("validation.recovery-unsupported", "--recover applies only to component-plan targets")
+			} else {
+				dir, err = h.Uninstall()
+			}
 			if err != nil {
 				return err
 			}
@@ -70,6 +82,7 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 			return err
 		},
 	}
+	cmd.Flags().BoolVar(&recoverOperation, "recover", false, "explicitly resume this target's recorded incomplete uninstall after validating old/new content")
 	surface.Annotate(cmd, surface.Plumbing)
 	return cmd
 }

@@ -1,4 +1,4 @@
-# The toolsmith contract — v1.6
+# The toolsmith contract — v1.7
 
 **Status: normative.** This document is the cross-tool contract for
 procrastivity-style CLI tools. A tool that conforms declares
@@ -178,6 +178,11 @@ marked **[check]** are mechanically verifiable.
   read the same table, so they can never disagree about what is
   installable. Registration panics on duplicates: registration is
   static program construction, not user input.
+  An opt-in component target supplies `{Name, Available, Plan}` instead:
+  one plan declares stable component IDs, explicit `tree` or `files`
+  ownership, resolved roots, allowed current/historical paths, and generated
+  bytes. All lifecycle verbs use those definitions; uninstall resolves
+  scope without rendering new output (C4.8, T40).
 - **C4.3** Per-harness packages are policy-free: they render and write.
   Refusal policy (hand-edit protection, force semantics) lives in the
   verbs. Projected artifacts are **written, never symlinked**. Only
@@ -195,6 +200,15 @@ marked **[check]** are mechanically verifiable.
   like everything else once rendered. Fixed template text in a generator
   (headings, labels, and format strings around manifest fields) is
   generated output, not hand-written content (T27).
+  File-set/mixed targets instead keep one private receipt at
+  `$XDG_STATE_HOME/<tool>/install/<harness>/.<tool>-manifest-stamp.json`
+  (`~/.local/state` fallback). It records a separately versioned format,
+  tool/target identity, tool version and per-component ID/kind/resolved
+  root/member checksums. Validate every receipt against compiled scope,
+  not the other way around; changed root bindings are incompatible.
+  Receipts are atomic, contain no secrets and imply ordinary local
+  bookkeeping, not cryptographic trust. Existing tree stamps retain
+  their layout and readers; command-manifest schema is unchanged (T40).
 - **C4.5** Drift is described with the six-state vocabulary (adopted
   from duo, T6): `current | missing | stale | modified |
   unowned_conflict | incompatible`. wip's three-way
@@ -208,6 +222,20 @@ marked **[check]** are mechanically verifiable.
   (report `current`, write nothing), binary vs stamp alone (doctor's
   advisory staleness). A version bump whose generated content is
   byte-identical is still `current`.
+  Component targets name both comparisons as disk versus receipt and
+  desired output versus receipt. Inspect only desired/receipted members
+  for `files`, but the whole exclusive root for `tree`. No receipt and
+  no desired files is `missing`; an existing desired file is
+  `unowned_conflict`, even with identical bytes. An unreadable/unsupported
+  or invalidly bound receipt is `incompatible`; changed or missing owned
+  files are `modified`; matching disk with different desired bytes or
+  membership is `stale`; matching both is `current`, with no writes
+  (including no receipt rewrite, even with force). A newly desired,
+  unreceipted existing file is a conflict on upgrade too. Component states
+  and all findings accompany the summary: precedence is `incompatible`,
+  `unowned_conflict`, `modified`, `stale`; all absent is `missing`, all
+  current is `current`, and mixed current/missing is `stale`. I/O errors
+  are errors, never proof of absence (T40).
 - **C4.7** `uninstall` removes exactly the stamped tree and refuses on
   a missing stamp or drift. `doctor` reports exhaustively — every
   instance of a condition present at the time of the run, never the
@@ -215,6 +243,14 @@ marked **[check]** are mechanically verifiable.
   levels; advisory codes never fail the run. Doctor may also collect
   garbage (orphaned generated trees) behind an injected keep-predicate
   (from duo).
+  For component targets, uninstall first validates the whole receipt
+  and inspects every component, then removes only verified recorded
+  members. An edited or missing stamped member refuses before deletion;
+  no receipt provides no deletion authority. It has no `--force`.
+  Shared roots and neighbors remain, even if the root becomes empty;
+  only empty exclusive-tree/bookkeeping directories may be removed.
+  Doctor retains flat findings and names every relevant member and
+  comparison, including incomplete operations and path-scope conflicts.
 - **C4.8** Ratified target extensions beyond plain file projection:
   - **Splice targets** (from ste9, T10): a tool may edit a foreign file
     in place only via a marker block (`<!-- BEGIN <tool> ... -->`) or,
@@ -229,12 +265,50 @@ marked **[check]** are mechanically verifiable.
   - **Per-target variants** (from ste9, T12): a projection may take
     per-harness variant selection (`--register claude=full,codex=none`
     shaped flags) when targets genuinely differ.
+  - **Shared-directory file sets and mixed targets** (T40): a `files`
+    component owns enumerated complete files, not its shared parent or
+    keys within a foreign file. It may compose with exclusive `tree`
+    components. Declare allowed current and supported historical paths;
+    a root alone is never authority over all children of a file set.
+    Reject duplicate/overlapping destinations, absolute/traversing/out-of-scope
+    members, and destination/ancestor symlinks before mutation. Do not
+    inspect unrelated shared neighbors or turn these checks into a
+    machine-wide audit. Render and inspect the entire target first;
+    known conflicts refuse before any component writes. Write regular
+    files through same-directory temporary files and atomic replacement.
+    Normal install accepts missing/stale, not modified/conflicting/invalid
+    ownership. Explicit install `--force` may overwrite regular desired
+    destinations and remove edited retired members only with a valid
+    receipt and supported scope; report affected paths and destruction
+    of edits. It never expands scope, follows links or repairs invalid
+    ownership by guessing. Legacy tree-only force behavior is unchanged.
+    Install new content before retiring verified old members. Supported
+    renames can briefly expose both names; targets whose loader cannot
+    tolerate that overlap need a target-specific transition first.
+    Persist a private durable pending record before the first mutation,
+    including old/new ownership and expected member hashes; commit the
+    completed receipt only after all filesystem changes succeed. Preserve
+    pending evidence on failure and report an incomplete outcome, never
+    success. Doctor diagnoses it; explicit `install/uninstall <harness>
+    --recover` resumes only the recorded verb after validating current
+    scope, root bindings and every member against old/new content.
+    Intervening edits refuse, even with force; changed desired output
+    requires the original binary/inputs or manual reconciliation. A
+    committed receipt with leftover pending cleanup is recognizable as
+    completed. Serialize same-tool/target mutations with a local lock
+    and report contention; independent apps need no global lock.
+    Recheck relevant content before destructive steps. This is not a
+    multi-root filesystem transaction or protection against arbitrary
+    adversarial writers; no reload, service, account or global database
+    is implied. Generated-executable tests, not static presence checks,
+    establish these lifecycle properties.
 - **C4.9** A tool may materialize a **data dir**
   (`$XDG_DATA_HOME/<tool>/...`) when assets must exist as real files —
   greppable references, line-addressed specs. The data dir is a
   generated artifact: stamped, drift-checked, owned by install/doctor
   (from ste9, T13). It is the write-side fourth location, distinct from
   the read-side asset chain (C5.1).
+  It may be an exclusive tree component in a mixed target (T40).
 - **C4.10** Lifecycle hooks are not verbs. Where a harness needs one
   (SessionStart and kin), the projection carries the smallest shim that
   invokes the binary and re-expresses no verbs.
@@ -439,6 +513,7 @@ would be invention.
 | v1.4 | C8.5, C3.9 (T32) | Verb pairs and the `alias-of` manifest field: where the `plumbing` namespace stands, a verb may register in both trees — an alias pair for the same deliverable, a split pair for different ones — and the manifest links an alias pair's porcelain member to its canonical qualified name. C4.3's projectable set is clarified, not changed: the namespace's `plumbing`-kind members. Proven by wip (D112); the clause is permissive, so every tool conforms with no change — wip as shipped, clast's own pairs decided-not-built (SURFACE.md V24 amendment), duo and ste9 shipping no namespace. |
 | v1.5 | C3.10 (T25) | The manifest records the minor its latest human reconciliation read, and the checker reports missing, invalid, future, or stale readings with every intervening version and its added clauses. This is process currency, not semantic conformance. |
 | v1.6 | C5.5 (T38) | Optional, explicitly selected project-local reads for known shipped runtime assets, ahead of the unchanged default chain. Existing tools need not implement the capability; declarations, schema, and administrative/install behavior do not change. |
+| v1.7 | C4.2, C4.4, C4.6–C4.9 (T40) | Optional explicit shared-file and mixed-component ownership, private versioned receipts, scoped force/retirement, verified uninstall and recoverable serialized mutation. Existing tree-only targets retain behavior and stamp layout; no automatic fleet migration. |
 
 A tool's declared string does not move with this table (T24) — see
 **Versioning** above.

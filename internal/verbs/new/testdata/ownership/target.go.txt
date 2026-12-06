@@ -1,0 +1,41 @@
+package registry
+
+import (
+	"os"
+	"path/filepath"
+
+	"example.com/APP/internal/harness"
+	"example.com/APP/internal/manifest"
+)
+
+// This target is compiled only into disposable generated executables. Fixture
+// controls exercise upgrades and invalid plans without adding production flags.
+func init() {
+	All = []Harness{{Name: "shared", Available: func() bool { return true }, Plan: fixturePlan}}
+	Names = namesOf(All)
+}
+
+func fixturePlan(m *manifest.Manifest) ([]harness.Component, error) {
+	root := os.Getenv("SHARED_ROOT")
+	if root == "" { root = filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "loader", "config.d") }
+	files := harness.Component{ID: "fragment", Kind: harness.Files, Root: root, Allowed: []string{"APP.yaml", "APP-next.yaml", "APP-extra.yaml"}}
+	tree := harness.Component{ID: "skill", Kind: harness.Tree, Root: filepath.Join(os.Getenv("XDG_DATA_HOME"), "APP", "skill")}
+	if m != nil {
+		files.Output = map[string][]byte{"APP.yaml": []byte("APP fragment " + os.Getenv("CONTENT"))}
+		tree.Output = map[string][]byte{"nested/skill.txt": []byte("APP skill " + os.Getenv("CONTENT"))}
+		switch os.Getenv("MEMBERSHIP") {
+		case "rename": files.Output = map[string][]byte{"APP-next.yaml": []byte("renamed APP")}
+		case "add": files.Output["APP-extra.yaml"] = []byte("extra APP")
+		case "retire": files.Output = map[string][]byte{}
+		}
+	}
+	switch os.Getenv("BAD_PLAN") {
+	case "traversal": files.Allowed = append(files.Allowed, "../escape")
+	case "absolute": files.Allowed = append(files.Allowed, "/escape")
+	case "output": if m != nil { files.Output["neighbor.yaml"] = []byte("forbidden") }
+	case "overlap": tree.Root = root
+	case "member-overlap": if m != nil { tree.Output["nested"] = []byte("collision") }
+	case "duplicate": tree.ID = files.ID
+	}
+	return []harness.Component{files, tree}, nil
+}

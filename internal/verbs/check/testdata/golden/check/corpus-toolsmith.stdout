@@ -1,2 +1,2 @@
-no findings — mechanical clauses hold for $REPO
-exit=0
+C3.10: manifest --json reconciliation is stale at v1.6; current minor is v1.7; later additions: v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); review manually with `toolsmith doc playbook/reconcile.md`
+exit=1

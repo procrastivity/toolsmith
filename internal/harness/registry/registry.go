@@ -12,17 +12,19 @@ package registry
 import (
 	"fmt"
 
+	"github.com/procrastivity/toolsmith/internal/harness"
 	"github.com/procrastivity/toolsmith/internal/harness/claudecode"
 	"github.com/procrastivity/toolsmith/internal/manifest"
 )
 
 // Harness is one row of the install/uninstall/doctor table: a harness's
 // name plus the functions that generate, install, uninstall, locate, and
-// probe its projection. Every field is required — Lookup's callers dispatch
-// through them unconditionally, in place of the N-way switches this table
-// replaces.
+// probe its projection. A component target supplies Plan and Available instead
+// of the legacy InstallDir/Generate/Install/Uninstall functions. Plan(nil)
+// resolves the same scopes/roots without rendering, for receipt-based removal.
 type Harness struct {
 	Name       string
+	Plan       func(*manifest.Manifest) ([]harness.Component, error)
 	InstallDir func() (string, error)
 	Generate   func(manifest.Manifest) (map[string][]byte, error)
 	Install    func(manifest.Manifest) (string, error)

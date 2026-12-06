@@ -1,8 +1,6 @@
 # Adding a harness target
 
-One sitting per target. The skeleton ships exactly one worked target
-(claude-code, T18) because the second target teaches nothing the first
-did not — what it costs is research about the harness, not design.
+The skeleton ships one worked exclusive-tree target (claude-code, T18). A target that needs complete files in a shared directory uses the component-plan path below; do not adapt the tree example by treating a shared parent as owned.
 
 Generalized from wip's Devin handoff, which added a sixth target to a
 tool that already had five.
@@ -17,7 +15,7 @@ a harness gets rewritten.
 
 | Question | Why it decides something |
 |---|---|
-| Which directory does the harness load from? | The install path. Prefer the **tool-owned** directory over any shared one. |
+| Which directory does the harness load from? | Use an exclusive tool-owned tree where the loader supports it; use an explicit file-set component where it requires direct shared-directory files. |
 | Is there a per-project location too? | Ignore it. `<tool> install` is host-global. |
 | What file does it want? | `SKILL.md` alone, or a skill directory plus a plugin descriptor. |
 | Does it need a runtime shim? | Only for lifecycle hooks (C4.10), and the shim re-expresses no verbs. |
@@ -31,16 +29,14 @@ tells the next reader exactly how much to trust the row.
 Two findings that look like blockers and are not:
 
 - **Overlap with an existing target.** Several harnesses read each
-  other's directories. Install into the tool-owned path anyway: the
-  stamp, uninstall, and doctor all need to be per-harness, and a shared
-  directory makes all three ambiguous.
+  other's directories. Give each target its own ownership boundary. A shared parent is safe only with explicit complete-file ownership, not a whole-tree stamp.
 - **The harness prefers another copy after install.** Record which base
   directory it reports, and move on. It is a finding, not a defect.
 
 ## 2. Write the package
 
 Copy the closest existing target's package to
-`internal/harness/<harness>/`, keeping its tests. The shape is fixed:
+`internal/harness/<harness>/`, keeping its tests. For a legacy exclusive-tree target:
 
 ```go
 const Name = "<harness>"
@@ -53,6 +49,20 @@ func Generate(manifest.Manifest) (map[string][]byte, error)
 func Install(manifest.Manifest) (string, error)
 func Uninstall() (string, error)
 ```
+
+### Shared files or multiple roots
+
+Register `{Name, Available, Plan}` instead of the legacy function set. `Plan(*manifest.Manifest) ([]harness.Component, error)` resolves every component's stable ID, `harness.Files` or `harness.Tree` kind, absolute root, and generated `Output`. A file-set component also declares `Allowed`: an explicit list of current and supported historical relative filenames. `Plan(nil)` resolves those same IDs, kinds, roots and scopes with nil output, without rendering. Uninstall uses the receipt's old members, not today's output.
+
+For example, a generic target can return a `fragment` file-set component rooted at a loader's shared `config.d`, with `Allowed: []string{"mytool.yaml", "mytool-old.yaml"}` and output only for `mytool.yaml`, alongside a `reference` tree component rooted at `$XDG_DATA_HOME/mytool/reference`. Obtain the roots from the harness's real layout with normal XDG fallbacks. The target supplies content/location, not refusal policy or write loops. Shared support validates the entire plan, inspects it and executes the verb's accepted operation.
+
+Keep retired names in `Allowed` while receipts containing them remain supported. Keep a retired component definition with empty non-nil output until its receipts no longer need support. Never populate scope from a receipt, scan shared neighbors for ownership, or make the shared parent a tree. Scope covers complete files, not YAML keys or text blocks; those remain splice targets. Overlapping destinations, traversal and destination/ancestor symlinks refuse, even with force.
+
+Component receipts are private at `$XDG_STATE_HOME/<tool>/install/<harness>/.<tool>-manifest-stamp.json` (`~/.local/state` fallback). Their format is independent of the public manifest and legacy tree stamps. Root rebinding or invalid ownership requires manual reconciliation; force cannot guess old locations. Current content writes nothing, including on version-only changes and force.
+
+Normal install refuses edits, missing stamped members and unowned destinations. `install <harness> --force` can overwrite desired regular files and remove supported receipted retired files, destroying edits; it never expands scope or traverses links. Uninstall has no force and checks every component before removing anything. It leaves shared roots and neighbors untouched. New names are installed before old names retire, so test that the loader tolerates temporary overlap before supporting a rename; otherwise define a target-specific transition.
+
+After an interrupted mutation, inspect `doctor` and the private `pending.json`. Ordinary retries, including force, refuse pending work. Explicit `install <harness> --recover` or `uninstall <harness> --recover` resumes only that recorded verb after validating every affected member against recorded old/new content and current compiled scope. Use the original binary/inputs when output changed. Intervening edits require manual reconciliation, not repeated force. Do not delete pending evidence to turn partial output into an unowned fresh install. Same-tool/target operations use a local nonblocking lock; contention reports `refusal.target-busy`. This is not a multi-root atomic transaction or a lock against arbitrary external writers.
 
 Rules the copy must keep:
 
@@ -99,9 +109,9 @@ make check                       # suite green, including the new round trip
 <tool> uninstall <harness>       # removes exactly the stamped tree
 ```
 
-Then hand-edit one generated file and re-run install: it must refuse
-(C4.6). The unit tests cover this, so a green suite plus one live
-install is enough.
+Then hand-edit one generated file and re-run install: it must refuse (C4.6). Use disposable HOME, XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_STATE_HOME roots in executable tests, as well as every target seam. No real install is required to prove the generic lifecycle.
+
+For component targets, exercise two apps in a populated shared directory, neighbor edits/removal, all six states and component summary precedence, no-write/version-only reinstall, added/retired/renamed members, bounded force, no-force uninstall, invalid receipts/root bindings/symlinks, deterministic failures at mutation and receipt boundaries, explicit recovery with intervening edits, and same-target contention. Toolsmith's `internal/verbs/new/ownership_e2e_test.go` is the generated-executable worked example. A clean `toolsmith check` does not audit these filesystem semantics; keep executable evidence beside the target.
 
 ## 5. Stay in scope
 

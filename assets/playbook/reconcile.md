@@ -40,6 +40,10 @@ each clause. A clean check is useful evidence, not a semantic auto-verdict.
 Capture exact code paths, commands, and relevant output rather than conclusions
 alone.
 
+For v1.7's optional C4 component targets, distinguish complete-file shared ownership from exclusive trees and splice edits. Inspect compiled current/historical scopes, private receipt format/owner/root validation, six-state component findings, no-write current output, bounded force/retirement, no-force uninstall, durable pending evidence, explicit recovery and same-target serialization. A neighboring shared file must never be a drift/deletion target. Reproduce invalid or forged out-of-scope receipts rather than treating their paths as authority. Test failure/recovery at actual mutation and receipt boundaries, including first install and post-commit cleanup, and preserve intervening edits. Use generated executables with disposable HOME/all XDG roots and at least two independent apps. A legacy tree-only target need not adopt this optional path or move its stamps.
+
+The checker does not mechanically audit C4 ownership, deletion, serialization or recovery. Its `audited` field deliberately excludes these clauses. Files, type declarations and a clean mechanical report cannot establish their runtime safety; record the executable evidence and any untested filesystem/platform boundaries explicitly.
+
 Use a committed `docs/<matter>/decisions.md` (or the receiving repository's
 equivalent review record) for verdicts and dispositions. Cite the contract
 version and commit reviewed. Put actual reproduction, binary invocations,
