@@ -520,6 +520,13 @@ func TestGoldenNew(t *testing.T) {
 			goldenCompare(t, filepath.Join("new", tc.name+".stdout"), blobs[0])
 			compareTrees(t, expectedTree(t, skeletonDir, tc.tool, tc.module), trees[0])
 			assertAnchors(t, trees[0], tc.module)
+			lock, err := os.ReadFile(filepath.Join(skeletonDir, "flake.lock"))
+			if err != nil {
+				t.Fatalf("reading skeleton flake.lock: %v", err)
+			}
+			if got, ok := trees[0]["flake.lock"]; !ok || !bytes.Equal(got.data, lock) {
+				t.Error("generated flake.lock is missing or differs from the skeleton's")
+			}
 			if tc.name == "hyphenated" {
 				for p, want := range map[string]string{
 					"internal/harness/claudecode/claudecode.go": `SkillsDirEnv = "DOCKER_EXTRAS_CLAUDE_SKILLS_DIR"`,

@@ -257,8 +257,10 @@ unchanged commit anyway. It needs origin reachable, because the gate
 reads `unstable` with `git ls-remote`.
 
 **First run and default branch.** The first run needs a committed
-`flake.lock`. Without one it stops with "could not read a nixpkgs rev
-from HEAD's flake.lock". The workflow and `contrib/release --unstable`
+`flake.lock`. `toolsmith new` ships one, so a new tool has it from its
+first commit. A tool that predates this, or that deleted it, stops with
+"could not read a nixpkgs rev from HEAD's flake.lock" until
+`nix flake lock` has run and the result is committed. The workflow and `contrib/release --unstable`
 assume the default branch is `main`. A tool with another default branch
 edits both.
 
