@@ -69,7 +69,18 @@ case "${1:-}" in
 		gh workflow run unstable.yml --ref main
 	fi
 	echo "Started the unstable workflow for origin/main ($(git rev-parse --short=7 refs/remotes/origin/main)). Watch it:"
-	echo "  $(git remote get-url origin | sed -e 's/\.git$//' -e 's|^git@\([^:]*\):|https://\1/|')/actions/workflows/unstable.yml"
+	# Display text only: turn origin into a web URL, or print a generic hint.
+	ORIGIN_URL=$(git remote get-url origin 2>/dev/null || true)
+	WEB_URL=$(sed -E \
+		-e 's/\.git$//' -e 's|/+$||' \
+		-e 's|^ssh://([^@/]*@)?([^/:]+)(:[0-9]+)?/|https://\2/|' \
+		-e 's|^https?://([^@/]*@)?|https://|' \
+		-e 's|^([^@/:]+@)?([^/:]+):([^/].*)$|https://\2/\3|' <<<"$ORIGIN_URL")
+	if [[ "$WEB_URL" =~ ^https://[^/]+/.+ ]]; then
+		echo "  ${WEB_URL}/actions/workflows/unstable.yml"
+	else
+		echo "  (the Actions tab of origin's repository on GitHub)"
+	fi
 	exit 0
 	;;
 esac

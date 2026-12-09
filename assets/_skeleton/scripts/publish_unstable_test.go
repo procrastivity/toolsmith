@@ -13,13 +13,14 @@ import (
 // repository for origin, so no network and no listening socket is used. A
 // fake make stops the script at its first step after the gate (make check)
 // and prints gatePassed, so each case shows only whether the gate let the
-// build start. Needs bash and git on PATH (the nix checkPhase adds git).
+// build start. Needs bash and git on PATH. The nix build never runs this test: flake.nix
+// builds only subPackages = cmd/toolname, so the checkPhase skips scripts/.
 const gatePassed = "GATE-PASSED"
 
 func TestPublishUnstableGate(t *testing.T) {
 	tests := []struct {
 		name     string
-		unstable string // "", "same", "moved", "no-source"
+		unstable string // "", "same", "moved", "bad-source", "no-source"
 		force    bool
 		wantExit int
 		want     []string
@@ -29,6 +30,7 @@ func TestPublishUnstableGate(t *testing.T) {
 		{name: "unchanged stops", unstable: "same", wantExit: 0, want: []string{"Unchanged since unstable-202601010000-abcdef0"}, notWant: []string{gatePassed}},
 		{name: "unchanged with force builds", unstable: "same", force: true, wantExit: 3, want: []string{"building anyway", gatePassed}},
 		{name: "head moved builds", unstable: "moved", wantExit: 3, want: []string{"Changed since", gatePassed}},
+		{name: "malformed SOURCE refused", unstable: "bad-source", wantExit: 1, want: []string{"no toolname <sha> line"}, notWant: []string{gatePassed, "Changed since"}},
 		{name: "foreign branch refused", unstable: "no-source", wantExit: 1, want: []string{"has no SOURCE file"}, notWant: []string{gatePassed}},
 	}
 	for _, tt := range tests {
@@ -55,6 +57,8 @@ func TestPublishUnstableGate(t *testing.T) {
 				pushUnstableFile(t, env, work, origin, "SOURCE", "toolname "+rev+"\nversion v0.0.0\nrelease "+release+"\n")
 			case "moved":
 				pushUnstableFile(t, env, work, origin, "SOURCE", "toolname "+oldRev+"\nversion v0.0.0\nrelease "+release+"\n")
+			case "bad-source":
+				pushUnstableFile(t, env, work, origin, "SOURCE", "version v0.0.0\nrelease "+release+"\n")
 			case "no-source":
 				pushUnstableFile(t, env, work, origin, "README.md", "not ours\n")
 			}

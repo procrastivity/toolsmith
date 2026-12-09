@@ -55,7 +55,10 @@ branch.
   --force    build even when unstable already has this commit
              (also TOOLSMITH_UNSTABLE_FORCE=1)
   --dry-run  build and check the flake against the local dist directory;
-             create, push and prune nothing (works outside CI)
+             create, push and prune nothing (works outside CI). It still
+             applies the change gate: on an unchanged branch it exits 0
+             without building unless --force is given. It needs origin
+             reachable (git ls-remote).
 EOF
 }
 
@@ -171,6 +174,10 @@ case "$LS_REMOTE_STATUS" in
 		exit 1
 	}
 	LAST_SHA=$(awk -v p="$PROJECT" '$1 == p { print $2 }' <<<"$SOURCE_NOW")
+	if [[ -z "$LAST_SHA" ]]; then
+		echo "error: ${BRANCH} SOURCE has no ${PROJECT} <sha> line; this script did not write it" >&2
+		exit 1
+	fi
 	LAST_RELEASE=$(awk '$1 == "release" { print $2 }' <<<"$SOURCE_NOW")
 	if [[ "$LAST_SHA" == "$SHA" ]]; then
 		if ((!FORCE)); then
