@@ -53,10 +53,12 @@ commit bin-vX.Y.Z, and pushes it as the next commit on the stable branch.
                   (for an older release, or one not made from main)
   --dry-run       stop after the build; print the rendered flake's path
   --assets-dir DIR
-                  with --dry-run only: use the files in DIR (the release
-                  binaries and SHA256SUMS, as `make cross-compile` and the
-                  release CI job write them) instead of a published
-                  release. Skips every origin, tag and stable check, and
+                  with --dry-run only: use the files in DIR instead of a
+                  published release. DIR must hold the release binaries
+                  and a SHA256SUMS over them; `make cross-compile` writes
+                  the binaries only, so add the sums, for example
+                  (cd dist && sha256sum toolname-* > SHA256SUMS), or fetch a
+                  release's assets with `gh release download`. Skips every origin, tag and stable check, and
                   takes the nixpkgs pin from HEAD's flake.lock. For testing
                   before a release exists.
 EOF
@@ -113,9 +115,10 @@ done
 [[ -z "$ASSETS_DIR" || "$DRY_RUN" == 1 ]] || usage_error "--assets-dir is only valid with --dry-run"
 VERSION=${TAG#v}
 # The bin- prefix keeps these tags out of the release namespace: the
-# Makefile's `git describe --match 'v[0-9]*'` cannot see them, and they
-# sit on commits that main's history never reaches, so git-cliff never
-# meets them either.
+# Makefile's `git describe --match 'v[0-9]*'` cannot see them (a glob matches
+# the whole tag name). git-cliff does see them: its tag_pattern is a regex,
+# and the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$ in cliff.toml is what keeps them
+# out (an unanchored v[0-9]* matches inside bin-v0.0.4 and widens the notes).
 BIN_TAG="bin-${TAG}"
 
 for tool in git curl nix nix-store sed sort; do

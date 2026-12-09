@@ -44,6 +44,21 @@ usage() {
 	exit "${1:-1}"
 }
 
+# web_url URL — print the origin URL as a credential-free https web URL, or
+# nothing when it is not a remote the script can read (a local path, say).
+# Display text only; handles scp, ssh:// (port dropped), and http(s) forms.
+web_url() {
+	local url
+	url=$(sed -E \
+		-e 's|/+$||' -e 's/\.git$//' -e 's|/+$||' \
+		-e 's|^ssh://([^@/]*@)?([^/:]+)(:[0-9]+)?/|https://\2/|' \
+		-e 's|^https?://([^@/]*@)?|https://|' \
+		-e 's|^([^@/:]+@)?([^/:]+):([^/].*)$|https://\2/\3|' <<<"$1")
+	if [[ "$url" =~ ^https://[^/]+/.+ ]]; then
+		printf '%s\n' "$url"
+	fi
+}
+
 # --- The unstable track: start its workflow and stop ---
 #
 # CI builds origin/main, not this tree, and publishes nothing from here, so
@@ -70,13 +85,8 @@ case "${1:-}" in
 	fi
 	echo "Started the unstable workflow for origin/main ($(git rev-parse --short=7 refs/remotes/origin/main)). Watch it:"
 	# Display text only: turn origin into a web URL, or print a generic hint.
-	ORIGIN_URL=$(git remote get-url origin 2>/dev/null || true)
-	WEB_URL=$(sed -E \
-		-e 's/\.git$//' -e 's|/+$||' \
-		-e 's|^ssh://([^@/]*@)?([^/:]+)(:[0-9]+)?/|https://\2/|' \
-		-e 's|^https?://([^@/]*@)?|https://|' \
-		-e 's|^([^@/:]+@)?([^/:]+):([^/].*)$|https://\2/\3|' <<<"$ORIGIN_URL")
-	if [[ "$WEB_URL" =~ ^https://[^/]+/.+ ]]; then
+	WEB_URL=$(web_url "$(git remote get-url origin 2>/dev/null || true)")
+	if [[ -n "$WEB_URL" ]]; then
 		echo "  ${WEB_URL}/actions/workflows/unstable.yml"
 	else
 		echo "  (the Actions tab of origin's repository on GitHub)"
@@ -228,11 +238,8 @@ git push --no-follow-tags origin "$TAG" || {
 	exit 1
 }
 
-WEB_URL=$(git remote get-url origin)
-WEB_URL="${WEB_URL%.git}"
-if [[ "$WEB_URL" =~ ^git@([^:]+):(.+)$ ]]; then
-	WEB_URL="https://${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
-fi
+WEB_URL=$(web_url "$(git remote get-url origin)")
+[[ -n "$WEB_URL" ]] || WEB_URL="(origin's repository page)"
 
 cat <<EOF
 

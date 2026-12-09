@@ -217,6 +217,14 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$WORK/flake" "$WORK/assets"
 
+# Read the nixpkgs pin first: a tree without a committed flake.lock must fail
+# before the build and before any prerelease exists.
+NIXPKGS_REV=$(bf_nixpkgs_rev HEAD "$WORK")
+[[ "$NIXPKGS_REV" =~ ^[0-9a-f]{40}$ ]] || {
+	echo "error: could not read a nixpkgs rev from HEAD's flake.lock" >&2
+	exit 1
+}
+
 # --- 3. Verify and build ---
 
 STAMP=$(git describe "${DESCRIBE_ARGS[@]}" 2>/dev/null || echo dev)
@@ -270,12 +278,6 @@ fi
 # Downloads anonymously (no token), as every user's nix will.
 HASH_LINES=$(bf_asset_hashes "$URL_BASE" "$WORK/assets")
 mapfile -t HASHES <<<"$HASH_LINES"
-
-NIXPKGS_REV=$(bf_nixpkgs_rev HEAD "$WORK")
-[[ "$NIXPKGS_REV" =~ ^[0-9a-f]{40}$ ]] || {
-	echo "error: could not read a nixpkgs rev from HEAD's flake.lock" >&2
-	exit 1
-}
 
 bf_render "$WORK/flake/flake.nix" \
 	"TAG=unstable ${STAMP}" "VERSION=${STAMP#v}" "URL_BASE=${URL_BASE}" \

@@ -46,6 +46,10 @@ func TestPublishUnstableGate(t *testing.T) {
 			git(t, env, work, "commit", "-q", "--allow-empty", "-m", "one")
 			oldRev := git(t, env, work, "rev-parse", "HEAD")
 			copyPublishUnstable(t, work)
+			// The script reads the nixpkgs pin before it builds anything.
+			if err := os.WriteFile(filepath.Join(work, "flake.lock"), []byte("{}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			git(t, env, work, "add", "-A")
 			git(t, env, work, "commit", "-q", "-m", "two")
 			rev := git(t, env, work, "rev-parse", "HEAD")
@@ -68,7 +72,13 @@ func TestPublishUnstableGate(t *testing.T) {
 				t.Fatal(err)
 			}
 			writeExecutable(t, filepath.Join(fakeBin, "make"), "#!/bin/sh\necho "+gatePassed+"\nexit 3\n")
-			for _, tool := range []string{"nix", "curl", "gh"} {
+			writeExecutable(t, filepath.Join(fakeBin, "nix"), `#!/bin/sh
+case "$*" in
+*fromJSON*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+*) echo "unexpected nix" >&2; exit 9 ;;
+esac
+`)
+			for _, tool := range []string{"curl", "gh"} {
 				writeExecutable(t, filepath.Join(fakeBin, tool), "#!/bin/sh\necho unexpected "+tool+" >&2\nexit 9\n")
 			}
 
@@ -299,5 +309,52 @@ esac
 	source := git(t, env, work, "--git-dir", origin, "show", "unstable:SOURCE")
 	if !strings.HasPrefix(source, "toolsmith "+rev+"\n") {
 		t.Errorf("unstable SOURCE = %q, want it to record %s", source, rev)
+	}
+}
+
+// A tree without a committed flake.lock must fail before the build and before
+// any prerelease exists, so a first run leaves nothing to clean up.
+func TestPublishUnstableMissingLockCreatesNothing(t *testing.T) {
+	root := t.TempDir()
+	env := gitTestEnv(root)
+
+	origin := filepath.Join(root, "origin.git")
+	work := filepath.Join(root, "toolsmith")
+	git(t, env, root, "init", "-q", "--bare", "-b", "main", origin)
+	git(t, env, root, "init", "-q", "-b", "main", work)
+	git(t, env, work, "remote", "add", "origin", origin)
+	copyPublishUnstable(t, work)
+	git(t, env, work, "add", "-A")
+	git(t, env, work, "commit", "-q", "-m", "one")
+	git(t, env, work, "push", "-q", "origin", "HEAD:refs/heads/main")
+
+	ghLog := filepath.Join(root, "gh.log")
+	fakeBin := filepath.Join(root, "fakebin")
+	if err := os.Mkdir(fakeBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeExecutable(t, filepath.Join(fakeBin, "make"), "#!/bin/sh\necho "+gatePassed+"\nexit 3\n")
+	writeExecutable(t, filepath.Join(fakeBin, "nix"), "#!/bin/sh\nexit 0\n")
+	writeExecutable(t, filepath.Join(fakeBin, "curl"), "#!/bin/sh\nexit 9\n")
+	writeExecutable(t, filepath.Join(fakeBin, "gh"), "#!/bin/sh\necho \"$*\" >> \"$GH_LOG\"\nexit 1\n")
+
+	cmd := exec.Command("bash", filepath.Join(work, "contrib", "publish-unstable"))
+	cmd.Dir = work
+	cmd.Env = append(env,
+		"PATH="+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"GITHUB_ACTIONS=true", "GITHUB_REF=refs/heads/main", "TOOLSMITH_DEFAULT_BRANCH=main",
+		"GITHUB_REPOSITORY=owner/toolsmith", "GH_TOKEN=fake", "GH_LOG="+ghLog)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("publish-unstable succeeded without a flake.lock:\n%s", out)
+	}
+	if !strings.Contains(string(out), "could not read a nixpkgs rev from HEAD's flake.lock") {
+		t.Errorf("output lacks the flake.lock error:\n%s", out)
+	}
+	if strings.Contains(string(out), gatePassed) {
+		t.Errorf("the build started before the flake.lock check:\n%s", out)
+	}
+	if logBytes, _ := os.ReadFile(ghLog); strings.Contains(string(logBytes), "release create") {
+		t.Errorf("a prerelease was created:\n%s", logBytes)
 	}
 }
