@@ -763,6 +763,9 @@ func unstableWorkflowMissing(workflow, upper string) []string {
 		"          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n",
 		"          " + upper + "_DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}\n",
 		"          " + upper + "_UNSTABLE_FORCE: ${{ inputs.force && '1' || '' }}\n",
+		"      keep:\n",
+		"        type: string\n",
+		"          " + upper + "_UNSTABLE_KEEP: ${{ inputs.keep }}\n",
 		"        run: nix develop --command contrib/publish-unstable\n",
 	}
 	var missing []string
@@ -793,6 +796,8 @@ func TestUnstableWorkflowAnchors(t *testing.T) {
 	// A workflow that lost the force wiring or the pinned installer is caught.
 	for _, drop := range []string{
 		"DOCKER_EXTRAS_UNSTABLE_FORCE: ${{ inputs.force && '1' || '' }}",
+		"DOCKER_EXTRAS_UNSTABLE_KEEP: ${{ inputs.keep }}",
+		"      keep:\n",
 		"diagnostic-endpoint: \"\"",
 		"cancel-in-progress: false",
 	} {

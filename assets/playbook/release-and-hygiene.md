@@ -228,7 +228,9 @@ first-party dependency moves: the gate is one marked block, and the
 extra input goes in as one more `SOURCE` line.
 
 **Pruning.** Only the newest 10 builds stay (`TOOLNAME_UNSTABLE_KEEP`
-changes the number). A pin to an old `unstable` rev stops working once
+changes the number). A manual run can set it: the workflow's `keep`
+input, or `contrib/release --unstable --keep N`. A low number prunes
+older builds at once. A pin to an old `unstable` rev stops working once
 its prerelease is pruned, because the flake fetches from that
 prerelease. A durable pin uses `stable` or a `bin-vX.Y.Z` tag.
 
