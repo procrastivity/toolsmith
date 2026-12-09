@@ -287,6 +287,40 @@ that spanned several releases. The anchored form excludes them. The
 Makefile `--match 'v[0-9]*'` check is unchanged: `git describe --match`
 uses a glob, which `bin-v...` tags do not match.
 
+**Amended by T42 (partial reversal).** When the repo has `bin-v*` tags,
+the legacy unanchored `tag_pattern = "v[0-9]*"` is now a C6.2 finding, on
+both forges. The release-notes bug above happened in xmr: every release
+body from v0.1.1 to v0.1.7 spanned every earlier release. When the repo
+has no `bin-v*` tags, the tolerance described here stays. Stage 5 of
+the `gitlab-forge` Matter implements the change.
+
+### D10 — `check` audits the forge whose files exist
+
+Added by T42 (`gitlab-forge`, Stage 1; Stage 5 implements it). No oracle
+exists, so no gate carries it.
+
+**Before.** The C1.1 and C6.5 audits read only `.github/workflows/`. A
+repo with no such directory reports `C6.5: no .github/workflows/<file>`
+for each workflow file.
+
+**After.** `check` audits each forge whose files exist:
+
+- `.github/workflows/` present and `.gitlab-ci.yml` absent: the GitHub
+  audit only, with today's findings and wording.
+- `.gitlab-ci.yml` present and `.github/workflows/` absent: the GitLab
+  audit only (C1.1 `CGO_ENABLED`; C6.5 `nix develop … --command` framing,
+  with `--profile` allowed; every `image:` pinned by `@sha256:`).
+- Both present: both audits.
+- Neither present: today's findings and wording, so the goldens hold.
+
+**Why.** A GitLab tool has no `.github/workflows/`, so the old audit
+reported a false C6.5 finding against a conformant tree (T42, D4 in
+`docs/gitlab-forge/decisions.md`). The rule is the one in §1: diverge
+from an accident that misreports conformance.
+
+**D11 is reserved** for the C6.2 describe pair (Stage 6 of the same
+Matter).
+
 ---
 
 ## 3. Reproduced on purpose
