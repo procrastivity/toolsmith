@@ -10,6 +10,9 @@
 # disagree with the tag it was built from. The tag sits on an ordinary
 # commit; this script creates no commit of its own.
 #
+# `contrib/release --unstable` (or --force-unstable) instead starts the
+# unstable track's workflow for origin/main and releases nothing.
+#
 # A release from main then runs contrib/promote-stable. It waits until CI
 # has published the release binaries, then writes a generated flake that
 # installs them, tags it `bin-vX.Y.Z`, and moves the `stable` branch to it,
@@ -26,6 +29,7 @@ DIST=${DIST:-dist}
 
 usage() {
 	echo "Usage: contrib/release --major | --minor | --patch | vX.Y.Z"
+	echo "       contrib/release --unstable | --force-unstable"
 	echo
 	echo "Runs pre-commit, make check and make race, generates the release notes with git-cliff,"
 	echo "tags the current commit with the notes as the annotated tag"
@@ -33,14 +37,49 @@ usage() {
 	echo "release from the tag push). A release from main then waits for"
 	echo "the release binaries, tags their nix flake bin-vX.Y.Z, and moves"
 	echo "the stable branch to it."
-	exit 1
+	echo
+	echo "--unstable starts the unstable track workflow on GitHub for origin's"
+	echo "main (gh workflow run unstable.yml); --force-unstable builds even when"
+	echo "unstable already has that commit. Neither tags or pushes anything."
+	exit "${1:-1}"
 }
+
+# --- The unstable track: start its workflow and stop ---
+#
+# CI builds origin/main, not this tree, and publishes nothing from here, so
+# none of the release steps below apply.
+case "${1:-}" in
+--unstable | --force-unstable)
+	(($# == 1)) || usage
+	command -v gh >/dev/null || {
+		echo "error: 'gh' not found on PATH" >&2
+		exit 1
+	}
+	git fetch -q --no-tags origin "+refs/heads/main:refs/remotes/origin/main" || {
+		echo "error: could not fetch origin/main" >&2
+		exit 1
+	}
+	if git rev-parse -q --verify refs/heads/main >/dev/null &&
+		[[ "$(git rev-list --count refs/remotes/origin/main..refs/heads/main)" -gt 0 ]]; then
+		echo "warning: local main is ahead of origin/main; the workflow builds origin/main, not this tree" >&2
+	fi
+	if [[ "$1" == --force-unstable ]]; then
+		gh workflow run unstable.yml --ref main -f force=true
+	else
+		gh workflow run unstable.yml --ref main
+	fi
+	echo "Started the unstable workflow for origin/main ($(git rev-parse --short=7 refs/remotes/origin/main)). Watch it:"
+	echo "  $(git remote get-url origin | sed -e 's/\.git$//' -e 's|^git@\([^:]*\):|https://\1/|')/actions/workflows/unstable.yml"
+	exit 0
+	;;
+esac
 
 # --- Parse arguments ---
 
 BUMP=""
 EXPLICIT_TAG=""
 case "${1:-}" in
+-h | --help) usage 0 ;;
 --major | --minor | --patch) BUMP="${1#--}" ;;
 v[0-9]*)
 	# Must match cliff.toml's tag_pattern and the Makefile's --match glob,
@@ -50,6 +89,7 @@ v[0-9]*)
 	;;
 *) usage ;;
 esac
+(($# == 1)) || usage
 
 # --- Preconditions ---
 

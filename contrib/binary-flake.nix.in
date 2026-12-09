@@ -1,7 +1,8 @@
 {
   # Generated from contrib/binary-flake.nix.in on main by
-  # contrib/promote-stable, once per release. Do not edit.
-  description = "toolsmith @TAG@, prebuilt release binaries";
+  # contrib/promote-stable (stable, bin-vX.Y.Z; once per release) and
+  # contrib/publish-unstable (unstable; once per build). Do not edit.
+  description = "toolsmith @TAG@, prebuilt binaries";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/@NIXPKGS_REV@";
 
@@ -9,7 +10,7 @@
     let
       version = "@VERSION@";
 
-      # The release publishes these binaries and no others, so other
+      # Each build publishes these binaries and no others, so other
       # systems get no package here. To build from source, use the flake
       # on main or at a release tag instead of this branch.
       assets = {

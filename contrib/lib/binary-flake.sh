@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # contrib/lib/binary-flake.sh — shared steps for the generated binary-only
-# flakes that contrib/promote-stable writes (stable, bin-vX.Y.Z). Source it;
+# flakes that contrib/promote-stable (stable, bin-vX.Y.Z) and
+# contrib/publish-unstable (unstable) write. Source it;
 # it defines functions and two tables and runs nothing.
 #
 # Each function takes its inputs as arguments and writes only inside the
