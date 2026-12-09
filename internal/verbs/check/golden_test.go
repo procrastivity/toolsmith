@@ -372,7 +372,7 @@ func checkCases(t *testing.T) []checkCase {
 		setup: generateC62NoMakefileProbe,
 		invariant: func(t *testing.T, stdout string) {
 			t.Helper()
-			if !strings.Contains(stdout, `cliff.toml tag_pattern is not "v[0-9]*"`) {
+			if !strings.Contains(stdout, `cliff.toml tag_pattern is neither "v[0-9]*" nor the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$`) {
 				t.Errorf("port spec §9.6 (step-18): a cliff.toml-only repo did not audit the C6.2 tag_pattern condition:\n%s", stdout)
 			}
 		},

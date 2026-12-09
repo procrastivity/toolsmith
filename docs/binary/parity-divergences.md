@@ -267,6 +267,26 @@ calls are for — the branch name, the commit message, and the tree hash
 the commit points at. A tree hash is content-derived, so equal hashes
 mean both implementations committed the same tree.
 
+### D9 — `check` accepts the anchored `tag_pattern` as well as the legacy one
+
+Added after cutover; the oracle was already gone, so no gate carries it.
+
+**Oracle.** C6.2 accepts one `cliff.toml` line:
+`tag_pattern = "v[0-9]*"`, with optional spaces around `=`.
+
+**Port.** The same line still passes. So do
+`tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"` (TOML basic string) and
+`tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'` (TOML literal string). Any
+other value reports the C6.2 finding, whose message now names both forms:
+`cliff.toml tag_pattern is neither "v[0-9]*" nor the anchored
+^v[0-9]+\.[0-9]+\.[0-9]+$`.
+
+**Why.** The legacy pattern is unanchored, so it also matches the
+`bin-vX.Y.Z` tags the release kit writes, and git-cliff produced notes
+that spanned several releases. The anchored form excludes them. The
+Makefile `--match 'v[0-9]*'` check is unchanged: `git describe --match`
+uses a glob, which `bin-v...` tags do not match.
+
 ---
 
 ## 3. Reproduced on purpose

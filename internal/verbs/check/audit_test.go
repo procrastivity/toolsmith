@@ -72,7 +72,7 @@ func TestAudit_MultipleCmdEntries(t *testing.T) {
 func TestAudit_TagNamespace(t *testing.T) {
 	noCliff := Finding{"C6.2", "no cliff.toml (no tag_pattern for git describe --match to agree with)"}
 	badMakefile := Finding{"C6.2", "Makefile git describe lacks --match 'v[0-9]*'"}
-	badCliff := Finding{"C6.2", `cliff.toml tag_pattern is not "v[0-9]*"`}
+	badCliff := Finding{"C6.2", cliffPatternFinding}
 
 	tests := []struct {
 		name      string
@@ -97,6 +97,26 @@ func TestAudit_TagNamespace(t *testing.T) {
 			makefile:  nil,
 			cliffToml: strPtr(`tag_pattern = "v[0-9]*"` + "\n"),
 			want:      nil,
+		},
+		{
+			name:      "cliff.toml only, anchored basic string: no findings",
+			cliffToml: strPtr(`tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"` + "\n"),
+			want:      nil,
+		},
+		{
+			name:      "cliff.toml only, anchored literal string: no findings",
+			cliffToml: strPtr(`tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'` + "\n"),
+			want:      nil,
+		},
+		{
+			name:      "cliff.toml only, anchored near miss: tag_pattern finding",
+			cliffToml: strPtr(`tag_pattern = "^v[0-9]+"` + "\n"),
+			want:      []Finding{badCliff},
+		},
+		{
+			name:      "cliff.toml only, single backslashes in a basic string: tag_pattern finding",
+			cliffToml: strPtr(`tag_pattern = "^v[0-9]+\.[0-9]+\.[0-9]+$"` + "\n"),
+			want:      []Finding{badCliff},
 		},
 		{
 			name:      "neither file: only the no-cliff finding",
