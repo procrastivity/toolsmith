@@ -85,6 +85,16 @@ hold a generated flake that installs the release's prebuilt binary, so
 Nix compiles nothing. `contrib/promote-stable` writes them after each
 release. The `vX.Y.Z` tags and `main` build from source.
 
+To follow `main` between releases, install the newest unstable build
+(a prebuilt binary, not a release):
+
+```sh
+nix profile install 'github:procrastivity/toolsmith?ref=unstable'
+```
+
+Only the newest 10 unstable builds stay downloadable, so pin `stable` or a
+`bin-vX.Y.Z` tag when a pin must last.
+
 ## Two entry modes
 
 - **Migrating something that exists** — a Claude skill, a plugin, a

@@ -20,6 +20,12 @@ Both hold a generated flake that installs the release's prebuilt binary
 `contrib/promote-stable` writes them after each release. The `vX.Y.Z`
 tags and `main` build from source.
 
+To follow `main` between releases, install the newest unstable build (a
+prebuilt binary, not a release):
+`nix profile install 'github:OWNER/toolname?ref=unstable'`. Only the
+newest 10 unstable builds stay downloadable, so pin `stable` or a
+`bin-vX.Y.Z` tag when a pin must last.
+
 The installer puts the `toolname` binary in `~/.local/bin` by default.
 Installing the binary is separate from projecting its skills into a
 harness; once the binary is on `PATH`, run:
