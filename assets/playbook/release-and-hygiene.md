@@ -168,16 +168,29 @@ deletion).
 
 **Forge detection.** `promote-stable` reads the forge from origin's host:
 `github.com` is GitHub; `gitlab.*`, `*.gitlab.*` and `gitlab-*` are
-GitLab. Any other host is an error until you set one of these:
+GitLab. Any other host is an error, unless one of these applies:
 
-- `TOOLNAME_FORGE=github|gitlab` names the forge;
+- `TOOLNAME_FORGE=github|gitlab` names the forge, whatever the host;
 - `TOOLNAME_FORGE_HOST` replaces the host parsed from origin (an ssh
-  alias, for example);
-- `TOOLNAME_REPO_PATH` replaces the `owner/repo` path.
+  alias, for example), and the replacement is a host the script
+  recognizes.
+
+`TOOLNAME_REPO_PATH` replaces the `owner/repo` path only. It does not
+choose the forge, so it does not by itself clear the error.
 
 **Dry run.** `contrib/promote-stable --dry-run --assets-dir DIR vX.Y.Z`
 renders the flake and builds it from the binaries in `DIR`. It needs no
 forge and pushes nothing. Use it to test the template or the script.
+`DIR` must hold the release binaries and a `SHA256SUMS` over them.
+`make cross-compile` writes the binaries only, so add the sums:
+
+```
+make cross-compile
+(cd dist && sha256sum toolname-* > SHA256SUMS)
+contrib/promote-stable --dry-run --assets-dir dist vX.Y.Z
+```
+
+Or download a release's assets with `gh release download vX.Y.Z --dir DIR`.
 
 ## Unstable track
 
@@ -207,7 +220,7 @@ nix profile install 'github:OWNER/toolname?ref=unstable'
 
 **The change gate and `SOURCE`.** The `unstable` tree holds a `SOURCE`
 file: `toolname <sha>`, `version <stamp>`, `release <prerelease>`. The
-gate compares the first line with `main`'s HEAD. A run on a commit that
+gate matches the `toolname <sha>` line, wherever it sits in the file, against `main`'s HEAD. A run on a commit that
 `unstable` already records exits 0 and builds nothing. `--force` (or
 `TOOLNAME_UNSTABLE_FORCE=1`) builds anyway. A tool may widen the gate in
 its own copy of `publish-unstable`, for example to rebuild when a
@@ -223,9 +236,11 @@ prerelease. A durable pin uses `stable` or a `bin-vX.Y.Z` tag.
 contents: write` and the default `GITHUB_TOKEN`. Set the forge rules so
 that this token can still do its work:
 
-- `stable` and `unstable`: block deletion and force push only. Do not
-  require a pull request or status checks, or the workflow's
-  fast-forward push fails;
+- `unstable`: the rules for `stable` above (no force push, no deletion),
+  and nothing more. The workflow pushes `unstable` with its own token, so
+  a required pull request or status check makes its fast-forward push
+  fail. (`stable` is pushed by `promote-stable` from a maintainer machine,
+  not by the workflow.)
 - `v*` and `bin-v*` tags: block deletion, force and update;
 - `unstable-*` tags: leave unprotected, so pruning can delete them.
 
@@ -249,12 +264,12 @@ edits both.
 days without repository activity. A quiet tool's `unstable` then stops
 moving; re-enable the workflow from the Actions tab.
 
-**GitLab.** The script publishes to the GitHub release API, so it is
-GitHub only. A GitLab-hosted tool keeps the same shape and changes one
-step: the publish step uploads the binaries as a generic package
-instead of a GitHub prerelease, and prunes old packages instead of
-prereleases. The gate, `SOURCE`, the binary flake, the fast-forward of
-`unstable` and the retention count are host-neutral.
+**GitLab.** The script and `unstable.yml` are GitHub only. A GitLab-hosted
+tool keeps the gate, `SOURCE`, the binary flake, the fast-forward of
+`unstable` and the prune logic. It replaces the CI guards
+(`GITHUB_ACTIONS`, `GITHUB_REF`, `GH_TOKEN`), the origin parsing, the
+upload, list and delete calls (with a generic package), the download URL
+and install-ref text, and the workflow (with a scheduled pipeline).
 
 ## CI never publishes
 
@@ -264,8 +279,8 @@ and CI run the same tools at the same versions. `release.yml` runs the
 same gate (pre-commit, `make check`, `make race`) before it builds.
 `ci.yml` never publishes (C6.5 names it). Publishing lives only in the
 tag-triggered `release.yml`, with one exception: `unstable.yml` also
-publishes, as the track above describes. It writes no release tag and no
-Latest release, and it publishes only from the default branch. One code
+publishes, as the track above describes. It writes no `v` tag (it does create an `unstable-*` tag with each
+prerelease) and no Latest release, and it publishes only from the default branch. One code
 path writes releases.
 
 **Actions are SHA-pinned** (C6.5). A tag on a third-party action is a
@@ -285,9 +300,13 @@ tool adopts them through its own audit (T17). When you audit a tool, list
 the ones it lacks:
 
 - no stable track and no `bin-` tags (no `contrib/promote-stable`);
+- the old stable kit: `contrib/stable-flake.nix.in` and no
+  `contrib/lib/binary-flake.sh`. It lacks the forge overrides, the
+  `--assets-dir` dry run, and the stale-branch refusal and tag cleanup in
+  `contrib/release`;
 - no unstable track (`contrib/publish-unstable` and `unstable.yml`);
-- an unanchored cliff `tag_pattern`: release notes are silently wrong
-  once `bin-` tags exist;
+- an unanchored cliff `tag_pattern` (the legacy `v[0-9]*`): `check` still
+  accepts it, but it lets `bin-` tags widen the release notes, silently;
 - installer steps without `diagnostic-endpoint: ""`: the installer's
   post-job diagnostics upload can time out and fail a job whose real
   work passed.
