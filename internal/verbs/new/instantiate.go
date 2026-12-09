@@ -3,6 +3,7 @@ package new
 import (
 	"bytes"
 	"fmt"
+	"go/format"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -181,15 +182,21 @@ func validateName(name string) error {
 	return nil
 }
 
-// instantiate writes the skeleton out as p.name. It follows the oracle's
-// operation order (port spec §4.2) with one structural difference: the
-// oracle copies the tree and then renames paths and rewrites contents in
-// place, while this writes each file once, straight to its final path with
-// its final contents. The result is the same tree; there is no intermediate
-// state on disk for a reader to see, and no second pass over files that
-// were just written.
-func instantiate(p params, skeleton fs.FS, embedded bool) error {
-	return fs.WalkDir(skeleton, ".", func(rel string, d fs.DirEntry, err error) error {
+// renderedFile is one skeleton file with its final destination, mode, and
+// contents.
+type renderedFile struct {
+	rel  string
+	dest string
+	mode os.FileMode
+	data []byte
+}
+
+// renderTree substitutes and formats every skeleton file in memory, before
+// anything is written or `git init` runs, so a file that fails to render
+// leaves nothing behind. The skeleton is small; holding it is cheap.
+func renderTree(p params, skeleton fs.FS, embedded bool) ([]renderedFile, error) {
+	var files []renderedFile
+	err := fs.WalkDir(skeleton, ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -201,21 +208,43 @@ func instantiate(p params, skeleton fs.FS, embedded bool) error {
 		if err != nil {
 			return internalErr("reading skeleton file %q: %v", rel, err)
 		}
-
-		dest := filepath.Join(p.targetDir, filepath.FromSlash(destPath(rel, p.name, p.goName)))
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			return internalErr("creating %q: %v", filepath.Dir(dest), err)
-		}
-
 		mode, err := destMode(skeleton, rel, data, embedded)
 		if err != nil {
 			return err
+		}
+		out, err := render(rel, data, p)
+		if err != nil {
+			return err
+		}
+		files = append(files, renderedFile{
+			rel:  rel,
+			dest: filepath.Join(p.targetDir, filepath.FromSlash(destPath(rel, p.name, p.goName))),
+			mode: mode,
+			data: out,
+		})
+		return nil
+	})
+	return files, err
+}
+
+// instantiate writes the rendered skeleton out as p.name. It follows the
+// oracle's operation order (port spec §4.2) with one structural difference:
+// the oracle copies the tree and then renames paths and rewrites contents in
+// place, while this writes each file once, straight to its final path with
+// its final contents. The result is the same tree; there is no intermediate
+// state on disk for a reader to see, and no second pass over files that
+// were just written.
+func instantiate(p params, files []renderedFile) error {
+	for _, f := range files {
+		rel, dest, mode, out := f.rel, f.dest, f.mode, f.data
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return internalErr("creating %q: %v", filepath.Dir(dest), err)
 		}
 		if p.inPlace {
 			if preserveInPlace(rel) {
 				if info, err := os.Lstat(dest); err == nil {
 					if info.Mode().IsRegular() {
-						return nil
+						continue
 					}
 					return toolsmitherr.New("refusal.target-exists", fmt.Sprintf("%s already exists; refusing to overwrite a skeleton path", dest))
 				} else if !os.IsNotExist(err) {
@@ -226,18 +255,37 @@ func instantiate(p params, skeleton fs.FS, embedded bool) error {
 			if err != nil {
 				return internalErr("creating %q: %v", dest, err)
 			}
-			if _, err := file.Write(substitute(data, p)); err != nil {
+			if _, err := file.Write(out); err != nil {
 				_ = file.Close()
 				return internalErr("writing %q: %v", dest, err)
 			}
 			if err := file.Close(); err != nil {
 				return internalErr("closing %q: %v", dest, err)
 			}
-		} else if err := os.WriteFile(dest, substitute(data, p), mode); err != nil {
+		} else if err := os.WriteFile(dest, out, mode); err != nil {
 			return internalErr("writing %q: %v", dest, err)
 		}
-		return nil
-	})
+	}
+	return nil
+}
+
+// render substitutes the placeholders and, for compiled Go source, formats
+// the result. The skeleton's import blocks are sorted for the placeholder
+// identifier toolnameerr; a real name (demoapperr) can sort elsewhere, so
+// the substituted file would be out of order and fail gofumpt. format.Source
+// sorts import specs within each block. Only files ending in .go are
+// formatted: templates such as go.mod.tmpl are not Go source. A formatting
+// error fails the verb instead of writing a broken file.
+func render(rel string, data []byte, p params) ([]byte, error) {
+	out := substitute(data, p)
+	if !strings.HasSuffix(rel, ".go") {
+		return out, nil
+	}
+	formatted, err := format.Source(out)
+	if err != nil {
+		return nil, internalErr("formatting generated %q: %v", rel, err)
+	}
+	return formatted, nil
 }
 
 // destPath maps a skeleton-relative path to its path in the instantiated

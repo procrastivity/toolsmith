@@ -9,6 +9,10 @@
 # directory with the `new` verb, then lint, build, vet, and test the result. A
 # green smoke run means the next tool bootstraps green too.
 #
+# The tool is named aardvark so its <name>err import sorts before the other
+# chassis imports; a late-sorting name would hide import-order bugs from
+# gofumpt.
+#
 # The skeleton instantiated here must be the one this working tree embeds,
 # so the verb runs with XDG_CONFIG_HOME pointed at an empty directory: a
 # $XDG_CONFIG_HOME/toolsmith override on this host would otherwise shadow
@@ -19,7 +23,7 @@
 smoke: build
 	rm -rf tmp/smoke tmp/smoke-xdg-config
 	mkdir -p tmp/smoke-xdg-config
-	XDG_CONFIG_HOME=$(CURDIR)/tmp/smoke-xdg-config bin/toolsmith new smoke --dir tmp/smoke --no-git
+	XDG_CONFIG_HOME=$(CURDIR)/tmp/smoke-xdg-config bin/toolsmith new aardvark --dir tmp/smoke --no-git
 	cd tmp/smoke && make lint && CGO_ENABLED=0 go build ./... && go vet ./... && go test ./...
 
 check: smoke

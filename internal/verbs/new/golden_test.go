@@ -21,6 +21,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/format"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -307,8 +308,16 @@ func expectedTree(t *testing.T, skeletonDir, name, module string) map[string]tre
 			return err
 		}
 		dest := destPathModel(rel, name)
+		content := substituteModel(data, module, name, upper)
+		if strings.HasSuffix(rel, ".go") {
+			// Generated Go is formatted, so imports sort for the real name.
+			content, err = format.Source(content)
+			if err != nil {
+				return fmt.Errorf("formatting %s: %w", rel, err)
+			}
+		}
 		out[dest] = treeEntry{
-			data: substituteModel(data, module, name, upper),
+			data: content,
 			exec: info.Mode().Perm()&0o111 != 0,
 		}
 		return nil
@@ -511,6 +520,13 @@ func TestGoldenNew(t *testing.T) {
 			goldenCompare(t, filepath.Join("new", tc.name+".stdout"), blobs[0])
 			compareTrees(t, expectedTree(t, skeletonDir, tc.tool, tc.module), trees[0])
 			assertAnchors(t, trees[0], tc.module)
+			lock, err := os.ReadFile(filepath.Join(skeletonDir, "flake.lock"))
+			if err != nil {
+				t.Fatalf("reading skeleton flake.lock: %v", err)
+			}
+			if got, ok := trees[0]["flake.lock"]; !ok || !bytes.Equal(got.data, lock) {
+				t.Error("generated flake.lock is missing or differs from the skeleton's")
+			}
 			if tc.name == "hyphenated" {
 				for p, want := range map[string]string{
 					"internal/harness/claudecode/claudecode.go": `SkillsDirEnv = "DOCKER_EXTRAS_CLAUDE_SKILLS_DIR"`,
@@ -763,6 +779,9 @@ func unstableWorkflowMissing(workflow, upper string) []string {
 		"          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n",
 		"          " + upper + "_DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}\n",
 		"          " + upper + "_UNSTABLE_FORCE: ${{ inputs.force && '1' || '' }}\n",
+		"      keep:\n",
+		"        type: string\n",
+		"          " + upper + "_UNSTABLE_KEEP: ${{ inputs.keep }}\n",
 		"        run: nix develop --command contrib/publish-unstable\n",
 	}
 	var missing []string
@@ -793,6 +812,8 @@ func TestUnstableWorkflowAnchors(t *testing.T) {
 	// A workflow that lost the force wiring or the pinned installer is caught.
 	for _, drop := range []string{
 		"DOCKER_EXTRAS_UNSTABLE_FORCE: ${{ inputs.force && '1' || '' }}",
+		"DOCKER_EXTRAS_UNSTABLE_KEEP: ${{ inputs.keep }}",
+		"      keep:\n",
 		"diagnostic-endpoint: \"\"",
 		"cancel-in-progress: false",
 	} {

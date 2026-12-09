@@ -261,7 +261,9 @@ esac
 		"PATH="+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"GITHUB_ACTIONS=true", "GITHUB_REF=refs/heads/main", "TOOLNAME_DEFAULT_BRANCH=main",
 		"GITHUB_REPOSITORY=owner/toolname", "GH_TOKEN=fake",
-		"GH_LOG="+ghLog, "GH_RELEASES="+listFile)
+		"GH_LOG="+ghLog, "GH_RELEASES="+listFile,
+		// Empty means the default of 10, not an error.
+		"TOOLNAME_UNSTABLE_KEEP=")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("publish-unstable: %v\n%s", err, out)
@@ -356,5 +358,58 @@ func TestPublishUnstableMissingLockCreatesNothing(t *testing.T) {
 	}
 	if logBytes, _ := os.ReadFile(ghLog); strings.Contains(string(logBytes), "release create") {
 		t.Errorf("a prerelease was created:\n%s", logBytes)
+	}
+}
+
+// A bad keep count must fail before make runs and before any gh call, so it
+// can never publish, and an empty one must not be mistaken for a bad one.
+func TestPublishUnstableRejectsBadKeep(t *testing.T) {
+	for _, keep := range []string{"0", "-1", "abc", "1.5", "10x"} {
+		t.Run(keep, func(t *testing.T) {
+			root := t.TempDir()
+			env := gitTestEnv(root)
+
+			origin := filepath.Join(root, "origin.git")
+			work := filepath.Join(root, "toolname")
+			git(t, env, root, "init", "-q", "--bare", "-b", "main", origin)
+			git(t, env, root, "init", "-q", "-b", "main", work)
+			git(t, env, work, "remote", "add", "origin", origin)
+			copyPublishUnstable(t, work)
+			git(t, env, work, "add", "-A")
+			git(t, env, work, "commit", "-q", "-m", "one")
+			git(t, env, work, "push", "-q", "origin", "HEAD:refs/heads/main")
+
+			ghLog := filepath.Join(root, "gh.log")
+			fakeBin := filepath.Join(root, "fakebin")
+			if err := os.Mkdir(fakeBin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeExecutable(t, filepath.Join(fakeBin, "make"), "#!/bin/sh\necho "+gatePassed+"\nexit 3\n")
+			writeExecutable(t, filepath.Join(fakeBin, "nix"), "#!/bin/sh\nexit 0\n")
+			writeExecutable(t, filepath.Join(fakeBin, "curl"), "#!/bin/sh\nexit 9\n")
+			writeExecutable(t, filepath.Join(fakeBin, "gh"), "#!/bin/sh\necho \"$*\" >> \"$GH_LOG\"\nexit 1\n")
+
+			cmd := exec.Command("bash", filepath.Join(work, "contrib", "publish-unstable"))
+			cmd.Dir = work
+			cmd.Env = append(env,
+				"PATH="+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"GITHUB_ACTIONS=true", "GITHUB_REF=refs/heads/main", "TOOLNAME_DEFAULT_BRANCH=main",
+				"GITHUB_REPOSITORY=owner/toolname", "GH_TOKEN=fake", "GH_LOG="+ghLog,
+				"TOOLNAME_UNSTABLE_KEEP="+keep)
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Fatalf("publish-unstable accepted TOOLNAME_UNSTABLE_KEEP=%s:\n%s", keep, out)
+			}
+			if !strings.Contains(string(out), "TOOLNAME_UNSTABLE_KEEP must be a positive number") {
+				t.Errorf("output lacks the keep error:\n%s", out)
+			}
+			if strings.Contains(string(out), gatePassed) {
+				t.Errorf("make ran before the keep check:\n%s", out)
+			}
+			if _, err := os.Stat(ghLog); err == nil {
+				logBytes, _ := os.ReadFile(ghLog)
+				t.Errorf("gh was called before the keep check:\n%s", logBytes)
+			}
+		})
 	}
 }

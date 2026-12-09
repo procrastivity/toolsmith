@@ -228,7 +228,9 @@ first-party dependency moves: the gate is one marked block, and the
 extra input goes in as one more `SOURCE` line.
 
 **Pruning.** Only the newest 10 builds stay (`TOOLNAME_UNSTABLE_KEEP`
-changes the number). A pin to an old `unstable` rev stops working once
+changes the number). A manual run can set it: the workflow's `keep`
+input, or `contrib/release --unstable --keep N`. A low number prunes
+older builds at once. A pin to an old `unstable` rev stops working once
 its prerelease is pruned, because the flake fetches from that
 prerelease. A durable pin uses `stable` or a `bin-vX.Y.Z` tag.
 
@@ -255,8 +257,10 @@ unchanged commit anyway. It needs origin reachable, because the gate
 reads `unstable` with `git ls-remote`.
 
 **First run and default branch.** The first run needs a committed
-`flake.lock`. Without one it stops with "could not read a nixpkgs rev
-from HEAD's flake.lock". The workflow and `contrib/release --unstable`
+`flake.lock`. `toolsmith new` ships one, so a new tool has it from its
+first commit. A tool that predates this, or that deleted it, stops with
+"could not read a nixpkgs rev from HEAD's flake.lock" until
+`nix flake lock` has run and the result is committed. The workflow and `contrib/release --unstable`
 assume the default branch is `main`. A tool with another default branch
 edits both.
 

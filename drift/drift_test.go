@@ -466,7 +466,6 @@ var rootPathExemptions = []pathExemption{
 	{prefix: "docs/lineage/", reason: "lineage records behind toolsmith's own T-decisions (C7.1's neighborhood); a tool writes its own"},
 	{prefix: "evidence/", reason: "toolsmith's own verification records (C7.3); the skeleton ships no evidence"},
 	{prefix: "drift/", reason: "this gate; it compares toolsmith against the skeleton and has no meaning inside a generated tool"},
-	{prefix: "flake.lock", reason: "per-repo nix lock; the skeleton ships none so each tool resolves nixpkgs when it is created instead of inheriting toolsmith's pin"},
 	{prefix: "toolname.mk", reason: "toolsmith.mk (substituted key): the make target only toolsmith needs (smoke), split out so Makefile stays a pure substitution"},
 	{prefix: "vendor/", reason: "go mod vendor output for toolsmith's own dependency set; the skeleton ships no go.sum of its own to vendor, so a generated tool runs go mod vendor for itself once it has real dependencies"},
 }
