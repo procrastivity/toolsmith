@@ -21,6 +21,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/format"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -307,8 +308,16 @@ func expectedTree(t *testing.T, skeletonDir, name, module string) map[string]tre
 			return err
 		}
 		dest := destPathModel(rel, name)
+		content := substituteModel(data, module, name, upper)
+		if strings.HasSuffix(rel, ".go") {
+			// Generated Go is formatted, so imports sort for the real name.
+			content, err = format.Source(content)
+			if err != nil {
+				return fmt.Errorf("formatting %s: %w", rel, err)
+			}
+		}
 		out[dest] = treeEntry{
-			data: substituteModel(data, module, name, upper),
+			data: content,
 			exec: info.Mode().Perm()&0o111 != 0,
 		}
 		return nil

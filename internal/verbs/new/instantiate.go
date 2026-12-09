@@ -3,6 +3,7 @@ package new
 import (
 	"bytes"
 	"fmt"
+	"go/format"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -211,6 +212,10 @@ func instantiate(p params, skeleton fs.FS, embedded bool) error {
 		if err != nil {
 			return err
 		}
+		out, err := render(rel, data, p)
+		if err != nil {
+			return err
+		}
 		if p.inPlace {
 			if preserveInPlace(rel) {
 				if info, err := os.Lstat(dest); err == nil {
@@ -226,18 +231,37 @@ func instantiate(p params, skeleton fs.FS, embedded bool) error {
 			if err != nil {
 				return internalErr("creating %q: %v", dest, err)
 			}
-			if _, err := file.Write(substitute(data, p)); err != nil {
+			if _, err := file.Write(out); err != nil {
 				_ = file.Close()
 				return internalErr("writing %q: %v", dest, err)
 			}
 			if err := file.Close(); err != nil {
 				return internalErr("closing %q: %v", dest, err)
 			}
-		} else if err := os.WriteFile(dest, substitute(data, p), mode); err != nil {
+		} else if err := os.WriteFile(dest, out, mode); err != nil {
 			return internalErr("writing %q: %v", dest, err)
 		}
 		return nil
 	})
+}
+
+// render substitutes the placeholders and, for compiled Go source, formats
+// the result. The skeleton's import blocks are sorted for the placeholder
+// identifier toolnameerr; a real name (demoapperr) can sort elsewhere, so
+// the substituted file would be out of order and fail gofumpt. format.Source
+// sorts import specs within each block. Only files ending in .go are
+// formatted: templates such as go.mod.tmpl are not Go source. A formatting
+// error fails the verb instead of writing a broken file.
+func render(rel string, data []byte, p params) ([]byte, error) {
+	out := substitute(data, p)
+	if !strings.HasSuffix(rel, ".go") {
+		return out, nil
+	}
+	formatted, err := format.Source(out)
+	if err != nil {
+		return nil, internalErr("formatting generated %q: %v", rel, err)
+	}
+	return formatted, nil
 }
 
 // destPath maps a skeleton-relative path to its path in the instantiated

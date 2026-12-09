@@ -3,6 +3,9 @@ package new_test
 import (
 	"bytes"
 	"errors"
+	"go/format"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -335,4 +338,59 @@ func chdir(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
+}
+
+// TestGeneratedGoIsFormatted pins that every generated .go file is already
+// gofmt-clean with sorted imports whatever the tool's name is. The skeleton's
+// import blocks are sorted for the placeholder; a name that sorts before
+// "harness" (aa) or after everything (zz-top) would break that order
+// without the formatting pass.
+func TestGeneratedGoIsFormatted(t *testing.T) {
+	for _, name := range []string{"aa", "demo-app", "zz-top"} {
+		t.Run(name, func(t *testing.T) {
+			chdir(t, t.TempDir())
+			if _, _, code := run(t, name, "--dir", name, "--no-git"); code != 0 {
+				t.Fatalf("exit=%d, want 0", code)
+			}
+			n := 0
+			err := filepath.WalkDir(name, func(p string, d fs.DirEntry, err error) error {
+				if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
+					return err
+				}
+				n++
+				src, err := os.ReadFile(p)
+				if err != nil {
+					return err
+				}
+				got, err := format.Source(src)
+				if err != nil {
+					t.Errorf("%s: %v", p, err)
+					return nil
+				}
+				if !bytes.Equal(src, got) {
+					t.Errorf("%s is not format.Source-stable", p)
+				}
+				fset := token.NewFileSet()
+				f, err := parser.ParseFile(fset, p, src, parser.ImportsOnly)
+				if err != nil {
+					t.Errorf("%s: %v", p, err)
+					return nil
+				}
+				// Within a block (consecutive lines) paths must ascend.
+				for i := 1; i < len(f.Imports); i++ {
+					a, b := f.Imports[i-1], f.Imports[i]
+					if fset.Position(b.Pos()).Line == fset.Position(a.End()).Line+1 && a.Path.Value > b.Path.Value {
+						t.Errorf("%s: imports %s and %s out of order", p, a.Path.Value, b.Path.Value)
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n == 0 {
+				t.Fatal("no .go files generated")
+			}
+		})
+	}
 }
