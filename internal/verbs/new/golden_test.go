@@ -546,10 +546,10 @@ func TestGoldenNew(t *testing.T) {
 				}
 				copyStep, publishedAsset := releaseInstallerAnchors(string(release.data))
 				if !copyStep {
-					t.Error("generated installer step does not copy scripts/install.sh to dist/docker-extras-install.sh")
+					t.Error("generated installer step does not copy scripts/install.sh to $DIST/docker-extras-install.sh")
 				}
 				if !publishedAsset {
-					t.Error("generated publish step does not pass dist/docker-extras-install.sh to gh release create")
+					t.Error("generated publish step does not pass $DIST/docker-extras-install.sh to gh release create")
 				}
 				if bytes.Contains(release.data, []byte("TOOLNAME")) {
 					t.Error("generated release workflow still contains TOOLNAME placeholder")
@@ -665,7 +665,7 @@ func releaseInstallerAnchors(workflow string) (copyStep, publishedAsset bool) {
 		if nextStep := strings.Index(installerBody, "\n      - name:"); nextStep >= 0 {
 			installerBody = installerBody[:nextStep]
 		}
-		copyStep = strings.Contains(installerBody, "        run: cp scripts/install.sh dist/docker-extras-install.sh\n")
+		copyStep = strings.Contains(installerBody, "        run: cp scripts/install.sh \"$DIST/docker-extras-install.sh\"\n")
 	}
 
 	const publishHeader = "      - name: publish\n"
@@ -680,7 +680,7 @@ func releaseInstallerAnchors(workflow string) (copyStep, publishedAsset bool) {
 	}
 	runBody := publishBody[runStart+len("        run: |\n"):]
 	create := strings.Index(runBody, "          gh release create ")
-	asset := strings.Index(runBody, "\n            dist/docker-extras-install.sh \\\n")
+	asset := strings.Index(runBody, "\n            \"$DIST/docker-extras-install.sh\" \\\n")
 	publishedAsset = create >= 0 && asset > create
 	return copyStep, publishedAsset
 }
@@ -696,12 +696,12 @@ func TestReleaseInstallerWorkflowAnchors(t *testing.T) {
 		t.Fatalf("baseline anchors = copy %v, published %v; want both true", copyStep, publishedAsset)
 	}
 
-	withoutCopy := strings.Replace(workflow, "        run: cp scripts/install.sh dist/docker-extras-install.sh\n", "", 1)
+	withoutCopy := strings.Replace(workflow, "        run: cp scripts/install.sh \"$DIST/docker-extras-install.sh\"\n", "", 1)
 	if copyStep, publishedAsset := releaseInstallerAnchors(withoutCopy); copyStep || !publishedAsset {
 		t.Errorf("without installer copy = copy %v, published %v; want false, true", copyStep, publishedAsset)
 	}
 
-	withoutPublishedAsset := strings.Replace(workflow, "            dist/docker-extras-install.sh \\\n", "", 1)
+	withoutPublishedAsset := strings.Replace(workflow, "            \"$DIST/docker-extras-install.sh\" \\\n", "", 1)
 	if copyStep, publishedAsset := releaseInstallerAnchors(withoutPublishedAsset); !copyStep || publishedAsset {
 		t.Errorf("without published asset = copy %v, published %v; want true, false", copyStep, publishedAsset)
 	}
