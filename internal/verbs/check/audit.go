@@ -387,17 +387,33 @@ func reconciliationFinding(message string) Finding {
 	return Finding{Clause: "C3.10", Message: message}
 }
 
-// cliffTagPattern is the oracle's C6.2 tag pattern
-// `tag_pattern *= *"v\[0-9\]\*"` (port spec §4.1 step 6; a BRE where
+// cliffTagPattern matches the C6.2 tag_pattern line. The oracle accepted
+// only `tag_pattern *= *"v\[0-9\]\*"` (port spec §4.1 step 6; a BRE where
 // every metacharacter around the literal "[0-9]*" is escaped to match it
 // literally; only the surrounding " *" runs of spaces are genuinely
-// variable-width).
-var cliffTagPattern = regexp.MustCompile(`tag_pattern *= *"v\[0-9\]\*"`)
+// variable-width). This port deliberately accepts three spellings
+// (parity-divergences.md D9):
+//
+//   - the legacy literal "v[0-9]*";
+//   - the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$ as a TOML basic string
+//     (double backslashes);
+//   - the same pattern as a TOML literal string (single backslashes).
+//
+// The legacy pattern is unanchored, so it also matches the bin-vX.Y.Z
+// tags the release kit writes, and git-cliff then spans several releases
+// in one set of notes. The anchored form keeps those tags out.
+var cliffTagPattern = regexp.MustCompile(
+	`tag_pattern *= *(?:"v\[0-9\]\*"` +
+		`|"\^v\[0-9\]\+\\\\\.\[0-9\]\+\\\\\.\[0-9\]\+\$"` +
+		`|'\^v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$')`)
+
+// cliffPatternFinding is the C6.2 message for a rejected tag_pattern.
+const cliffPatternFinding = `cliff.toml tag_pattern is neither "v[0-9]*" nor the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$`
 
 // tagNamespace checks C6.2's git-describe/cliff.toml tag-pattern
 // agreement. Each file is audited independently when present: a Makefile
-// lacking `--match 'v[0-9]*'`, or a cliff.toml whose tag_pattern isn't
-// `"v[0-9]*"`, each reports its own C6.2 finding, Makefile first. A
+// lacking `--match 'v[0-9]*'`, or a cliff.toml whose tag_pattern is neither
+// `"v[0-9]*"` nor the anchored form, each reports its own C6.2 finding, Makefile first. A
 // missing Makefile reports nothing here: cgoEnabled above already owns
 // "no Makefile" under C1.1, and a missing file is reported once, under
 // the clause that owns its existence. A missing cliff.toml has no other
@@ -423,7 +439,7 @@ func (a *auditor) tagNamespace() {
 		return
 	}
 	if !cliffTagPattern.Match(a.read("cliff.toml")) {
-		a.find("C6.2", `cliff.toml tag_pattern is not "v[0-9]*"`)
+		a.find("C6.2", cliffPatternFinding)
 	}
 }
 

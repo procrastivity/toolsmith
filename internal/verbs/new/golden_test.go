@@ -26,6 +26,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -546,16 +547,52 @@ func TestGoldenNew(t *testing.T) {
 				}
 				copyStep, publishedAsset := releaseInstallerAnchors(string(release.data))
 				if !copyStep {
-					t.Error("generated installer step does not copy scripts/install.sh to dist/docker-extras-install.sh")
+					t.Error("generated installer step does not copy scripts/install.sh to $DIST/docker-extras-install.sh")
 				}
 				if !publishedAsset {
-					t.Error("generated publish step does not pass dist/docker-extras-install.sh to gh release create")
+					t.Error("generated publish step does not pass $DIST/docker-extras-install.sh to gh release create")
 				}
 				if bytes.Contains(release.data, []byte("TOOLNAME")) {
 					t.Error("generated release workflow still contains TOOLNAME placeholder")
 				}
 				if _, ok := trees[0]["scripts/release_install_test.go"]; !ok {
 					t.Error("generated scripts/release_install_test.go is missing")
+				}
+				unstable, ok := trees[0][".github/workflows/unstable.yml"]
+				if !ok {
+					t.Fatal("generated .github/workflows/unstable.yml is missing")
+				}
+				for _, miss := range unstableWorkflowMissing(string(unstable.data), "DOCKER_EXTRAS") {
+					t.Errorf("generated unstable workflow lacks %q", miss)
+				}
+				if bytes.Contains(unstable.data, []byte("TOOLNAME")) {
+					t.Error("generated unstable workflow still contains TOOLNAME placeholder")
+				}
+				publish, ok := trees[0]["contrib/publish-unstable"]
+				if !ok {
+					t.Fatal("generated contrib/publish-unstable is missing")
+				}
+				if !publish.exec {
+					t.Error("generated contrib/publish-unstable is not executable")
+				}
+				for _, want := range []string{
+					"DOCKER_EXTRAS_UNSTABLE_FORCE",
+					"DOCKER_EXTRAS_UNSTABLE_KEEP",
+					"DOCKER_EXTRAS_DEFAULT_BRANCH",
+					"PROJECT=docker-extras\n",
+					"--prerelease --latest=false --target",
+					"--limit 1000",
+					"--cleanup-tag",
+				} {
+					if !bytes.Contains(publish.data, []byte(want)) {
+						t.Errorf("generated contrib/publish-unstable does not contain %q", want)
+					}
+				}
+				if bytes.Contains(publish.data, []byte("TOOLNAME")) || bytes.Contains(publish.data, []byte("toolname")) {
+					t.Error("generated contrib/publish-unstable still contains a toolname placeholder")
+				}
+				if _, ok := trees[0]["scripts/publish_unstable_test.go"]; !ok {
+					t.Error("generated scripts/publish_unstable_test.go is missing")
 				}
 				cmd := exec.Command("go", "test", "./...")
 				cmd.Dir = dirs[0]
@@ -665,7 +702,7 @@ func releaseInstallerAnchors(workflow string) (copyStep, publishedAsset bool) {
 		if nextStep := strings.Index(installerBody, "\n      - name:"); nextStep >= 0 {
 			installerBody = installerBody[:nextStep]
 		}
-		copyStep = strings.Contains(installerBody, "        run: cp scripts/install.sh dist/docker-extras-install.sh\n")
+		copyStep = strings.Contains(installerBody, "        run: cp scripts/install.sh \"$DIST/docker-extras-install.sh\"\n")
 	}
 
 	const publishHeader = "      - name: publish\n"
@@ -680,7 +717,7 @@ func releaseInstallerAnchors(workflow string) (copyStep, publishedAsset bool) {
 	}
 	runBody := publishBody[runStart+len("        run: |\n"):]
 	create := strings.Index(runBody, "          gh release create ")
-	asset := strings.Index(runBody, "\n            dist/docker-extras-install.sh \\\n")
+	asset := strings.Index(runBody, "\n            \"$DIST/docker-extras-install.sh\" \\\n")
 	publishedAsset = create >= 0 && asset > create
 	return copyStep, publishedAsset
 }
@@ -696,13 +733,71 @@ func TestReleaseInstallerWorkflowAnchors(t *testing.T) {
 		t.Fatalf("baseline anchors = copy %v, published %v; want both true", copyStep, publishedAsset)
 	}
 
-	withoutCopy := strings.Replace(workflow, "        run: cp scripts/install.sh dist/docker-extras-install.sh\n", "", 1)
+	withoutCopy := strings.Replace(workflow, "        run: cp scripts/install.sh \"$DIST/docker-extras-install.sh\"\n", "", 1)
 	if copyStep, publishedAsset := releaseInstallerAnchors(withoutCopy); copyStep || !publishedAsset {
 		t.Errorf("without installer copy = copy %v, published %v; want false, true", copyStep, publishedAsset)
 	}
 
-	withoutPublishedAsset := strings.Replace(workflow, "            dist/docker-extras-install.sh \\\n", "", 1)
+	withoutPublishedAsset := strings.Replace(workflow, "            \"$DIST/docker-extras-install.sh\" \\\n", "", 1)
 	if copyStep, publishedAsset := releaseInstallerAnchors(withoutPublishedAsset); !copyStep || publishedAsset {
 		t.Errorf("without published asset = copy %v, published %v; want true, false", copyStep, publishedAsset)
+	}
+}
+
+// unstableWorkflowMissing returns the anchors the unstable workflow must keep,
+// each a substring, that the given (substituted) workflow lacks. upper is the
+// tool's upper-case name as it appears in the TOOLNAME_ environment names.
+func unstableWorkflowMissing(workflow, upper string) []string {
+	anchors := []string{
+		"name: Unstable\n",
+		"    - cron: \"17 5 * * *\"\n",
+		"  workflow_dispatch:\n",
+		"  group: unstable\n",
+		"  cancel-in-progress: false\n",
+		"    timeout-minutes: 60\n",
+		"  contents: write\n",
+		"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n",
+		"DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23\n",
+		"          diagnostic-endpoint: \"\"\n",
+		"          determinate: false\n",
+		"          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n",
+		"          " + upper + "_DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}\n",
+		"          " + upper + "_UNSTABLE_FORCE: ${{ inputs.force && '1' || '' }}\n",
+		"        run: nix develop --command contrib/publish-unstable\n",
+	}
+	var missing []string
+	for _, a := range anchors {
+		if !strings.Contains(workflow, a) {
+			missing = append(missing, a)
+		}
+	}
+	return missing
+}
+
+func TestUnstableWorkflowAnchors(t *testing.T) {
+	path := filepath.Join(repoRootDir(), "assets", "_skeleton", ".github", "workflows", "unstable.yml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := string(substituteModel(data, "github.com/procrastivity/docker-extras", "docker-extras", "DOCKER_EXTRAS"))
+	if missing := unstableWorkflowMissing(workflow, "DOCKER_EXTRAS"); len(missing) != 0 {
+		t.Fatalf("baseline lacks anchors: %q", missing)
+	}
+	// Every uses: line must be a 40-hex SHA pin with a version comment.
+	for _, line := range strings.Split(workflow, "\n") {
+		if i := strings.Index(line, "uses: "); i >= 0 && !regexp.MustCompile(`uses: \S+@[0-9a-f]{40} # v\S+$`).MatchString(line) {
+			t.Errorf("unpinned action: %q", line)
+		}
+	}
+	// A workflow that lost the force wiring or the pinned installer is caught.
+	for _, drop := range []string{
+		"DOCKER_EXTRAS_UNSTABLE_FORCE: ${{ inputs.force && '1' || '' }}",
+		"diagnostic-endpoint: \"\"",
+		"cancel-in-progress: false",
+	} {
+		if missing := unstableWorkflowMissing(strings.Replace(workflow, drop, "", 1), "DOCKER_EXTRAS"); len(missing) == 0 {
+			t.Errorf("dropping %q went unnoticed", drop)
+		}
 	}
 }

@@ -26,9 +26,12 @@ VERSION := $(shell git describe --tags --match 'v[0-9]*' --always --dirty)
 `--match 'v[0-9]*'` keeps `git describe` inside the release-tag
 namespace. Without it, a milestone tag like `phase-1` wins the describe
 and the binary stamps `phase-1-10-gabc1234` — a version that matches no
-release. The same pattern is `cliff.toml`'s `tag_pattern`, and the two
-must agree, because they answer the same question for different readers.
-`toolsmith check` compares them (C6.2).
+release. `cliff.toml`'s `tag_pattern` answers the same question for a
+different reader, so the two must select the same `vX.Y.Z` namespace.
+They are not the same text: `--match` is a glob, and `tag_pattern` is a
+regex, anchored as `^v[0-9]+\.[0-9]+\.[0-9]+$`. An unanchored `v[0-9]*`
+also matches `bin-vX.Y.Z` (see the Nix section below). `toolsmith check`
+compares the two (C6.2).
 
 **Nix stamps the commit; make stamps the tag.** That divergence is
 documented in `flake.nix` and deliberately not "fixed". Fixing it means
@@ -113,7 +116,8 @@ cannot give it: the `vX.Y.Z` commit's own flake builds from source (see
 below for why).
 
 So each release gets a generated commit beside it, holding a `flake.nix`
-rendered from `contrib/stable-flake.nix.in`, its `flake.lock`, and a
+rendered from `contrib/binary-flake.nix.in` (through the shared
+`contrib/lib/binary-flake.sh`), its `flake.lock`, and a
 README. The flake uses `fetchurl` to get `toolname-linux-amd64` and
 `toolname-darwin-arm64` from the release, pinned by the hashes in that
 release's `SHA256SUMS`. `contrib/promote-stable vX.Y.Z` writes it, tags it
@@ -130,9 +134,12 @@ The details are load-bearing:
   and each binary embeds its commit, so the binary flake cannot live in
   the tagged commit.
 - **`bin-` keeps the tags out of the release namespace.** `git describe
-  --match 'v[0-9]*'` cannot match them, and they sit on commits that
-  `main`'s history never reaches, so git-cliff never meets them. Each is
-  written once: the script refuses a `bin-` tag that origin already has.
+  --match 'v[0-9]*'` cannot match them, because a glob matches the whole
+  tag name. git-cliff does see them: its `tag_pattern` is a regex, and an
+  unanchored `v[0-9]*` matches inside `bin-v0.0.4`. The notes of a
+  release then span every earlier release, with no error. The anchored
+  `tag_pattern` is what keeps the `bin-` tags out. Each tag is written
+  once: the script refuses a `bin-` tag that origin already has.
 - **Every asset is checked, not only the host's.** The script downloads
   both binaries and hashes them against `SHA256SUMS` before it commits,
   so a wrong darwin hash cannot ship from a Linux machine. It hashes with
@@ -159,12 +166,122 @@ from source, and the dev shell is unchanged. Protect `stable` on the
 forge (no force push, no deletion) and the `bin-v*` tags (no update, no
 deletion).
 
+**Forge detection.** `promote-stable` reads the forge from origin's host:
+`github.com` is GitHub; `gitlab.*`, `*.gitlab.*` and `gitlab-*` are
+GitLab. Any other host is an error, unless one of these applies:
+
+- `TOOLNAME_FORGE=github|gitlab` names the forge, whatever the host;
+- `TOOLNAME_FORGE_HOST` replaces the host parsed from origin (an ssh
+  alias, for example), and the replacement is a host the script
+  recognizes.
+
+`TOOLNAME_REPO_PATH` replaces the `owner/repo` path only. It does not
+choose the forge, so it does not by itself clear the error.
+
+**Dry run.** `contrib/promote-stable --dry-run --assets-dir DIR vX.Y.Z`
+renders the flake and builds it from the binaries in `DIR`. It needs no
+forge and pushes nothing. Use it to test the template or the script.
+`DIR` must hold the release binaries and a `SHA256SUMS` over them.
+`make cross-compile` writes the binaries only, so add the sums:
+
+```
+make cross-compile
+(cd dist && sha256sum toolname-* > SHA256SUMS)
+contrib/promote-stable --dry-run --assets-dir dist vX.Y.Z
+```
+
+Or download a release's assets with `gh release download vX.Y.Z --dir DIR`.
+
+## Unstable track
+
+`stable` moves only on a release. A Nix user of `main` who wants
+a prebuilt binary between releases uses the unstable track. It is not a
+release: no tag in the `v` namespace, no changelog, never the Latest
+release.
+
+`contrib/publish-unstable` does the work, and `unstable.yml` runs it
+daily and on `workflow_dispatch`. In order, it:
+
+1. stops when `unstable` already records this commit (the change gate);
+2. runs `make check`, `make race` and `make cross-compile`;
+3. creates the prerelease `unstable-<UTC yyyymmddHHMM>-<sha7>` with both
+   binaries and `SHA256SUMS`, marked prerelease and not Latest;
+4. renders the same binary flake as `promote-stable`, downloads every
+   asset anonymously, checks it against `SHA256SUMS` and builds it;
+5. commits the flake as a child of `unstable` and pushes it, a plain
+   fast-forward that never forces (a failed push deletes the prerelease);
+6. prunes `unstable-` prereleases beyond the newest 10.
+
+Install the newest build with:
+
+```
+nix profile install 'github:OWNER/toolname?ref=unstable'
+```
+
+**The change gate and `SOURCE`.** The `unstable` tree holds a `SOURCE`
+file: `toolname <sha>`, `version <stamp>`, `release <prerelease>`. The
+gate matches the `toolname <sha>` line, wherever it sits in the file, against `main`'s HEAD. A run on a commit that
+`unstable` already records exits 0 and builds nothing. `--force` (or
+`TOOLNAME_UNSTABLE_FORCE=1`) builds anyway. A tool may widen the gate in
+its own copy of `publish-unstable`, for example to rebuild when a
+first-party dependency moves: the gate is one marked block, and the
+extra input goes in as one more `SOURCE` line.
+
+**Pruning.** Only the newest 10 builds stay (`TOOLNAME_UNSTABLE_KEEP`
+changes the number). A pin to an old `unstable` rev stops working once
+its prerelease is pruned, because the flake fetches from that
+prerelease. A durable pin uses `stable` or a `bin-vX.Y.Z` tag.
+
+**Token and protection.** The workflow runs with `permissions:
+contents: write` and the default `GITHUB_TOKEN`. Set the forge rules so
+that this token can still do its work:
+
+- `unstable`: the rules for `stable` above (no force push, no deletion),
+  and nothing more. The workflow pushes `unstable` with its own token, so
+  a required pull request or status check makes its fast-forward push
+  fail. (`stable` is pushed by `promote-stable` from a maintainer machine,
+  not by the workflow.)
+- `v*` and `bin-v*` tags: block deletion, force and update;
+- `unstable-*` tags: leave unprotected, so pruning can delete them.
+
+**Manual run.** `contrib/release --unstable` starts the workflow for
+`origin/main`; `--force-unstable` also sets the force input. Neither tags
+or pushes anything from your machine. You can also use `workflow_dispatch`
+in the Actions tab. The workflow refuses any ref but the default branch.
+To test the build without CI, run `contrib/publish-unstable --dry-run`:
+it builds and checks the flake against the local `dist/` and publishes
+nothing. It still applies the change gate, so use `--force` to build an
+unchanged commit anyway. It needs origin reachable, because the gate
+reads `unstable` with `git ls-remote`.
+
+**First run and default branch.** The first run needs a committed
+`flake.lock`. Without one it stops with "could not read a nixpkgs rev
+from HEAD's flake.lock". The workflow and `contrib/release --unstable`
+assume the default branch is `main`. A tool with another default branch
+edits both.
+
+**Scheduled runs stop.** GitHub disables a scheduled workflow after 60
+days without repository activity. A quiet tool's `unstable` then stops
+moving; re-enable the workflow from the Actions tab.
+
+**GitLab.** The script and `unstable.yml` are GitHub only. A GitLab-hosted
+tool keeps the gate, `SOURCE`, the binary flake, the fast-forward of
+`unstable` and the prune logic. It replaces the CI guards
+(`GITHUB_ACTIONS`, `GITHUB_REF`, `GH_TOKEN`), the origin parsing, the
+upload, list and delete calls (with a generic package), the download URL
+and install-ref text, and the workflow (with a scheduled pipeline).
+
 ## CI never publishes
 
-`ci.yml` runs lint, test, `nix build`, and the cross-compile matrix,
-each through `nix develop --command` so local and CI run the same tools
-at the same versions. Publishing lives only in the tag-triggered
-workflow. One code path writes releases.
+`ci.yml` runs pre-commit, `make check`, `make race`, `nix build`, and
+the cross-compile matrix, each through `nix develop --command` so local
+and CI run the same tools at the same versions. `release.yml` runs the
+same gate (pre-commit, `make check`, `make race`) before it builds.
+`ci.yml` never publishes (C6.5 names it). Publishing lives only in the
+tag-triggered `release.yml`, with one exception: `unstable.yml` also
+publishes, as the track above describes. It writes no `v` tag (it does create an `unstable-*` tag with each
+prerelease) and no Latest release, and it publishes only from the default branch. One code
+path writes releases.
 
 **Actions are SHA-pinned** (C6.5). A tag on a third-party action is a
 mutable pointer into someone else's repository, and it runs with your
@@ -175,6 +292,24 @@ Workflows are **copied per tool, not shared by reference** (T17).
 Cross-repo workflow coupling cuts against the whole copy-the-contract
 posture: a tool must stay buildable and releasable from its own history
 alone.
+
+## Auditing an existing tool's release kit
+
+These are advisory backport items, not `toolsmith check` findings. Each
+tool adopts them through its own audit (T17). When you audit a tool, list
+the ones it lacks:
+
+- no stable track and no `bin-` tags (no `contrib/promote-stable`);
+- the old stable kit: `contrib/stable-flake.nix.in` and no
+  `contrib/lib/binary-flake.sh`. It lacks the forge overrides, the
+  `--assets-dir` dry run, and the stale-branch refusal and tag cleanup in
+  `contrib/release`;
+- no unstable track (`contrib/publish-unstable` and `unstable.yml`);
+- an unanchored cliff `tag_pattern` (the legacy `v[0-9]*`): `check` still
+  accepts it, but it lets `bin-` tags widen the release notes, silently;
+- installer steps without `diagnostic-endpoint: ""`: the installer's
+  post-job diagnostics upload can time out and fail a job whose real
+  work passed.
 
 ## Conventional commits from commit one
 
@@ -233,7 +368,8 @@ git push origin v0.1.0
 
 Then run `contrib/promote-stable v0.1.0` once the release workflow has
 published the binaries, to create the `stable` branch and `bin-v0.1.0`. After that,
-`contrib/release` moves `stable` on every release from `main`.
+`contrib/release` moves `stable` on every release from `main`. Then run
+`contrib/release --unstable` to create the `unstable` branch.
 
 Do this early — at v0.1.0, when nothing depends on it. A release process
 first exercised at v1.0 is a release process debugged in public.
