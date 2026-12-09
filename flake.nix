@@ -14,8 +14,8 @@
       # systems get no package here. To build from source, use the flake
       # on main or at a release tag instead of this branch.
       assets = {
-        x86_64-linux = { name = "toolsmith-linux-amd64"; hash = "sha256-LYHt1mPzsvwfRgNcYbehaT5rYw3j1r9dnRFkqdwdcek="; };
-        aarch64-darwin = { name = "toolsmith-darwin-arm64"; hash = "sha256-4CocEaCic22dQu83zWrOwvPi9TyJ/VTXzx86lyEyBXk="; };
+        x86_64-linux = { name = "toolsmith-linux-amd64"; hash = "sha256-4OR6MkZ61JXHbxE6vlWMOBgrY10xKYJyRxQfL9OOUJI="; };
+        aarch64-darwin = { name = "toolsmith-darwin-arm64"; hash = "sha256-3WMaYqgWKwAMUA3x/G/tu7MWuhykhT6NElEuDsgMw+c="; };
       };
 
       forEachSystem = nixpkgs.lib.genAttrs (builtins.attrNames assets);
@@ -31,7 +31,7 @@
             pname = "toolsmith";
             inherit version;
             src = pkgs.fetchurl {
-              url = "https://github.com/procrastivity/toolsmith/releases/download/unstable-202612092048-22651a8/${asset.name}";
+              url = "https://github.com/procrastivity/toolsmith/releases/download/unstable-202612092054-22651a8/${asset.name}";
               inherit (asset) hash;
             };
             dontUnpack = true;
