@@ -235,7 +235,15 @@ or pushes anything from your machine. You can also use `workflow_dispatch`
 in the Actions tab. The workflow refuses any ref but the default branch.
 To test the build without CI, run `contrib/publish-unstable --dry-run`:
 it builds and checks the flake against the local `dist/` and publishes
-nothing.
+nothing. It still applies the change gate, so use `--force` to build an
+unchanged commit anyway. It needs origin reachable, because the gate
+reads `unstable` with `git ls-remote`.
+
+**First run and default branch.** The first run needs a committed
+`flake.lock`. Without one it stops with "could not read a nixpkgs rev
+from HEAD's flake.lock". The workflow and `contrib/release --unstable`
+assume the default branch is `main`. A tool with another default branch
+edits both.
 
 **Scheduled runs stop.** GitHub disables a scheduled workflow after 60
 days without repository activity. A quiet tool's `unstable` then stops
