@@ -32,6 +32,42 @@ bf_sha256_hex() {
 	fi
 }
 
+# bf_download URL OUT LABEL — fetch URL into OUT, retrying for a while.
+#
+# GitHub's release download URLs answer inconsistently for a short time
+# after a release is published: a HEAD can pass while a GET still gets 404.
+# So a failed GET is retried every BF_RETRY_DELAY seconds, BF_RETRY_MAX
+# times (defaults: 6s, 12 times, about 72s), with one line to stderr per
+# retry. A bad BF_RETRY_* value (not a non-negative integer) falls back to
+# its default. A file:// URL (--assets-dir) fails at once: a missing local
+# file does not appear later. Each try has a 20 s connect and a 600 s total
+# limit, so a hung connection cannot stall a release. Tests set
+# BF_RETRY_DELAY=0 to run fast. Returns non-zero when every try failed,
+# after one line with curl's exit code; the caller prints the error.
+bf_download() {
+	local url=$1 out=$2 label=$3 delay=${BF_RETRY_DELAY:-6} max=${BF_RETRY_MAX:-12} n=0 rc why
+	[[ "$delay" =~ ^[0-9]+$ ]] || delay=6
+	[[ "$max" =~ ^[0-9]+$ ]] || max=12
+	while true; do
+		rc=0
+		curl -fsL --connect-timeout 20 --max-time 600 -o "$out" "$url" || rc=$?
+		((rc != 0)) || return 0
+		[[ "$url" != file://* ]] || return "$rc"
+		if ((rc == 22)); then
+			why="HTTP error, e.g. 404 just after publish"
+		else
+			why="network error (curl exit ${rc})"
+		fi
+		n=$((n + 1))
+		if ((n > max)); then
+			echo "giving up on ${label} download after ${max} retries: curl exit ${rc}" >&2
+			return "$rc"
+		fi
+		echo "retrying ${label} download in ${delay}s (try ${n} of ${max}): ${why}" >&2
+		sleep "$delay"
+	done
+}
+
 # bf_sri_for URL_BASE DIR ASSET — download URL_BASE/ASSET into DIR, check it
 # against DIR/SHA256SUMS, and print its SRI hash.
 #
@@ -48,7 +84,7 @@ bf_sri_for() {
 		return 1
 	}
 	echo "Checking ${asset} against SHA256SUMS..." >&2
-	curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$dir/${asset}" "${url_base}/${asset}" || {
+	bf_download "${url_base}/${asset}" "$dir/${asset}" "$asset" || {
 		echo "error: could not download ${url_base}/${asset}" >&2
 		return 1
 	}
@@ -65,7 +101,7 @@ bf_sri_for() {
 # ready for bf_render.
 bf_asset_hashes() {
 	local url_base=$1 dir=$2 key sri
-	curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$dir/SHA256SUMS" "${url_base}/SHA256SUMS" || {
+	bf_download "${url_base}/SHA256SUMS" "$dir/SHA256SUMS" SHA256SUMS || {
 		echo "error: could not download ${url_base}/SHA256SUMS" >&2
 		return 1
 	}

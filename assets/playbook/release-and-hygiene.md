@@ -145,6 +145,9 @@ The details are load-bearing:
   so a wrong darwin hash cannot ship from a Linux machine. It hashes with
   `sha256sum`, not `nix store prefetch-file`: nix skips the download when
   its store already holds a path with the expected hash.
+  GitHub's download URLs can answer 404 for a short time after a
+  release is published, so `--wait` probes with a 1-byte range GET, and each download
+  retries for about 70 seconds before the script gives up.
 - **Each `stable` commit is a child of the previous one.** Every push is
   a plain fast-forward, pushed atomically with its `bin-` tag; the
   script never forces, and it refuses to move `stable` to a tag that is
@@ -313,7 +316,16 @@ the ones it lacks:
   accepts it, but it lets `bin-` tags widen the release notes, silently;
 - installer steps without `diagnostic-endpoint: ""`: the installer's
   post-job diagnostics upload can time out and fail a job whose real
-  work passed.
+  work passed;
+- a `contrib/promote-stable` readiness probe that uses HEAD (`curl -fsILo`,
+  or `curl -fsSLI` in the older inline kit), or asset downloads with no
+  retry window (plain `curl -fsSL` in the inline kit; the earlier library
+  kit retried only about 15 s). Symptom: a release publishes, but
+  `promote-stable` stops with "could not download .../SHA256SUMS", because
+  GitHub's download URLs can 404 for a short time after publish. `stable`
+  and `bin-vX.Y.Z` then stay put until someone reruns it by hand, and the
+  unstable track's downloads are exposed the same way. Port the GET probe
+  and `bf_download` from `contrib/lib/binary-flake.sh`.
 
 ## Conventional commits from commit one
 

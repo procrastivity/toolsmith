@@ -289,8 +289,11 @@ if [[ -z "$REUSE" ]]; then
 	((!TAG_ONLY)) || RETRY_FLAGS=" --tag-only"
 	RETRY_HINT="when the release has finished, run: contrib/promote-stable${RETRY_FLAGS} ${TAG}"
 
+	# A 1-byte range GET: GitHub answers 206 for a published asset and
+	# 404 (curl exit 22) for one that is not there yet, so the probe
+	# sees what a real download sees. A HEAD can pass while a GET fails.
 	asset_ready() {
-		curl -fsILo /dev/null "${URL_BASE}/$1" 2>/dev/null
+		curl -fsSL --connect-timeout 20 --max-time 60 -r 0-0 -o /dev/null "${URL_BASE}/$1" 2>/dev/null
 	}
 
 	if ((WAIT > 0)) && [[ -z "$ASSETS_DIR" ]]; then
@@ -313,7 +316,8 @@ if [[ -z "$REUSE" ]]; then
 			fi
 			sleep "$POLL_SECONDS"
 		done
-		trap - INT
+		# The INT trap stays on until just before the push: nothing is
+		# pushed during the download, hash and build steps either.
 	fi
 
 	# --- Hashes: SHA256SUMS, checked against the real downloads ---
@@ -328,7 +332,11 @@ if [[ -z "$REUSE" ]]; then
 
 	# Every asset is downloaded and checked against SHA256SUMS
 	# (lib/binary-flake.sh explains why not through nix).
-	HASH_LINES=$(bf_asset_hashes "$URL_BASE" "$WORK/assets")
+	HASH_LINES=$(bf_asset_hashes "$URL_BASE" "$WORK/assets") || {
+		echo "error: could not fetch and check the ${TAG} assets; nothing was pushed" >&2
+		echo "$RETRY_HINT" >&2
+		exit 1
+	}
 	mapfile -t HASHES <<<"$HASH_LINES"
 	if [[ -n "$ASSETS_DIR" ]]; then
 		for asset in "${BF_ASSETS[@]}"; do
@@ -400,6 +408,9 @@ else
 fi
 
 # --- Tag and push ---
+
+# Nothing is pushed before this point, so the INT trap's text held until now.
+trap - INT
 
 git tag -f -a -m "${NAME} ${TAG}, prebuilt: the release binaries as a nix flake" "$BIN_TAG" "$COMMIT" >/dev/null
 REFSPECS=("refs/tags/${BIN_TAG}:refs/tags/${BIN_TAG}")
