@@ -342,9 +342,10 @@ func chdir(t *testing.T, dir string) {
 
 // TestGeneratedGoIsFormatted pins that every generated .go file is already
 // gofmt-clean with sorted imports whatever the tool's name is. The skeleton's
-// import blocks are sorted for the placeholder; a name that sorts before
-// "harness" (aa) or after everything (zz-top) would break that order
-// without the formatting pass.
+// import blocks are sorted for the placeholder; names that sort before
+// "harness" (aa, demo-app) would break that order without the formatting
+// pass (five files reorder). zz-top sorts late and was already clean: it is
+// a control.
 func TestGeneratedGoIsFormatted(t *testing.T) {
 	for _, name := range []string{"aa", "demo-app", "zz-top"} {
 		t.Run(name, func(t *testing.T) {
@@ -393,4 +394,62 @@ func TestGeneratedGoIsFormatted(t *testing.T) {
 			}
 		})
 	}
+}
+
+// brokenSkeleton installs an override skeleton whose second .go file does
+// not parse, after a good file that sorts before it.
+func brokenSkeleton(t *testing.T) {
+	t.Helper()
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	skel := filepath.Join(xdg, "toolsmith", "_skeleton")
+	if err := os.MkdirAll(skel, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"a.txt": "toolname\n",
+		"b.go":  "package toolname\n",
+		"c.go":  "package toolname\nfunc {\n",
+	} {
+		if err := os.WriteFile(filepath.Join(skel, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestFormatFailureWritesNothing pins that a skeleton file that fails to
+// format leaves no half-written tool and no stray git repository.
+func TestFormatFailureWritesNothing(t *testing.T) {
+	t.Run("normal", func(t *testing.T) {
+		brokenSkeleton(t)
+		chdir(t, t.TempDir())
+		cmd := newverb.Command(&iostreams.Streams{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+		cmd.SetArgs([]string{"demo"})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), `formatting generated "c.go"`) {
+			t.Fatalf("err = %v, want a formatting failure for c.go", err)
+		}
+		if _, err := os.Lstat("demo"); !os.IsNotExist(err) {
+			t.Errorf("target directory exists after failure (err=%v)", err)
+		}
+	})
+	t.Run("in-place", func(t *testing.T) {
+		brokenSkeleton(t)
+		dir := filepath.Join(t.TempDir(), "demo")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		chdir(t, dir)
+		if _, _, code := run(t); code == 0 {
+			t.Fatal("exit=0, want failure")
+		}
+		entries, err := os.ReadDir(".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 {
+			t.Errorf("directory changed after failure: %v", entries)
+		}
+	})
 }

@@ -93,6 +93,13 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 				return err
 			}
 
+			// Render every file before the first write or `git init`, so a
+			// file that fails to format leaves nothing on disk.
+			files, err := renderTree(p, skeleton, embedded)
+			if err != nil {
+				return err
+			}
+
 			// gitStep runs one git phase and passes git's own output to
 			// stderr (commitGit's comment says why not stdout).
 			var gitOut bytes.Buffer
@@ -117,7 +124,7 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 				}
 			}
 
-			if err := instantiate(p, skeleton, embedded); err != nil {
+			if err := instantiate(p, files); err != nil {
 				return err
 			}
 

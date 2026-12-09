@@ -145,7 +145,9 @@ are converting into. Then move the generated tree's contents into the
 existing repo by hand and let that repo's own history take the commit.
 This is the same scratch-then-move path toolsmith's own `smoke` target
 uses to instantiate the skeleton without writing into the live tree
-(`toolsmith new smoke --dir tmp/smoke --no-git`).
+(`toolsmith new aardvark --dir tmp/smoke --no-git`). The smoke tool is named
+`aardvark` so its `<name>err` import sorts early, which exposes import-order
+bugs that a late-sorting name would hide from gofumpt.
 
 Then work the checklist the verb prints. Two of its items are
 judgment, not mechanics:
