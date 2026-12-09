@@ -27,7 +27,7 @@ DIST=${DIST:-dist}
 usage() {
 	echo "Usage: contrib/release --major | --minor | --patch | vX.Y.Z"
 	echo
-	echo "Runs make check and make race, generates the release notes with git-cliff,"
+	echo "Runs pre-commit, make check and make race, generates the release notes with git-cliff,"
 	echo "tags the current commit with the notes as the annotated tag"
 	echo "message, and pushes the branch and the tag (CI publishes the"
 	echo "release from the tag push). A release from main then waits for"
@@ -53,7 +53,7 @@ esac
 
 # --- Preconditions ---
 
-for tool in git git-cliff go golangci-lint shellcheck curl nix; do
+for tool in git git-cliff go golangci-lint shellcheck pre-commit curl nix; do
 	command -v "$tool" >/dev/null || {
 		echo "error: '$tool' not found on PATH (are you in the dev shell? 'direnv allow' / 'nix develop')" >&2
 		exit 1
@@ -102,7 +102,17 @@ fi
 
 # The branch must be a fast-forward of origin's: a release from a branch that
 # is behind or has diverged would fail at the push, after the gate has run.
-if git ls-remote --exit-code --heads origin "refs/heads/${BRANCH}" >/dev/null 2>&1; then
+# ls-remote --exit-code exits 2 when the ref is absent; any other failure
+# (128 for a network or auth error) must not pass for "absent".
+set +e
+git ls-remote --exit-code --heads origin "refs/heads/${BRANCH}" >/dev/null 2>&1
+LS_REMOTE_STATUS=$?
+set -e
+if [[ "$LS_REMOTE_STATUS" -ne 0 && "$LS_REMOTE_STATUS" -ne 2 ]]; then
+	echo "error: could not reach origin to check ${BRANCH} (git ls-remote exited ${LS_REMOTE_STATUS})" >&2
+	exit 1
+fi
+if [[ "$LS_REMOTE_STATUS" -eq 0 ]]; then
 	git fetch -q --no-tags origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" || {
 		echo "error: could not fetch origin/${BRANCH}" >&2
 		exit 1
@@ -117,6 +127,7 @@ echo "Releasing ${CURRENT:-(no previous tag)} -> ${TAG} on branch ${BRANCH}"
 
 # --- Gate: the local twin of what CI verifies on the tag pipeline ---
 
+pre-commit run --all-files
 make check
 make race
 

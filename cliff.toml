@@ -2,8 +2,8 @@
 # commits from commit one (C6.6), keep-a-changelog groups, release-tag
 # namespace vX.Y.Z — tag_pattern must agree with the Makefile's
 # `git describe --match` (C6.2). tag_pattern is a regex, so it is anchored:
-# an unanchored v[0-9]* also matches the generated bin-vX.Y.Z tags, and
-# `make release-notes` then fails with "No suitable tags found".
+# an unanchored v[0-9]* also matches the generated bin-vX.Y.Z tags, and the
+# release notes then silently span every earlier release.
 
 [changelog]
 header = "# Changelog\n\nAll notable changes to this project are documented here.\n\n"
