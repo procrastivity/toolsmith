@@ -2,6 +2,7 @@ package new
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -134,6 +135,122 @@ func TestPublishUnstableSharedRegions(t *testing.T) {
 				t.Errorf("the shared region %q differs between the GitHub and GitLab publish-unstable copies:\n--- github\n%s\n--- gitlab\n%s", r.name, a, b)
 			}
 		})
+	}
+}
+
+// TestReleaseSharedRegions pins the parts of contrib/release that do not
+// depend on the forge: the --no-watch argument scan, the run lookup and its
+// retry, the Ctrl-C handling, and the watch of the release run followed by
+// promote-stable. The forge-specific parts (the CLI calls, the run block, the
+// unstable start, the push summary) differ by design. A fix made in one copy
+// must be made in the other, and this test fails until it is. Regions are
+// compared as code: comments may name the forge.
+func TestReleaseSharedRegions(t *testing.T) {
+	gh := strings.Split(forgeAsset(t, "github", "contrib/release"), "\n")
+	gl := strings.Split(forgeAsset(t, "gitlab", "contrib/release"), "\n")
+	for _, lines := range []*[]string{&gh, &gl} {
+		*lines = append(*lines, "# EOF")
+	}
+	regions := []struct {
+		name       string
+		start, end string
+		minLines   int
+	}{
+		{"watch helpers", "# --- Watching the CI run (shared", "# --- Watching the CI run (this forge)", 30},
+		{"argument scan", "ARGS=()", `case "${1:-}" in`, 8},
+		{"watch the release run, then promote", "# --- Watch the release run, then promote", "# EOF", 30},
+	}
+	for _, r := range regions {
+		t.Run(r.name, func(t *testing.T) {
+			var got [2]string
+			for i, lines := range [][]string{gh, gl} {
+				got[i] = strings.Join(codeLines(region(t, r.name, lines, r.start, r.end, false)), "\n")
+			}
+			if n := strings.Count(got[0], "\n") + 1; n < r.minLines {
+				t.Fatalf("the GitHub copy's region has %d code lines, want at least %d: an anchor moved", n, r.minLines)
+			}
+			if got[0] != got[1] {
+				t.Errorf("the shared region %q differs between the GitHub and GitLab release copies:\n--- github\n%s\n--- gitlab\n%s", r.name, got[0], got[1])
+			}
+			for _, forge := range []string{"gh ", "glab", "release.yml", "unstable.yml"} {
+				if strings.Contains(got[0], forge) {
+					t.Errorf("the shared region %q names the forge (%q); move that to the forge-specific part", r.name, forge)
+				}
+			}
+		})
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// copyTree copies the files under src into dst, keeping each file's mode.
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, body, info.Mode().Perm())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestGitLabOverlayScriptsRun runs the GitLab overlay's scripts tests (the
+// release driver, the installer, publish-unstable) against the GitLab overlay's
+// scripts. toolsmith's own scripts/ is the GitHub overlay's copy, so
+// `make check` runs those directly; nothing else would run these. The overlay
+// is laid out as a tool would have it (skeleton contrib/ and scripts/, with
+// the overlay's files on top) in a temporary module, and tested with go test.
+func TestGitLabOverlayScriptsRun(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs go test on a temporary module")
+	}
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go not on PATH")
+	}
+	root := t.TempDir()
+	copyTree(t, assetPath(skeletonPrefix, "contrib"), filepath.Join(root, "contrib"))
+	copyTree(t, assetPath(skeletonPrefix, "scripts"), filepath.Join(root, "scripts"))
+	copyTree(t, assetPath(forgePrefix, "gitlab", "contrib"), filepath.Join(root, "contrib"))
+	copyTree(t, assetPath(forgePrefix, "gitlab", "scripts"), filepath.Join(root, "scripts"))
+	goMod := regexp.MustCompile(`(?m)^go [0-9.]+$`).FindString(readFile(t, filepath.Join("..", "..", "..", "go.mod")))
+	if goMod == "" {
+		t.Fatal("the repo's go.mod has no go directive")
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module gitlaboverlay\n\n"+goMod+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(goBin, "test", "-count=1", "./scripts/")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off", "GO111MODULE=on")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the GitLab overlay's scripts tests failed: %v\n%s", err, out)
 	}
 }
 
