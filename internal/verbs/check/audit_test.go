@@ -518,6 +518,18 @@ func TestGitlabServiceImages(t *testing.T) {
 			".base: &base\n  services:\n    - redis:7\njob:\n  <<: *base\n" + script,
 			[]Finding{unpinned("service image", "redis:7")},
 		},
+		{"services !reference is skipped", ".b:\n  services:\n    - redis:7" + testDigest + "\njob:\n" + script + "  services: !reference [.b, services]\n", nil},
+		{
+			"services entry !reference is skipped", ".b:\n  services:\n    - redis:7" + testDigest + "\njob:\n" + script + "  services:\n    - !reference [.b, services]\n    - redis:7\n",
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{"image !reference is skipped", "job:\n" + script + "  image: !reference [.b, image]\n", nil},
+		{"merge key supplies a pinned name", ".pg: &pg\n  name: postgres:16" + testDigest + "\njob:\n" + script + "  services:\n    - <<: *pg\n      alias: db\n", nil},
+		{
+			"merge key supplies an unpinned name", ".pg: &pg\n  name: postgres:16\njob:\n" + script + "  services:\n    - <<: *pg\n      alias: db\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{"image mapping merge supplies a pinned name", ".i: &i\n  name: golang:1.23" + testDigest + "\njob:\n" + script + "  image:\n    <<: *i\n    entrypoint: [\"\"]\n", nil},
 		{"a job named services is not a services list", "services:\n" + script, nil},
 		{
 			"image and services together",
@@ -562,6 +574,29 @@ func TestGithubImageFindings(t *testing.T) {
 		{
 			"container mapping without image", "jobs:\n  a:\n    container:\n      options: --user 1\n",
 			[]Finding{unpinned("container image", "(empty)")},
+		},
+		{"service scalar pinned", "jobs:\n  a:\n    services:\n      db: postgres:16" + testDigest + "\n", nil},
+		{
+			"service scalar unpinned", "jobs:\n  a:\n    services:\n      db: postgres:16\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{
+			"service scalar expression", "jobs:\n  a:\n    services:\n      db: ${{ matrix.db }}\n",
+			[]Finding{unpinned("service image", "${{ matrix.db }}")},
+		},
+		{
+			"services value is an expression", "jobs:\n  a:\n    services: ${{ fromJSON(inputs.svcs) }}\n",
+			[]Finding{unpinned("service image", "${{ fromJSON(inputs.svcs) }}")},
+		},
+		{"service with an empty image does not start", "jobs:\n  a:\n    services:\n      db:\n        image:\n      cache:\n        ports: [\"1:1\"]\n", nil},
+		{"service image from a merge key", "x:\n  pg: &pg\n    image: postgres:16" + testDigest + "\njobs:\n  a:\n    services:\n      db:\n        <<: *pg\n        ports: [\"1:1\"]\n", nil},
+		{
+			"container image from a merge key", "x:\n  c: &c\n    image: alpine:3\njobs:\n  a:\n    container:\n      <<: *c\n      options: --user 1\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
+		{
+			"identical findings print once", "jobs:\n  a:\n    container: alpine:3\n  b:\n    container: alpine:3\n",
+			[]Finding{unpinned("container image", "alpine:3")},
 		},
 		{"service pinned", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:16" + testDigest + "\n", nil},
 		{
@@ -625,15 +660,21 @@ func TestShaPinFindings_DockerUses(t *testing.T) {
 	}
 }
 
-// TestAudit_GithubImagesAllWorkflows: the image audit reads every
-// workflow file, and the finding names the file.
-func TestAudit_GithubImagesAllWorkflows(t *testing.T) {
+// TestAudit_GithubImagesScope: the image audit reads ci.yml and
+// release.yml, the files the uses: audit reads, and no other workflow
+// file. The finding names the file.
+func TestAudit_GithubImagesScope(t *testing.T) {
 	repo := t.TempDir()
+	writeFile(t, repo, ".github/workflows/ci.yml", "jobs:\n  a:\n    container: alpine:3\n")
+	writeFile(t, repo, ".github/workflows/release.yml", "jobs:\n  a:\n    services:\n      db: postgres:16\n")
 	writeFile(t, repo, ".github/workflows/extra.yaml", "jobs:\n  a:\n    container: alpine:3\n")
-	writeFile(t, repo, ".github/workflows/notes.txt", "container: alpine:3\n")
+	writeFile(t, repo, ".github/workflows/sync-integration.yml", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:17\n")
 	a := &auditor{repo: repo}
 	a.githubImages()
-	want := []Finding{{"C6.5", "extra.yaml: container image not pinned by @sha256: digest: alpine:3"}}
+	want := []Finding{
+		{"C6.5", "ci.yml: container image not pinned by @sha256: digest: alpine:3"},
+		{"C6.5", "release.yml: service image not pinned by @sha256: digest: postgres:16"},
+	}
 	if !reflect.DeepEqual(a.findings, want) {
 		t.Fatalf("findings = %v, want %v", a.findings, want)
 	}
