@@ -5,7 +5,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // contrib/release's tag arithmetic, run against a real git repository with a
@@ -15,6 +17,9 @@ import (
 // which tag the script computed and where it pushed it. Needs bash, git and
 // make on PATH. The nix build never runs this test (flake.nix builds only
 // subPackages, so the checkPhase skips scripts/).
+//
+// gh and glab are PATH shims too (see writeCLIShim), so no case reaches a
+// real forge: by default they fail like a CLI that is not logged in.
 
 type releaseRepo struct {
 	t      *testing.T
@@ -22,6 +27,8 @@ type releaseRepo struct {
 	work   string
 	origin string
 	log    string // promote-stable's recorded arguments
+	bin    string // the PATH shims
+	state  string // the gh and glab shims' answers and call log
 }
 
 func newReleaseRepo(t *testing.T) *releaseRepo {
@@ -45,8 +52,17 @@ func newReleaseRepo(t *testing.T) *releaseRepo {
 		work:   filepath.Join(root, "work"),
 		origin: filepath.Join(root, "origin.git"),
 		log:    filepath.Join(root, "promote.log"),
+		bin:    bin,
+		state:  filepath.Join(root, "shim"),
 	}
-	r.env = append(gitTestEnv(root), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.MkdirAll(r.state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, cli := range []string{"gh", "glab"} {
+		writeExecutable(t, filepath.Join(bin, cli), cliShim)
+	}
+	r.env = append(gitTestEnv(root), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"SHIM_STATE="+r.state, "RELEASE_LOOKUP_TRIES=3", "RELEASE_LOOKUP_DELAY=0", "RELEASE_WATCH_INTERVAL=0")
 	git(t, r.env, root, "init", "-q", "--bare", "-b", "main", r.origin)
 	git(t, r.env, root, "init", "-q", "-b", "main", r.work)
 	git(t, r.env, r.work, "remote", "add", "origin", r.origin)
@@ -262,6 +278,411 @@ func TestReleaseExplicitTagMustBePlain(t *testing.T) {
 			}
 			if got := r.localTags(); len(got) != 0 {
 				t.Errorf("tags created: %v", got)
+			}
+		})
+	}
+}
+
+// --- Watching the CI run ---
+
+// cliShim stands in for gh and glab. A call is keyed by its first two
+// arguments (run-list, ci-get, ...) and appended to $SHIM_STATE/calls. The
+// key's answers are the files $SHIM_STATE/KEY.1, KEY.2, ...: call N prints
+// file N (the last file repeats), then exits with KEY.rc (default 0). A key
+// with no files and no .rc exits 1, like a CLI that is not logged in.
+// KEY.sleep makes the call wait first, so a test can interrupt it.
+const cliShim = `#!/bin/sh
+d="$SHIM_STATE"
+key="$1-$2"
+echo "$(basename "$0") $*" >> "$d/calls"
+n=$(cat "$d/$key.count" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" > "$d/$key.count"
+m=$(ls "$d" | grep -c "^$key\\.[0-9][0-9]*$")
+if [ "$m" -eq 0 ] && [ ! -f "$d/$key.rc" ]; then exit 1; fi
+[ "$n" -le "$m" ] || n=$m
+[ ! -f "$d/$key.sleep" ] || sleep "$(cat "$d/$key.sleep")"
+[ ! -f "$d/$key.$n" ] || cat "$d/$key.$n"
+if [ -f "$d/$key.rc" ]; then exit "$(cat "$d/$key.rc")"; fi
+exit 0
+`
+
+// shim sets the answers of one shim call key (see cliShim).
+func (r *releaseRepo) shim(key string, answers ...string) {
+	r.t.Helper()
+	for i, a := range answers {
+		name := filepath.Join(r.state, key+"."+string(rune('1'+i)))
+		if err := os.WriteFile(name, []byte(a), 0o644); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+}
+
+func (r *releaseRepo) shimRC(key, rc string) {
+	r.t.Helper()
+	if err := os.WriteFile(filepath.Join(r.state, key+".rc"), []byte(rc), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *releaseRepo) shimSleep(key, seconds string) {
+	r.t.Helper()
+	if err := os.WriteFile(filepath.Join(r.state, key+".sleep"), []byte(seconds), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *releaseRepo) calls() string {
+	b, _ := os.ReadFile(filepath.Join(r.state, "calls"))
+	return string(b)
+}
+
+func (r *releaseRepo) promoteLog() string {
+	b, _ := os.ReadFile(r.log)
+	return strings.TrimSpace(string(b))
+}
+
+// forgeCase holds what differs between the two overlays: the CLI, the
+// answers its shim gives, and the words the script prints.
+type forgeCase struct {
+	cli         string
+	dispatchKey string // the shim key of the start of the unstable run
+	listKey     string
+	watchKey    string
+	runLine     string // what the run lookup prints: "ID URL"
+	dispatchOut string // what starting the unstable run prints
+	watchPass   func(r *releaseRepo)
+	watchFail   func(r *releaseRepo)
+	watchLost   func(r *releaseRepo)
+	watchHang   func(r *releaseRepo)
+	blockTitle  string // the release run block's heading, up to the tag
+	failedWords string // the start of the error line for a failed release run
+	unstFailed  string // the error line for a failed unstable run
+	published   string // a line the unstable success prints
+}
+
+func currentForge(t *testing.T) forgeCase {
+	t.Helper()
+	script, err := os.ReadFile(filepath.Join("..", "contrib", "release"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(script), "CLI=glab\n") {
+		return forgeCase{
+			cli:         "glab",
+			dispatchKey: "ci-run",
+			listKey:     "ci-list",
+			watchKey:    "ci-get",
+			runLine:     "4242 https://gitlab.example.com/grp/tool/-/pipelines/4242",
+			dispatchOut: "Created pipeline (id: 777), status: created, ref: main, weburl: https://gitlab.example.com/grp/tool/-/pipelines/777\n",
+			watchPass:   func(r *releaseRepo) { r.shim("ci-get", "running\n", "\"success\"\n") },
+			watchFail:   func(r *releaseRepo) { r.shim("ci-get", "running\n", "failed\n") },
+			watchLost:   func(r *releaseRepo) { r.shimRC("ci-get", "1") },
+			watchHang: func(r *releaseRepo) {
+				r.shim("ci-get", "running\n")
+				r.shimSleep("ci-get", "30")
+			},
+			blockTitle:  "Release pipeline (tag pipeline on ",
+			failedWords: "error: the release-tag pipeline failed for ",
+			unstFailed:  "error: the unstable pipeline failed for origin/main",
+			published:   "newest unstable-",
+		}
+	}
+	return forgeCase{
+		cli:         "gh",
+		dispatchKey: "workflow-run",
+		listKey:     "run-list",
+		watchKey:    "run-watch",
+		runLine:     "4242 https://github.com/own/tool/actions/runs/4242",
+		dispatchOut: "https://github.com/own/tool/actions/runs/777\n",
+		watchPass:   func(r *releaseRepo) { r.shimRC("run-watch", "0") },
+		watchFail: func(r *releaseRepo) {
+			r.shimRC("run-watch", "1")
+			r.shim("run-view", "completed failure\n")
+		},
+		watchLost: func(r *releaseRepo) {
+			r.shimRC("run-watch", "1")
+			r.shimRC("run-view", "1")
+		},
+		watchHang: func(r *releaseRepo) {
+			r.shimRC("run-watch", "0")
+			r.shimSleep("run-watch", "30")
+		},
+		blockTitle:  "Release run (release.yml on ",
+		failedWords: "error: release.yml failed for ",
+		unstFailed:  "error: unstable.yml failed for origin/main",
+		published:   "newest unstable-",
+	}
+}
+
+// stableRepo is a repository one commit past a pushed v0.0.0, ready for
+// --patch (which cuts v0.0.1), with the shim finding the release run.
+func stableRepo(t *testing.T, f forgeCase) *releaseRepo {
+	t.Helper()
+	r := newReleaseRepo(t)
+	git(t, r.env, r.work, "tag", "v0.0.0")
+	r.commit("feat: first change")
+	r.shim(f.listKey, f.runLine+"\n")
+	return r
+}
+
+func wantContains(t *testing.T, out string, wants ...string) {
+	t.Helper()
+	for _, w := range wants {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+}
+
+func wantAbsent(t *testing.T, out string, nots ...string) {
+	t.Helper()
+	for _, n := range nots {
+		if strings.Contains(out, n) {
+			t.Errorf("output has %q:\n%s", n, out)
+		}
+	}
+}
+
+// A release whose run passes prints the run block, watches, and then asks
+// promote-stable for a short wait: only CDN lag is left.
+func TestReleaseWatchSuccess(t *testing.T) {
+	f := currentForge(t)
+	r := stableRepo(t, f)
+	f.watchPass(r)
+	out, code := r.release("--patch")
+	if code != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", code, out)
+	}
+	wantContains(t, out, f.blockTitle+"v0.0.1)", "4242", "https://", "Watching the release run. Ctrl-C stops the watch, not the run.")
+	if f.cli == "glab" {
+		wantContains(t, out, "running -> success (", "glab ci status --live -b v0.0.1")
+	} else {
+		wantContains(t, out, "gh run watch 4242")
+	}
+	if got := r.promoteLog(); got != "--wait 120 v0.0.1" {
+		t.Errorf("promote-stable ran as %q, want %q", got, "--wait 120 v0.0.1")
+	}
+	if !strings.Contains(r.calls(), f.listKey[:strings.Index(f.listKey, "-")]) {
+		t.Errorf("the CLI was never asked for the run:\n%s", r.calls())
+	}
+}
+
+// A failed run stops the script at once: no promote-stable, an error with
+// the run, the log command and the resume command; the tag stays pushed.
+func TestReleaseWatchFailure(t *testing.T) {
+	f := currentForge(t)
+	r := stableRepo(t, f)
+	f.watchFail(r)
+	out, code := r.release("--patch")
+	if code != 1 {
+		t.Fatalf("exit %d, want 1:\n%s", code, out)
+	}
+	wantContains(t, out, f.failedWords+"v0.0.1; stable was not moved.", "web: https://", "log: "+f.cli+" ", "4242",
+		"The tag v0.0.1 is pushed.", "contrib/promote-stable --wait 1800 v0.0.1")
+	if got := r.promoteLog(); got != "" {
+		t.Errorf("promote-stable ran after a failed run: %q", got)
+	}
+	if got := r.originTags(); strings.Join(got, " ") != "v0.0.1" {
+		t.Errorf("origin tags = %v, want [v0.0.1]", got)
+	}
+}
+
+// The run lookup retries while the answer is empty, then finds the run.
+func TestReleaseWatchLookupRetries(t *testing.T) {
+	f := currentForge(t)
+	r := stableRepo(t, f)
+	r.shim(f.listKey, "", f.runLine+"\n")
+	f.watchPass(r)
+	out, code := r.release("--patch")
+	if code != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", code, out)
+	}
+	wantContains(t, out, f.blockTitle+"v0.0.1)")
+	if got := r.promoteLog(); got != "--wait 120 v0.0.1" {
+		t.Errorf("promote-stable ran as %q", got)
+	}
+}
+
+// When the CLI cannot give the run, the asset poll decides alone, as before
+// the script watched: the long wait, a note, and no watch.
+func TestReleaseWatchFallsBackToAssetPoll(t *testing.T) {
+	f := currentForge(t)
+	cases := []struct {
+		name  string
+		setup func(r *releaseRepo)
+		note  string
+	}{
+		{"lookup miss", func(r *releaseRepo) { r.shim(f.listKey, "") }, "could not find the release run"},
+		{"lookup error (not logged in)", func(r *releaseRepo) { r.shimRC(f.listKey, "1") }, "could not find the release run"},
+		{"CLI missing", func(r *releaseRepo) {
+			// PATH with the real tools but neither gh nor glab.
+			dir := t.TempDir()
+			for _, tool := range []string{"bash", "sh", "git", "make", "sed", "grep", "date", "sleep", "cat", "dirname", "basename", "mkdir", "rm", "mktemp", "tr", "ls", "env", "uname", "true", "false"} {
+				if p, err := exec.LookPath(tool); err == nil {
+					_ = os.Symlink(p, filepath.Join(dir, tool))
+				}
+			}
+			for _, tool := range []string{"git-cliff", "go", "golangci-lint", "shellcheck", "pre-commit", "curl", "nix"} {
+				_ = os.Symlink(filepath.Join(r.bin, tool), filepath.Join(dir, tool))
+			}
+			r.env = append(r.env, "PATH="+dir)
+		}, "'" + f.cli + "' not found on PATH"},
+		{"watch cannot tell", func(r *releaseRepo) { f.watchLost(r) }, "could not tell how the run ended"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := stableRepo(t, f)
+			c.setup(r)
+			out, code := r.release("--patch")
+			if code != 0 {
+				t.Fatalf("exit %d, want 0:\n%s", code, out)
+			}
+			wantContains(t, out, c.note, "Once released:")
+			if got := r.promoteLog(); got != "--wait 1800 v0.0.1" {
+				t.Errorf("promote-stable ran as %q, want the long wait", got)
+			}
+		})
+	}
+}
+
+// --no-watch never calls the CLI and keeps the long asset poll.
+func TestReleaseNoWatch(t *testing.T) {
+	f := currentForge(t)
+	r := stableRepo(t, f)
+	f.watchFail(r)
+	out, code := r.release("--no-watch", "--patch")
+	if code != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", code, out)
+	}
+	wantContains(t, out, "Watch the run:")
+	wantAbsent(t, out, "Watching the release run")
+	if c := r.calls(); c != "" {
+		t.Errorf("--no-watch called the CLI:\n%s", c)
+	}
+	if got := r.promoteLog(); got != "--wait 1800 v0.0.1" {
+		t.Errorf("promote-stable ran as %q, want the long wait", got)
+	}
+}
+
+// Ctrl-C during the watch stops the script, says the run keeps going, and
+// prints the resume command. SIGINT goes to the whole process group, as a
+// terminal sends it.
+func TestReleaseWatchInterrupt(t *testing.T) {
+	f := currentForge(t)
+	r := stableRepo(t, f)
+	f.watchHang(r)
+	outFile := filepath.Join(t.TempDir(), "out")
+	of, err := os.Create(outFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = of.Close() }()
+	cmd := exec.Command("bash", filepath.Join("contrib", "release"), "--patch")
+	cmd.Dir = r.work
+	cmd.Env = r.env
+	cmd.Stdout, cmd.Stderr = of, of
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		b, _ := os.ReadFile(outFile)
+		if strings.Contains(string(b), "Watching the release run") && strings.Contains(r.calls(), f.watchKey[strings.Index(f.watchKey, "-")+1:]) {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			t.Fatalf("the script never reached the watch:\n%s", b)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		ee, ok := err.(*exec.ExitError)
+		if !ok || ee.ExitCode() != 130 {
+			t.Errorf("exit = %v, want 130", err)
+		}
+	case <-time.After(30 * time.Second):
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		t.Fatal("the script ignored SIGINT")
+	}
+	b, _ := os.ReadFile(outFile)
+	wantContains(t, string(b), "Stopped watching. The run keeps going.", "contrib/promote-stable --wait 1800 v0.0.1")
+	if got := r.promoteLog(); got != "" {
+		t.Errorf("promote-stable ran after Ctrl-C: %q", got)
+	}
+}
+
+// The unstable track: start the run, find it, watch it.
+func TestReleaseUnstableWatch(t *testing.T) {
+	f := currentForge(t)
+	cases := []struct {
+		name  string
+		setup func(r *releaseRepo)
+		args  []string
+		code  int
+		want  []string
+		not   []string
+		watch bool
+	}{
+		{
+			"success", func(r *releaseRepo) { r.shim(f.dispatchKey, f.dispatchOut); f.watchPass(r) }, nil, 0,
+			[]string{"Unstable ", "777", "Published:", f.published},
+			nil, true,
+		},
+		{
+			"failure", func(r *releaseRepo) { r.shim(f.dispatchKey, f.dispatchOut); f.watchFail(r) }, nil, 1,
+			[]string{f.unstFailed, "nothing was published", "web: https://", "log: " + f.cli},
+			[]string{"Published:"},
+			true,
+		},
+		{"run found by lookup", func(r *releaseRepo) {
+			r.shim(f.dispatchKey, "")
+			r.shim(f.listKey, f.runLine+"\n")
+			f.watchPass(r)
+		}, []string{"--force-unstable", "--keep", "3"}, 0, []string{"Unstable ", "4242", "Published:"}, nil, true},
+		{
+			"lookup miss starts and exits", func(r *releaseRepo) { r.shim(f.dispatchKey, ""); r.shim(f.listKey, "") }, nil, 0,
+			[]string{"could not find the", "Started the unstable ", "Watch it:"},
+			[]string{"Published:"},
+			false,
+		},
+		{
+			"--no-watch starts and exits", func(r *releaseRepo) { r.shim(f.dispatchKey, f.dispatchOut); f.watchFail(r) },
+			[]string{"--no-watch"},
+			0,
+			[]string{"Started the unstable ", "Watch it:"},
+			[]string{"Published:", "Watching"},
+			false,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newReleaseRepo(t)
+			c.setup(r)
+			args := c.args
+			if len(args) == 0 || args[0] == "--no-watch" {
+				args = append(append([]string{}, args...), "--unstable")
+			}
+			out, code := r.release(args...)
+			if code != c.code {
+				t.Fatalf("exit %d, want %d:\n%s", code, c.code, out)
+			}
+			wantContains(t, out, c.want...)
+			wantAbsent(t, out, c.not...)
+			watched := strings.Contains(r.calls(), " "+f.watchKey[strings.Index(f.watchKey, "-")+1:]+" ")
+			if watched != c.watch {
+				t.Errorf("watched = %v, want %v:\n%s", watched, c.watch, r.calls())
+			}
+			if got := r.originTags(); len(got) != 0 {
+				t.Errorf("--unstable pushed tags: %v", got)
 			}
 		})
 	}

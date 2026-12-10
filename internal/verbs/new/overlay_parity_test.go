@@ -137,6 +137,49 @@ func TestPublishUnstableSharedRegions(t *testing.T) {
 	}
 }
 
+// TestReleaseSharedRegions pins the parts of contrib/release that do not
+// depend on the forge: the --no-watch argument scan, the run lookup and its
+// retry, the Ctrl-C handling, and the watch of the release run followed by
+// promote-stable. The forge-specific parts (the CLI calls, the run block, the
+// unstable start, the push summary) differ by design. A fix made in one copy
+// must be made in the other, and this test fails until it is. Regions are
+// compared as code: comments may name the forge.
+func TestReleaseSharedRegions(t *testing.T) {
+	gh := strings.Split(forgeAsset(t, "github", "contrib/release"), "\n")
+	gl := strings.Split(forgeAsset(t, "gitlab", "contrib/release"), "\n")
+	for _, lines := range []*[]string{&gh, &gl} {
+		*lines = append(*lines, "# EOF")
+	}
+	regions := []struct {
+		name       string
+		start, end string
+		minLines   int
+	}{
+		{"watch helpers", "# --- Watching the CI run (shared", "# --- Watching the CI run (this forge)", 30},
+		{"argument scan", "ARGS=()", `case "${1:-}" in`, 8},
+		{"watch the release run, then promote", "# --- Watch the release run, then promote", "# EOF", 30},
+	}
+	for _, r := range regions {
+		t.Run(r.name, func(t *testing.T) {
+			var got [2]string
+			for i, lines := range [][]string{gh, gl} {
+				got[i] = strings.Join(codeLines(region(t, r.name, lines, r.start, r.end, false)), "\n")
+			}
+			if n := strings.Count(got[0], "\n") + 1; n < r.minLines {
+				t.Fatalf("the GitHub copy's region has %d code lines, want at least %d: an anchor moved", n, r.minLines)
+			}
+			if got[0] != got[1] {
+				t.Errorf("the shared region %q differs between the GitHub and GitLab release copies:\n--- github\n%s\n--- gitlab\n%s", r.name, got[0], got[1])
+			}
+			for _, forge := range []string{"gh ", "glab", "release.yml", "unstable.yml"} {
+				if strings.Contains(got[0], forge) {
+					t.Errorf("the shared region %q names the forge (%q); move that to the forge-specific part", r.name, forge)
+				}
+			}
+		})
+	}
+}
+
 // TestInstallerDiffersOnlyInURLs pins that the two installers are one script:
 // they differ in comments and in the two download_url assignments, nothing
 // else. Their behavior (checksums, platform check, staging, cleanup) is what
