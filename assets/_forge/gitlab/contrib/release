@@ -93,8 +93,8 @@ RUN_URL=""
 INTERRUPT_HINT=""
 # The id of the newest run that existed before this script started its own;
 # a lookup accepts only a run with a greater id, so it never picks up an
-# older run of the same commit (a re-cut tag) or the same workflow. An id
-# does not depend on the clocks of this machine and the forge.
+# older run of the same commit (a re-cut tag) or an earlier run of the same
+# kind. An id does not depend on the clocks of this machine and the forge.
 FLOOR=""
 
 # take_floor COMMAND [ARG...] — set FLOOR from COMMAND, which prints the id
@@ -308,13 +308,14 @@ case "${1:-}" in
 		INTERRUPT_HINT="  (the Pipelines page of origin's project on GitLab)"
 	fi
 	if ((WATCH)); then
-		trap on_interrupt INT
 		take_floor forge_newest_unstable_run || true
 	fi
 	# glab prints "Created pipeline (id: N), status: ..., ref: ..., weburl: URL".
 	DISPATCH_OUT=$(glab ci run "${RUN_ARGS[@]}")
 	UNSTABLE_SHA=$(git rev-parse --short=7 refs/remotes/origin/main)
 	if ((WATCH)); then
+		# From here a run exists, so Ctrl-C can say it keeps going.
+		trap on_interrupt INT
 		if [[ "$DISPATCH_OUT" =~ [Cc]reated\ pipeline\ \(id:\ ([0-9]+)\) ]]; then
 			RUN_ID="${BASH_REMATCH[1]}"
 			RUN_URL="${WEB_URL:+${WEB_URL}/-/pipelines/${RUN_ID}}"

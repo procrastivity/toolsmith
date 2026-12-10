@@ -91,8 +91,8 @@ RUN_URL=""
 INTERRUPT_HINT=""
 # The id of the newest run that existed before this script started its own;
 # a lookup accepts only a run with a greater id, so it never picks up an
-# older run of the same commit (a re-cut tag) or the same workflow. An id
-# does not depend on the clocks of this machine and the forge.
+# older run of the same commit (a re-cut tag) or an earlier run of the same
+# kind. An id does not depend on the clocks of this machine and the forge.
 FLOOR=""
 
 # take_floor COMMAND [ARG...] — set FLOOR from COMMAND, which prints the id
@@ -275,7 +275,6 @@ case "${1:-}" in
 		INTERRUPT_HINT="  (the Actions tab of origin's repository on GitHub)"
 	fi
 	if ((WATCH)); then
-		trap on_interrupt INT
 		take_floor forge_newest_unstable_run || true
 	fi
 	# Not a terminal, so gh prints only the run's URL (and nothing at all when
@@ -284,6 +283,8 @@ case "${1:-}" in
 	DISPATCH_OUT=$(gh workflow run unstable.yml "${RUN_ARGS[@]}")
 	UNSTABLE_SHA=$(git rev-parse --short=7 refs/remotes/origin/main)
 	if ((WATCH)); then
+		# From here a run exists, so Ctrl-C can say it keeps going.
+		trap on_interrupt INT
 		if [[ "$DISPATCH_OUT" =~ (https?://[^[:space:]]*/actions/runs/([0-9]+)) ]]; then
 			RUN_URL="${BASH_REMATCH[1]}"
 			RUN_ID="${BASH_REMATCH[2]}"
