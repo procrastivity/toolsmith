@@ -64,7 +64,7 @@ jobs:
         with:
           primary-key: nix-v2-${{ runner.os }}-check-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-v2-${{ runner.os }}-check-
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: true
           # Trim only an overgrown store; a smaller one is saved whole.
           gc-max-store-size-linux: 5G
       # The action logs a failed restore as a warning and still succeeds,
