@@ -383,8 +383,9 @@ were not checked for a digest. The `uses:` line audit also reported every
   expression is one finding) and `uses: docker://` in a step. The audit
   reads `ci.yml` and `release.yml` as YAML, the two files the `uses:`
   audit reads. It does not read other workflow files, so C6.5 keeps its
-  GitHub scope. Identical findings print once. Findings: `<file>: container image not pinned by @sha256: digest:
-  <ref>`, the same with `service image` and `docker:// reference`. One of
+  GitHub scope. Identical findings print once. Findings:
+  `<file>: container image not pinned by @sha256: digest: <ref>`, the
+  same with `service image` and `docker:// reference`. One of
   those two files that is not YAML gets one finding. A service with an
   empty or absent `image:` does not start on GitHub, so it is skipped.
 - A reference with no literal `@sha256:` digest is a finding, even when a
@@ -403,8 +404,13 @@ were not checked for a digest. The `uses:` line audit also reported every
 **Why.** The supply-chain reason for `image:` holds for a service or a
 job container: a tag can move. The contract text said "every `image:`",
 and a `services:` entry is not an `image:` key, so v1.9 states the wider
-rule (T43). No current tool is affected: the skeleton, xy and xmr use no
-`services:` or `container:`.
+rule (T43). Every existing tool conforms with no change: the skeleton, xy,
+xmr and wip use no `services:`, `container:` or `docker://` in `ci.yml` or
+`release.yml`.
+
+**Known gaps.** A `<<` merge key directly under `jobs:` or `services:` is
+read as an id, so jobs or services merged in that way go unchecked. This is
+a false negative only.
 
 ---
 

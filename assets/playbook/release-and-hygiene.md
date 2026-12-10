@@ -617,8 +617,7 @@ runs only on the default branch, and it writes no `v` tag and no Latest
 release (C6.5, T42). Every `image:` and every `services:` entry is pinned by
 digest (T43). Pin the digest and keep the tag beside it in the line, so a
 reader sees the intent. `toolsmith check` audits the framing and the
-digests. The publish-job rule is
-read, not checked.
+digests. The publish-job rule is read, not checked.
 
 **Actions are SHA-pinned** (C6.5). A tag on a third-party action is a
 mutable pointer into someone else's repository, and it runs with your
