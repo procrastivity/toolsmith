@@ -95,8 +95,10 @@ is reserved for the describe pair. Stage 6 adds D11, when it implements
 the pair.
 
 On GitLab, a tag pushed by hand gets its own message as the release
-body, because the `release` job reads `CI_COMMIT_TAG_MESSAGE` (xy's job
-falls back to `Release <tag>` when it is empty). xy's pipeline comment
+body, because the `release` job reads `CI_COMMIT_TAG_MESSAGE`. (xy's job
+meant to fall back to `Release <tag>` when it is empty, but its fallback
+never fires: `printf '%s\n'` always writes a newline, so `test -s` is
+true. The skeleton's job fixes this in Stage 3.) xy's pipeline comment
 records that git-cliff never runs in CI and CHANGELOG.md is never
 committed: the job runs `release-cli`, not the Nix shell. No other reason
 for accepting the trade-off is on record. On GitHub, CI generates the
@@ -286,7 +288,7 @@ a section to this file when it forces a choice the contract does not say.
 
 ## Stage 3: the GitLab overlay
 
-`assets/_forge/gitlab/` holds eight files: `.gitlab-ci.yml`,
+`assets/_forge/gitlab/` holds seven files: `.gitlab-ci.yml`,
 `scripts/install.sh`, `contrib/release`, `contrib/publish-unstable`,
 `README.md`, and the two scripts tests. Each GitHub overlay file was the
 start, and only the GitLab delta was applied, one line at a time from xy
@@ -455,3 +457,49 @@ Stage 5 implements D4 and the step-38 audit in
   names, as the others). The tag cases are probes that run `git init` and
   tag at test time. The parity doc needs no change: D9 and D10 already
   say what is built.
+
+### Stage 3 review fixes
+
+Applied after the Stage 3 review, as new commits.
+
+- **Empty tag message.** xy's fallback `printf '%s\n' "$CI_COMMIT_TAG_MESSAGE"
+  > RELEASE_NOTES.md` followed by `test -s` never fires, because `printf`
+  writes a newline. The skeleton's `release` job tests the variable with
+  `[ -n … ]` and writes `Release <tag>` itself. D3 and T42 now say the
+  fallback is the skeleton's, and that xy's is broken. xy keeps its bug
+  (no backport here).
+- **Prune has no `KEEP` limit.** The GitHub prune lists up to 1000 releases;
+  the GitLab one first read one page of 100, so a `KEEP` of 100 or more
+  never pruned. It now reads `&page=N` until a short page and slices the
+  whole newest-first list. A page cap of 100 stops a server that ignores
+  `page=`.
+- **Server port.** `REPO_PATH` and the push URL use `CI_SERVER_FQDN`
+  (GitLab 16.10 and later, includes the port) and fall back to
+  `CI_SERVER_HOST`. A dry run keeps the port of an https origin (the web
+  port) and drops the port of an ssh origin (the ssh port is not the web
+  port).
+- **Lost reply.** Tested for the GitLab copy: a fake `git` does the real
+  push, then exits 128. The branch exists, nothing is deleted, and the
+  output says it keeps the package version. The GitHub copy has the same
+  branch, but a GitHub test would change the GitHub overlay's test file, and
+  so the default output. It was left alone.
+- **Parity regions.** Added the region from `trap cleanup EXIT` through
+  `mkdir "$WORK/flake"`, and a presence check for the
+  `git status --porcelain --untracked-files=no` guard in both copies. The
+  guard sits in each copy's own "where this runs" block, so it is not a
+  region.
+- **Pipeline.** `interruptible: true` on the verify and build jobs (mirrors
+  GitHub's `cancel-in-progress`; it takes effect when the project has
+  "auto-cancel redundant pipelines" on), and `timeout: 60m` on `unstable`
+  (mirrors `timeout-minutes: 60`).
+- **pre-commit cache.** `PRE_COMMIT_HOME` is `$CI_PROJECT_DIR/.pre-commit-cache`,
+  with a cache entry keyed on `.pre-commit-config.yaml`. A GitLab cache path
+  must be inside the checkout. The directory is untracked and
+  `pre-commit run --all-files` walks only tracked files, so it is never
+  scanned or committed, and `.gitignore` needs no change (the GitHub output
+  is unaffected). It sits in the `.nix` cache list, so every job restores
+  it; only `check` fills it.
+- **release-cli is deprecated.** GitLab now prefers the `glab`-based release
+  handling over `release-cli`. The digest pin keeps the image working. A
+  later bump to `registry.gitlab.com/gitlab-org/cli@sha256:…` (with the
+  matching `release:` syntax) is deferred.

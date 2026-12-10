@@ -102,8 +102,17 @@ func TestPublishUnstableSharedRegions(t *testing.T) {
 		{"source and change gate", "# --- 1. Source ---", "WORK=$(mktemp -d)", false, nil, 30},
 		{"nixpkgs pin, build and sums", "NIXPKGS_REV=$(bf_nixpkgs_rev", "# --- 4.", false, nil, 15},
 		{"render, flake check, dry run", "# --- 5. Render, check, build ---", "# --- 6.", false, normalizeRef.Replace, 25},
+		{"cleanup trap and work dirs", "trap cleanup EXIT", `mkdir "$WORK/flake"`, true, nil, 2},
 		{"commit", "COMMIT=$(bf_commit_tree", `	"Installs `, true, nil, 3},
 	}
+	// The clean-tree guard is forge-neutral and lives in each copy's own
+	// "where this runs" block, so it is pinned by presence.
+	for forge, lines := range map[string][]string{"github": gh, "gitlab": gl} {
+		if !strings.Contains(strings.Join(lines, "\n"), "git status --porcelain --untracked-files=no") {
+			t.Errorf("the %s publish-unstable lost its clean-tree guard (git status --porcelain --untracked-files=no)", forge)
+		}
+	}
+
 	for _, r := range regions {
 		t.Run(r.name, func(t *testing.T) {
 			norm := func(s string) string {
