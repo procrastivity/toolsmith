@@ -677,7 +677,8 @@ For GitHub, `ci.yml` gets two caches, both SHA-pinned:
   only the shared toolchain paths; the rest it builds as before.)
   `gc-max-store-size-linux: 5G` trims only an overgrown store.
   `continue-on-error: true`, so a cache problem cannot fail a job whose
-  real work passed (the same reason as `diagnostic-endpoint: ""`).
+  real work passed (the same reason as `diagnostic-endpoint: ""`). A bad
+  restore still stops the job; see below.
 - **Go:** `actions/cache/restore` and `actions/cache/save` v6.1.0
   (`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`) for `~/.cache/go-build` and
   `~/go/pkg/mod`, keyed on `go.sum`, in the `check` job and each
@@ -719,17 +720,47 @@ exception: see the end of this section.
 - **Rejected: plain `actions/cache` on `/nix`.** The store is root-owned
   and its database is SQLite in WAL mode; `cache-nix-action` exists to do
   this correctly.
-- **Not verified live.** `cache-nix-action` lists
+- **Failed live, then fixed.** The first push to `main` saved a Nix entry
+  with no error. Every later restore failed. Tar printed about 295,000
+  errors ("Cannot hard link to .../nix/store/.links/..."), and Nix then
+  stopped with `path '.../flake.nix' does not exist`.
+- **Cause.** The installer sets `auto-optimise-store = true` on Linux.
+  Nix optimised the saved store, so the archive holds its files as hard
+  links into `.links/`. Nix creates an empty `/nix/store/.links` on every
+  fresh runner. On restore, `cache-nix-action` excludes every path that
+  is already in `/nix/store`, dotfiles included. It skips `.links`, so
+  the link targets are missing
+  (nix-community/cache-nix-action#170).
+- **The action hides the failure.** It catches the tar error, logs
+  `Failed to restore` as a warning, and ends as a success. The `hit`
+  output is `true` and `restored-key` is empty. `continue-on-error` is not
+  the reason the step stays green. A bad entry stays until someone deletes
+  it. After a lock change, the new key falls back to it by prefix, the
+  restore fails, and the job stops. The job then skips the save, so
+  nothing replaces the entry.
+- **Fix.** Four parts, in `ci.yml` and the skeleton's `ci.yml`:
+  - The installer gets `extra-conf: auto-optimise-store = false`. Nix
+    reads it from `nix.custom.conf`, which `nix.conf` includes last.
+  - A step before the cache action runs `nix config show
+    auto-optimise-store`. If it does not print `false`, the job warns
+    and skips the cache. The step reads the setting Nix uses, because
+    `nix.conf` still says `true`.
+  - The key prefix is `nix-v2-`, so no entry from an optimised store can
+    match.
+  - A step after the cache action stops the job with an error when
+    `hit` is `true` and `restored-key` is empty. After an exact hit
+    (`hit-primary-key`), it names the key for `gh cache delete`. After a
+    prefix hit, it says to list `nix-v2-` entries with `gh cache list
+    --key` and delete the newest. It does not try to recover: the Nix
+    binaries live in the store, so a bad restore cannot be undone
+    in the job.
+- **Compatibility.** `cache-nix-action` lists
   `nixbuild/nix-quick-install-action`, `cachix/install-nix-action` and
-  `determinate-nix-action` as compatible installers, not
-  `DeterminateSystems/nix-installer-action`, which these workflows use with
-  `determinate: false`. A community report
-  (nix-community/cache-nix-action#337) says the sibling
-  `NixOS/nix-installer-action` works; another comment there reports a
-  restore failing on hard links with v7.0.0. No GitHub run could be made
-  from this worktree, so the first push to `main` after this lands is the
-  test. If the Nix cache misbehaves, remove that step; the Go cache is
-  independent.
+  `determinate-nix-action` as compatible installers. It does not list
+  `DeterminateSystems/nix-installer-action`, which these workflows use
+  with `determinate: false`. nix-community/cache-nix-action#337 reports
+  that the sibling `NixOS/nix-installer-action` works. If the cache still
+  misbehaves, remove the step. The Go cache is independent.
 - Not added: a pre-commit cache on GitHub (GitLab has one). A later change.
 - **GitLab exception.** The GitLab `cross-compile` and `unstable` jobs
   extend `.nix`, which restores and saves `.nix-cache/` (with
