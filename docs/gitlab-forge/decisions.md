@@ -6,8 +6,8 @@ with no hand port. `toolsmith check` audits a GitLab tool as fully as a
 GitHub tool. The GitHub path does not change. Toolsmith's own repo stays
 on GitHub.
 
-**Status: D1–D4 accepted 2026-12-09; the v1.8 contract text awaits owner
-approval (step-37).** The contract text (CONTRACT.md v1.8) and decision
+**Status: D1–D4 accepted 2026-12-09. The owner approved the v1.8
+contract text and T42 on 2026-12-09 (step-37).** The contract text (CONTRACT.md v1.8) and decision
 T42 (DECISIONS.md) carry the design. Later Stages implement it and add
 their own sections here.
 
