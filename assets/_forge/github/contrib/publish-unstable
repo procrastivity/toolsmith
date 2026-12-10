@@ -41,8 +41,10 @@ BRANCH=unstable
 TAG_PREFIX=unstable-
 DIST=${DIST:-dist}
 KEEP=${TOOLNAME_UNSTABLE_KEEP:-10}
-# Same release-tag namespace as the Makefile's VERSION (see its comment).
-DESCRIBE_ARGS=(--tags --match 'v[0-9]*' --always)
+# The Makefile's VERSION pair, verbatim (see its comment): vX.Y.Z tags only,
+# no rc tag and no bin-vX.Y.Z. No --always, so an untagged repo stamps `dev`
+# (the STAMP line below), not a bare commit sha.
+DESCRIBE_ARGS=(--tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*')
 
 usage() {
 	cat <<'EOF'

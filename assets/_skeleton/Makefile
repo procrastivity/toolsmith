@@ -8,7 +8,16 @@ DIST ?= dist
 # cliff.toml selects with tag_pattern (C6.2). Without it `git describe`
 # also picks up milestone tags like `phase-1`, and a build stamps
 # `phase-1-10-gabc1234` — a version string that matches no release.
-VERSION := $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
+# The glob 'v[0-9]*.[0-9]*.[0-9]*' wants three dotted parts, and --exclude
+# 'v*[!0-9.]*' drops any tag with a character other than a digit or a dot,
+# so rc tags (v1.2.3-rc1) and the stable branch's bin-vX.Y.Z tags never
+# become the stamp. It differs from the cliff regex only for extra dot
+# segments (v1.2.3.4); contrib/release cuts only regex-valid tags.
+# contrib/release, contrib/publish-unstable and contrib/promote-stable use
+# this same pair; keep them in step. There is no --always: on an untagged
+# repo describe fails and VERSION is `dev`, not a bare commit sha (the
+# commit is stamped separately, in COMMIT).
+VERSION := $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --dirty 2>/dev/null || echo dev)
 COMMIT  := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE    := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
