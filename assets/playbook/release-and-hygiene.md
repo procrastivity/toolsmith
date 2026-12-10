@@ -457,8 +457,9 @@ Create the project at `https://<module>`. Its path must equal the module,
 because the installer, the README and the Nix refs are built from it. Run
 `go mod vendor` in the new tool and commit `vendor/` first: `new` does not
 write it, and the `nix-build` job fails on the first push without it
-(`flake.nix` sets `vendorHash = null`). Add the project as `origin`, and
-push `main`.
+(`flake.nix` sets `vendorHash = null`). The commit needs a git identity: set
+one in the repository the way you normally do. Add the project as `origin`,
+and push `main`.
 
 **c. Project visibility.**
 Make the project public. The curl installer, both Nix tracks (`git+https`
