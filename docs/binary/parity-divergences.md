@@ -358,6 +358,60 @@ finding for it. The rule is the one in §1: diverge from an accident that
 misreports conformance. The skeleton now ships the pair, so the shipped
 form must pass its own audit.
 
+### D12 — `check` audits service and container images under C6.5
+
+Added by T43. No oracle exists, so no gate carries it. The probes
+`probe-gitlab-services*` and `probe-github-images-*` and the tests
+`TestGitlabServiceImages` and `TestGithubImageFindings` pin it.
+
+**Before.** C6.5 on GitLab checked `image:` values only. On GitHub it
+checked the `uses:` lines of `ci.yml` and `release.yml` for a 40-hex SHA.
+A `services:` entry, a `container:` image and a `uses: docker://` step
+were not checked for a digest. The `uses:` line audit also reported every
+`docker://` step, pinned or not, because the text after its last `@` is
+`sha256:<digest>`, not 40 hex characters.
+
+**After.** Every image reference needs a `@sha256:` digest:
+
+- GitLab: each `services:` entry, a scalar (`- postgres:16`) or a mapping
+  (`- name: postgres:16`), at job level, top level and in `default:`.
+  The walk resolves aliases, as the `image:` walk does. Finding:
+  `.gitlab-ci.yml: service image not pinned by @sha256: digest: <ref>`.
+- GitHub: `jobs.<id>.container` (scalar or mapping with `image:`),
+  `jobs.<id>.services.<name>` (a mapping with `image:`, or a scalar, as
+  the GitHub schema allows; a `services:` value that is one scalar
+  expression is one finding) and `uses: docker://` in a step. The audit
+  reads `ci.yml` and `release.yml` as YAML, the two files the `uses:`
+  audit reads. It does not read other workflow files, so C6.5 keeps its
+  GitHub scope. Identical findings print once. Findings:
+  `<file>: container image not pinned by @sha256: digest: <ref>`, the
+  same with `service image` and `docker:// reference`. One of
+  those two files that is not YAML gets one finding. A service with an
+  empty or absent `image:` does not start on GitHub, so it is skipped.
+- A reference with no literal `@sha256:` digest is a finding, even when a
+  variable or an expression would supply one (`$IMAGE`,
+  `${{ matrix.image }}`). GitLab `image: $IMAGE` was already treated so.
+  `$REGISTRY/db@sha256:<64 hex>` has the digest, so it passes.
+- A `<<` merge key inside an image or service mapping is followed. A
+  `!reference` value or entry is skipped, as the script walker skips it
+  (`image: !reference [...]` included).
+- The GitLab walk matches `services:` and `image:` at any depth, for
+  example inside `parallel: matrix:`. This over-matches by design.
+- The `uses:` line audit skips `docker://` values. The image audit owns
+  them, so a `docker://` step is reported once, and a pinned one is no
+  false finding.
+
+**Why.** The supply-chain reason for `image:` holds for a service or a
+job container: a tag can move. The contract text said "every `image:`",
+and a `services:` entry is not an `image:` key, so v1.9 states the wider
+rule (T43). Every existing tool conforms with no change: the skeleton, xy,
+xmr and wip use no `services:`, `container:` or `docker://` in `ci.yml` or
+`release.yml`.
+
+**Known gaps.** A `<<` merge key directly under `jobs:` or `services:` is
+read as an id, so jobs or services merged in that way go unchecked. This is
+a false negative only.
+
 ---
 
 ## 3. Reproduced on purpose

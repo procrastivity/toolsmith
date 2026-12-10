@@ -585,7 +585,114 @@ func (a *auditor) githubWorkflows() {
 		}
 		a.findings = append(a.findings, shaPinFindings(wf, data)...)
 	}
+	a.githubImages()
 }
+
+// githubImages audits the container images of ci.yml and release.yml for
+// a digest pin (T43, parity divergence D12): `container:`, `services:` and
+// `uses: docker://`. It reads the YAML. It reads the two files the
+// `uses:` SHA-pin audit above reads, which are C6.5's GitHub scope, and no
+// other workflow file.
+func (a *auditor) githubImages() {
+	for _, wf := range []string{"ci.yml", "release.yml"} {
+		rel := filepath.Join(".github", "workflows", wf)
+		if a.isFile(rel) {
+			a.findings = append(a.findings, githubImageFindings(wf, a.read(rel))...)
+		}
+	}
+}
+
+// githubImageFindings reports the container images in one workflow file
+// that a digest does not pin (T43, parity divergence D12):
+//   - `jobs.<id>.container`, a scalar or a mapping with `image:`;
+//   - `jobs.<id>.services.<name>`, a mapping with `image:` or a scalar
+//     (GitHub allows both), and a `services:` value that is a scalar
+//     expression;
+//   - `uses: docker://<image>` in a step.
+//
+// A reference with no literal `@sha256:` digest is a finding, even when a
+// variable or an expression would supply one (`${{ matrix.image }}`), as
+// GitLab reports `$IMAGE`. A service with an empty image does not start,
+// so it is skipped. Identical findings print once. A file that is not YAML
+// gets one finding.
+func githubImageFindings(wf string, data []byte) []Finding {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return []Finding{{"C6.5", wf + ": not valid YAML; container and service image pins not checked"}}
+	}
+	var findings []Finding
+	seen := map[string]bool{}
+	check := func(label, ref string) {
+		if imageDigestPattern.MatchString(ref) {
+			return
+		}
+		if ref == "" {
+			ref = "(empty)"
+		}
+		msg := fmt.Sprintf("%s: %s not pinned by @sha256: digest: %s", wf, label, ref)
+		if !seen[msg] {
+			seen[msg] = true
+			findings = append(findings, Finding{"C6.5", msg})
+		}
+	}
+	if len(doc.Content) == 0 {
+		return nil
+	}
+	jobs := mapLookup(doc.Content[0], "jobs")
+	if jobs == nil || jobs.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(jobs.Content); i += 2 {
+		job := resolveAlias(jobs.Content[i+1])
+		if c := mapLookup(job, "container"); c != nil {
+			check("container image", imageField(c))
+		}
+		if svcs := mapLookup(job, "services"); svcs != nil {
+			switch svcs.Kind {
+			case yaml.ScalarNode:
+				if svcs.Value != "" { // `services:` with no value starts nothing
+					check("service image", svcs.Value)
+				}
+			case yaml.MappingNode:
+				for j := 0; j+1 < len(svcs.Content); j += 2 {
+					svc := resolveAlias(svcs.Content[j+1])
+					ref := imageField(svc)
+					if svc.Kind != yaml.ScalarNode && svc.Kind != yaml.MappingNode || ref == "" {
+						continue // no image: the service does not start
+					}
+					check("service image", ref)
+				}
+			}
+		}
+		if steps := mapLookup(job, "steps"); steps != nil && steps.Kind == yaml.SequenceNode {
+			for _, step := range steps.Content {
+				if u := mapLookup(step, "uses"); u != nil && u.Kind == yaml.ScalarNode && strings.HasPrefix(u.Value, dockerUsesPrefix) {
+					check("docker:// reference", u.Value)
+				}
+			}
+		}
+	}
+	return findings
+}
+
+// imageField returns the image a container or service value names: the
+// scalar itself, or the `image:` of a mapping.
+func imageField(v *yaml.Node) string {
+	v = resolveAlias(v)
+	switch v.Kind {
+	case yaml.ScalarNode:
+		return v.Value
+	case yaml.MappingNode:
+		if im := mapLookup(v, "image"); im != nil && im.Kind == yaml.ScalarNode {
+			return im.Value
+		}
+	}
+	return ""
+}
+
+// dockerUsesPrefix starts a `uses:` value that names a container image,
+// not an action.
+const dockerUsesPrefix = "docker://"
 
 // gitlabMakeCmd finds `make` in command position: first on the line, or
 // right after a shell separator, subshell paren, or `then`/`do`/`else`
@@ -708,6 +815,8 @@ func (a *auditor) gitlabPipeline() {
 					scripts(v)
 				case k.Value == "image":
 					a.imageFinding(v, report)
+				case k.Value == "services" && resolveAlias(v).Kind == yaml.SequenceNode:
+					a.servicesFindings(v, report)
 				default:
 					walk(v)
 				}
@@ -723,29 +832,102 @@ func (a *auditor) gitlabPipeline() {
 // imageDigestPattern is a full sha256 digest after the image name.
 var imageDigestPattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}\b`)
 
-// imageFinding reports an `image:` value not pinned by digest (T42).
-// image: takes two shapes: a scalar, and a mapping whose name: is the
-// reference (`image: {name: …, entrypoint: …}`). Either may be an alias.
-func (a *auditor) imageFinding(v *yaml.Node, report func(string)) {
-	v = resolveAlias(v)
-	ref := ""
-	switch v.Kind {
-	case yaml.ScalarNode:
-		ref = v.Value
-	case yaml.MappingNode:
-		for j := 0; j+1 < len(v.Content); j += 2 {
-			if v.Content[j].Value == "name" {
-				if nv := resolveAlias(v.Content[j+1]); nv.Kind == yaml.ScalarNode {
-					ref = nv.Value
-				}
+// mapLookup returns the value of key in mapping n, with aliases resolved.
+// A key set in the mapping wins over one that a `<<` merge key brings (a
+// mapping, or a sequence of mappings, as YAML defines). It returns nil
+// when the key is absent. A merge source is read once per lookup, in
+// depth-first order, so a merge that cycles or fans out stays bounded and
+// the first source still wins.
+func mapLookup(n *yaml.Node, key string) *yaml.Node {
+	return mapLookupSeen(n, key, map[*yaml.Node]bool{})
+}
+
+func mapLookupSeen(n *yaml.Node, key string, seen map[*yaml.Node]bool) *yaml.Node {
+	n = resolveAlias(n)
+	if n == nil || n.Kind != yaml.MappingNode || seen[n] {
+		return nil
+	}
+	seen[n] = true
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key && n.Content[i].Tag != "!!merge" {
+			return resolveAlias(n.Content[i+1])
+		}
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Tag != "!!merge" {
+			continue
+		}
+		m := resolveAlias(n.Content[i+1])
+		if m == nil {
+			continue
+		}
+		sources := []*yaml.Node{m}
+		if m.Kind == yaml.SequenceNode {
+			sources = m.Content
+		}
+		for _, src := range sources {
+			if v := mapLookupSeen(src, key, seen); v != nil {
+				return v
 			}
 		}
 	}
+	return nil
+}
+
+// imageRef returns the reference an image value names. An image takes two
+// shapes: a scalar, and a mapping whose name: is the reference
+// (`image: {name: …, entrypoint: …}`). Either may be an alias, and the
+// mapping may take name: from a `<<` merge. The result is empty when the
+// value names nothing.
+func imageRef(v *yaml.Node) string {
+	v = resolveAlias(v)
+	switch v.Kind {
+	case yaml.ScalarNode:
+		return v.Value
+	case yaml.MappingNode:
+		if nv := mapLookup(v, "name"); nv != nil && nv.Kind == yaml.ScalarNode {
+			return nv.Value
+		}
+	}
+	return ""
+}
+
+// imageFinding reports an `image:` value not pinned by digest (T42).
+func (a *auditor) imageFinding(v *yaml.Node, report func(string)) {
+	a.refFinding("image", v, report)
+}
+
+// servicesFindings reports each `services:` entry not pinned by digest
+// (T43). An entry is a scalar (`- postgres:16`) or a mapping whose name:
+// is the reference (`- name: postgres:16`, with alias:, command: and the
+// like beside it). The list and each entry may be an alias.
+func (a *auditor) servicesFindings(v *yaml.Node, report func(string)) {
+	if v.Tag == "!reference" || resolveAlias(v).Tag == "!reference" {
+		return
+	}
+	for _, entry := range resolveAlias(v).Content {
+		a.refFinding("service image", entry, report)
+	}
+}
+
+// refFinding reports an image reference not pinned by digest. A reference
+// that holds a variable (`$IMAGE`) names no digest in the file, so it is
+// reported like any other unpinned reference.
+func (a *auditor) refFinding(label string, v *yaml.Node, report func(string)) {
+	if v.Tag == "!reference" || resolveAlias(v).Tag == "!reference" {
+		return // unresolved, like the script walker; no job model
+	}
+	if rv := resolveAlias(v); rv.Kind == yaml.MappingNode {
+		if nv := mapLookup(rv, "name"); nv != nil && nv.Tag == "!reference" {
+			return
+		}
+	}
+	ref := imageRef(v)
 	if !imageDigestPattern.MatchString(ref) {
 		if ref == "" {
 			ref = "(empty)"
 		}
-		report(fmt.Sprintf(".gitlab-ci.yml: image not pinned by @sha256: digest: %s", ref))
+		report(fmt.Sprintf(".gitlab-ci.yml: %s not pinned by @sha256: digest: %s", label, ref))
 	}
 }
 
@@ -830,6 +1012,15 @@ func shaPinFindings(wf string, data []byte) []Finding {
 		line := scanner.Text()
 		if !usesLinePattern.MatchString(line) {
 			continue
+		}
+		// A docker:// reference is an image, not an action (parity divergence
+		// D12). The image audit
+		// (githubImageFindings) owns it and wants a sha256 digest, which
+		// the 40-hex test below would reject even when the image is pinned.
+		if loc := usesLinePattern.FindStringIndex(line); loc != nil {
+			if v := strings.Trim(strings.TrimSpace(line[loc[1]:]), `"'`); strings.HasPrefix(v, dockerUsesPrefix) {
+				continue
+			}
 		}
 		ref := line
 		if i := strings.LastIndexByte(line, '@'); i >= 0 {

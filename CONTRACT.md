@@ -1,4 +1,4 @@
-# The toolsmith contract — v1.8
+# The toolsmith contract — v1.9
 
 **Status: normative.** This document is the cross-tool contract for
 procrastivity-style CLI tools. A tool that conforms declares
@@ -399,6 +399,14 @@ marked **[check]** are mechanically verifiable.
     job is the one exception, as `unstable.yml` is under T41. This rule
     is read, not checked.
   - Every `image:` is pinned by `@sha256:` digest. **[check]**
+
+  Service and container images are pinned the same way (T43). On
+  GitLab this means every `services:` entry, a scalar or a mapping
+  with `name:`. On GitHub it means the `container:` image, every `services:`
+  image of a job, and every `uses: docker://` step, read in `ci.yml`
+  and `release.yml`, the two files the SHA-pin rule reads. A reference
+  with no literal `@sha256:` digest is a finding, even when a variable
+  or an expression would supply one. **[check]**
 - **C6.6** **[check]** (that `contrib/check-commit-msg` exists, that
   `.pre-commit-config.yaml` names `commit-msg`, and, when the Makefile
   has a `hooks:` target, that it passes `--hook-type commit-msg`)
@@ -538,6 +546,7 @@ would be invention.
 | v1.6 | C5.5 (T38) | Optional, explicitly selected project-local reads for known shipped runtime assets, ahead of the unchanged default chain. Existing tools need not implement the capability; declarations, schema, and administrative/install behavior do not change. |
 | v1.7 | C4.2, C4.4, C4.6–C4.9 (T40) | Optional explicit shared-file and mixed-component ownership, private versioned receipts, scoped force/retirement, verified uninstall and recoverable serialized mutation. Existing tree-only targets retain behavior and stamp layout; no automatic fleet migration. |
 | v1.8 | C1.1, C6.2, C6.4, C6.5 (T42) | GitLab is a second forge. "CI" is `ci.yml` or `.gitlab-ci.yml`; the release pipeline is `release.yml` or the release-tag jobs in `.gitlab-ci.yml`, with notes generated in CI on GitHub and read from the annotated tag on GitLab; GitLab verify jobs run through `nix develop … --command`, publish only in release-tag pipelines (the unstable job excepted) and pin every `image:` by digest. C6.2 accepts the stricter describe pair beside `--match 'v[0-9]*'`, and requires the anchored `tag_pattern` when the repo has `bin-v*` tags. On GitLab, a tag pushed by hand gets its own message as the release body. Existing tools conform with no change, except a tool that has `bin-v*` tags and the unanchored `tag_pattern = "v[0-9]*"`: it carries the xmr release-notes bug, and `check` now reports it under C6.2. The fix is the anchored pattern. |
+| v1.9 | C6.5 (T43) | Service and container images are pinned by `@sha256:` digest, as `image:` is: GitLab `services:` entries; GitHub `container:`, `services:` images and `uses: docker://` steps, read in `ci.yml` and `release.yml`. Existing tools conform with no change: none uses `services:` or `container:` in those files. |
 
 A tool's declared string does not move with this table (T24) — see
 **Versioning** above.

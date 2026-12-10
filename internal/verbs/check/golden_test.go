@@ -608,8 +608,35 @@ func checkCases(t *testing.T) []checkCase {
 		appendToFile(t, dir, ".gitlab-ci.yml", "\nnoimage:\n  image:\n  script:\n    - "+framedPrefix+"true\n")
 	}, wantLines("C6.5: .gitlab-ci.yml: image not pinned by @sha256: digest: (empty)"))
 
+	// T43: service and container images.
+	gitlabProbe("probe-gitlab-services", func(t *testing.T, dir string) {
+		appendToFile(t, dir, ".gitlab-ci.yml", "\nsvc:\n  script:\n    - "+framedPrefix+"true\n  services:\n    - postgres:16\n    - name: redis:7\n      alias: cache\n    - name: pinned:1"+probeDigest+"\n")
+	}, wantLines(
+		"C6.5: .gitlab-ci.yml: service image not pinned by @sha256: digest: postgres:16",
+		"C6.5: .gitlab-ci.yml: service image not pinned by @sha256: digest: redis:7"))
+	gitlabProbe("probe-gitlab-services-alias", func(t *testing.T, dir string) {
+		appendToFile(t, dir, ".gitlab-ci.yml", "\nsvc:\n  script:\n    - "+framedPrefix+"true\n  services: &svc\n    - postgres:16\nsvc2:\n  script:\n    - "+framedPrefix+"true\n  services: *svc\n")
+	}, wantLines("C6.5: .gitlab-ci.yml: service image not pinned by @sha256: digest: postgres:16"))
+	gitlabProbe("probe-gitlab-services-pinned", func(t *testing.T, dir string) {
+		appendToFile(t, dir, ".gitlab-ci.yml", "\nsvc:\n  script:\n    - "+framedPrefix+"true\n  services:\n    - postgres:16"+probeDigest+"\n    - name: redis:7"+probeDigest+"\n")
+	}, wantLines())
+	githubImageProbe := func(name, extra string, want ...string) {
+		gitlabProbe(name, func(t *testing.T, dir string) {
+			mustWriteFile(t, dir, ".github/workflows/ci.yml", "name: ci\njobs:\n  build:\n    steps:\n      - run: CGO_ENABLED=0 nix develop --command true\n      - uses: actions/checkout@"+probeSHA+"\n"+extra)
+			mustWriteFile(t, dir, ".github/workflows/release.yml", "name: release\njobs:\n  build:\n    steps:\n      - run: nix develop --command true\n")
+		}, wantLines(want...))
+	}
+	githubImageProbe("probe-github-images-unpinned", "      - uses: docker://alpine:3\n  other:\n    container: alpine:3\n    services:\n      db:\n        image: postgres:16\n",
+		"C6.5: ci.yml: docker:// reference not pinned by @sha256: digest: docker://alpine:3",
+		"C6.5: ci.yml: container image not pinned by @sha256: digest: alpine:3",
+		"C6.5: ci.yml: service image not pinned by @sha256: digest: postgres:16")
+	githubImageProbe("probe-github-images-pinned", "      - uses: docker://alpine:3"+probeDigest+"\n  other:\n    container:\n      image: alpine:3"+probeDigest+"\n    services:\n      db:\n        image: postgres:16"+probeDigest+"\n")
+
 	return cases
 }
+
+// probeDigest pins an image reference in the T43 probes.
+const probeDigest = "@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 // copyGitlabFixture materializes the conformant GitLab corpus tree.
 func copyGitlabFixture(t *testing.T, dir string) {
@@ -662,7 +689,7 @@ func gitTags(t *testing.T, dir string, tags ...string) {
 // manifestJSONLiteral is a compact, contract-conformant manifest document:
 // schemaVersion, contract, and manifest_digest all present with the exact
 // prefixes the field checks require (port spec §9.1).
-const manifestJSONLiteral = `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":8,"manifest_digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"}`
+const manifestJSONLiteral = `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":9,"manifest_digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"}`
 
 // prettyManifestJSON carries the same fields as manifestJSONLiteral,
 // MarshalIndent-spaced — port spec §9.1's condition, a pretty-printed
@@ -670,7 +697,7 @@ const manifestJSONLiteral = `{"schemaVersion":1,"contract":"toolsmith/v1","contr
 const prettyManifestJSON = `{
   "schemaVersion": 1,
   "contract": "toolsmith/v1",
-  "contractReconciledMinor": 8,
+  "contractReconciledMinor": 9,
   "manifest_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"
 }`
 

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // TestAudit_EmptyRepo pins the exact finding order (port spec §4.1) for
@@ -287,7 +289,7 @@ func TestCheckManifestDoc(t *testing.T) {
 	}{
 		{
 			name: "conformant, compact JSON",
-			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":8,"manifest_digest":"sha256:abc"}`,
+			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":9,"manifest_digest":"sha256:abc"}`,
 			want: nil,
 		},
 		{
@@ -300,24 +302,24 @@ func TestCheckManifestDoc(t *testing.T) {
 			doc: `{
   "schemaVersion": 1,
   "contract": "toolsmith/v1",
-  "contractReconciledMinor": 8,
+  "contractReconciledMinor": 9,
   "manifest_digest": "sha256:abc"
 }`,
 			want: nil,
 		},
 		{
 			name: "missing schemaVersion (zero value)",
-			doc:  `{"contract":"toolsmith/v1","contractReconciledMinor":8,"manifest_digest":"sha256:abc"}`,
+			doc:  `{"contract":"toolsmith/v1","contractReconciledMinor":9,"manifest_digest":"sha256:abc"}`,
 			want: []Finding{{"C3.1", "manifest --json carries no schemaVersion"}},
 		},
 		{
 			name: "digest missing the sha256: prefix",
-			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":8,"manifest_digest":"abc"}`,
+			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":9,"manifest_digest":"abc"}`,
 			want: []Finding{{"C3.4", "manifest --json carries no manifest_digest"}},
 		},
 		{
 			name: "contract missing the toolsmith/ prefix",
-			doc:  `{"schemaVersion":1,"contract":"other/v1","contractReconciledMinor":8,"manifest_digest":"sha256:abc"}`,
+			doc:  `{"schemaVersion":1,"contract":"other/v1","contractReconciledMinor":9,"manifest_digest":"sha256:abc"}`,
 			want: []Finding{{"C3.6", "manifest --json declares no toolsmith contract version"}},
 		},
 		{
@@ -350,13 +352,13 @@ func TestCheckManifestDoc_ReconciliationMinor(t *testing.T) {
 		doc  string
 		want string
 	}{
-		{"current is clean", base("8"), ""},
-		{"stale names every later history row", base("2"), "v1.3 (C8.1–C8.4 (T30, T31)); v1.4 (C8.5, C3.9 (T32)); v1.5 (C3.10 (T25)); v1.6 (C5.5 (T38)); v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); v1.8 (C1.1, C6.2, C6.4, C6.5 (T42))"},
+		{"current is clean", base("9"), ""},
+		{"stale names every later history row", base("2"), "v1.3 (C8.1–C8.4 (T30, T31)); v1.4 (C8.5, C3.9 (T32)); v1.5 (C3.10 (T25)); v1.6 (C5.5 (T38)); v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); v1.8 (C1.1, C6.2, C6.4, C6.5 (T42)); v1.9 (C6.5 (T43))"},
 		{"stale points to manual reconciliation guide", base("2"), "toolsmith doc playbook/reconcile.md"},
 		{"missing is deterministic", `{"schemaVersion":1,"contract":"toolsmith/v1","manifest_digest":"sha256:abc"}`, "carries no contractReconciledMinor"},
 		{"zero is invalid", base("0"), "carries an invalid contractReconciledMinor"},
 		{"malformed is invalid", base(`"two"`), "carries an invalid contractReconciledMinor"},
-		{"future is invalid", base("9"), "records future contractReconciledMinor 9"},
+		{"future is invalid", base("10"), "records future contractReconciledMinor 10"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -450,5 +452,289 @@ func writeFile(t *testing.T, repo, rel, content string) {
 	}
 	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+const testDigest = "@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// TestGitlabServiceImages covers the T43 services: audit: scalar and
+// mapping entries, job level, top level and default:, and aliases.
+func TestGitlabServiceImages(t *testing.T) {
+	const script = "  script:\n    - nix develop --command true\n"
+	unpinned := func(label, ref string) Finding {
+		return Finding{"C6.5", ".gitlab-ci.yml: " + label + " not pinned by @sha256: digest: " + ref}
+	}
+	tests := []struct {
+		name string
+		yml  string
+		want []Finding
+	}{
+		{"scalar pinned", "job:\n" + script + "  services:\n    - postgres:16" + testDigest + "\n", nil},
+		{
+			"scalar unpinned", "job:\n" + script + "  services:\n    - postgres:16\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{"mapping pinned", "job:\n" + script + "  services:\n    - name: postgres:16" + testDigest + "\n      alias: db\n", nil},
+		{
+			"mapping unpinned", "job:\n" + script + "  services:\n    - name: postgres:16\n      alias: db\n      command: [\"-c\", \"x\"]\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{
+			"mapping without name", "job:\n" + script + "  services:\n    - alias: db\n",
+			[]Finding{unpinned("service image", "(empty)")},
+		},
+		{
+			"mixed entries report only the unpinned one",
+			"job:\n" + script + "  services:\n    - postgres:16" + testDigest + "\n    - redis:7\n",
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{
+			"variable reference is unpinned", "job:\n" + script + "  services:\n    - $DB_IMAGE\n",
+			[]Finding{unpinned("service image", "$DB_IMAGE")},
+		},
+		{"variable reference with a digest is pinned", "job:\n" + script + "  services:\n    - $REGISTRY/db" + testDigest + "\n", nil},
+		{
+			"top level services", "services:\n  - redis:7\njob:\n" + script,
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{
+			"default services", "default:\n  services:\n    - name: redis:7\njob:\n" + script,
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{
+			"hidden job services", ".tpl:\n  services:\n    - redis:7\njob:\n" + script,
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{"list alias, pinned", ".s: &svc\n  - postgres:16" + testDigest + "\njob:\n" + script + "  services: *svc\n", nil},
+		{
+			"list alias, unpinned, reported once",
+			"x:\n  services: &svc\n    - postgres:16\njob:\n" + script + "  services: *svc\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{
+			"entry alias", "job:\n" + script + "  services:\n    - &pg postgres:16\n    - *pg\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{
+			"merge key reaches the anchor definition",
+			".base: &base\n  services:\n    - redis:7\njob:\n  <<: *base\n" + script,
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{"services !reference is skipped", ".b:\n  services:\n    - redis:7" + testDigest + "\njob:\n" + script + "  services: !reference [.b, services]\n", nil},
+		{
+			"services entry !reference is skipped", ".b:\n  services:\n    - redis:7" + testDigest + "\njob:\n" + script + "  services:\n    - !reference [.b, services]\n    - redis:7\n",
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{"image !reference is skipped", "job:\n" + script + "  image: !reference [.b, image]\n", nil},
+		{"merge key supplies a pinned name", ".pg: &pg\n  name: postgres:16" + testDigest + "\njob:\n" + script + "  services:\n    - <<: *pg\n      alias: db\n", nil},
+		{
+			"merge key supplies an unpinned name", ".pg: &pg\n  name: postgres:16\njob:\n" + script + "  services:\n    - <<: *pg\n      alias: db\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{"image mapping merge supplies a pinned name", ".i: &i\n  name: golang:1.23" + testDigest + "\njob:\n" + script + "  image:\n    <<: *i\n    entrypoint: [\"\"]\n", nil},
+		{"name !reference is skipped", "job:\n" + script + "  image:\n    name: !reference [.b, image]\n", nil},
+		{
+			"merge cycle with fan-out returns", ".i: &i\n  entrypoint: [\"\"]\n  <<: [*i, *i, *i, *i, *i, *i]\njob:\n" + script + "  image: *i\n",
+			[]Finding{unpinned("image", "(empty)")},
+		},
+		{"a job named services is not a services list", "services:\n" + script, nil},
+		{
+			"image and services together",
+			"job:\n" + script + "  image: golang:1.23\n  services:\n    - redis:7\n",
+			[]Finding{unpinned("image", "golang:1.23"), unpinned("service image", "redis:7")},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := t.TempDir()
+			writeFile(t, repo, ".gitlab-ci.yml", tt.yml)
+			a := &auditor{repo: repo}
+			a.gitlabPipeline()
+			if !reflect.DeepEqual(a.findings, tt.want) {
+				t.Fatalf("findings = %v, want %v", a.findings, tt.want)
+			}
+		})
+	}
+}
+
+// TestGithubImageFindings covers the T43 container:, services: and
+// uses: docker:// audit of a workflow file.
+func TestGithubImageFindings(t *testing.T) {
+	unpinned := func(label, ref string) Finding {
+		return Finding{"C6.5", "wf.yml: " + label + " not pinned by @sha256: digest: " + ref}
+	}
+	tests := []struct {
+		name string
+		yml  string
+		want []Finding
+	}{
+		{"container scalar pinned", "jobs:\n  a:\n    container: alpine:3" + testDigest + "\n", nil},
+		{
+			"container scalar unpinned", "jobs:\n  a:\n    container: alpine:3\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
+		{"container mapping pinned", "jobs:\n  a:\n    container:\n      image: alpine:3" + testDigest + "\n      options: --user 1\n", nil},
+		{
+			"container mapping unpinned", "jobs:\n  a:\n    container:\n      image: alpine:3\n      env:\n        A: b\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
+		{
+			"container mapping without image", "jobs:\n  a:\n    container:\n      options: --user 1\n",
+			[]Finding{unpinned("container image", "(empty)")},
+		},
+		{"service scalar pinned", "jobs:\n  a:\n    services:\n      db: postgres:16" + testDigest + "\n", nil},
+		{
+			"service scalar unpinned", "jobs:\n  a:\n    services:\n      db: postgres:16\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{
+			"service scalar expression", "jobs:\n  a:\n    services:\n      db: ${{ matrix.db }}\n",
+			[]Finding{unpinned("service image", "${{ matrix.db }}")},
+		},
+		{
+			"services value is an expression", "jobs:\n  a:\n    services: ${{ fromJSON(inputs.svcs) }}\n",
+			[]Finding{unpinned("service image", "${{ fromJSON(inputs.svcs) }}")},
+		},
+		{"service with an empty image does not start", "jobs:\n  a:\n    services:\n      db:\n        image:\n      cache:\n        ports: [\"1:1\"]\n", nil},
+		{"service image from a merge key", "x:\n  pg: &pg\n    image: postgres:16" + testDigest + "\njobs:\n  a:\n    services:\n      db:\n        <<: *pg\n        ports: [\"1:1\"]\n", nil},
+		{
+			"container image from a merge key", "x:\n  c: &c\n    image: alpine:3\njobs:\n  a:\n    container:\n      <<: *c\n      options: --user 1\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
+		{
+			"identical findings print once", "jobs:\n  a:\n    container: alpine:3\n  b:\n    container: alpine:3\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
+		{"services with no value", "jobs:\n  a:\n    services:\n", nil},
+		{"services empty string", "jobs:\n  a:\n    services: ''\n", nil},
+		{
+			"merge cycle with fan-out returns", "jobs:\n  a: &a\n    runs-on: x\n    container: alpine:3\n    <<: [*a, *a, *a, *a, *a, *a]\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
+		{"service pinned", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:16" + testDigest + "\n", nil},
+		{
+			"service unpinned", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:16\n        ports: [\"5432:5432\"]\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{
+			"two services, one unpinned",
+			"jobs:\n  a:\n    services:\n      db:\n        image: postgres:16" + testDigest + "\n      cache:\n        image: redis:7\n",
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{"docker uses pinned", "jobs:\n  a:\n    steps:\n      - uses: docker://alpine:3" + testDigest + "\n", nil},
+		{
+			"docker uses unpinned", "jobs:\n  a:\n    steps:\n      - uses: docker://alpine:3\n",
+			[]Finding{unpinned("docker:// reference", "docker://alpine:3")},
+		},
+		{
+			"docker uses quoted", "jobs:\n  a:\n    steps:\n      - uses: \"docker://alpine:3\"\n",
+			[]Finding{unpinned("docker:// reference", "docker://alpine:3")},
+		},
+		{"action uses is not an image", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n", nil},
+		{
+			"expression container is unpinned", "jobs:\n  a:\n    container: ${{ matrix.image }}\n",
+			[]Finding{unpinned("container image", "${{ matrix.image }}")},
+		},
+		{
+			"expression service image is unpinned", "jobs:\n  a:\n    services:\n      db:\n        image: ${{ matrix.db }}\n",
+			[]Finding{unpinned("service image", "${{ matrix.db }}")},
+		},
+		{
+			"alias to the image", "x:\n  img: &img alpine:3\njobs:\n  a:\n    container: *img\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
+		{"no jobs", "name: ci\n", nil},
+		{
+			"invalid YAML", "jobs: [\n",
+			[]Finding{{"C6.5", "wf.yml: not valid YAML; container and service image pins not checked"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := githubImageFindings("wf.yml", []byte(tt.yml))
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("findings = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestShaPinFindings_DockerUses: the line audit leaves docker:// to the
+// image audit, so a docker:// reference is reported once, by it (T43).
+func TestShaPinFindings_DockerUses(t *testing.T) {
+	for _, data := range []string{
+		"      - uses: docker://alpine:3" + testDigest + "\n",
+		"      - uses: docker://alpine:3\n",
+		"      - uses: 'docker://alpine:3'\n",
+	} {
+		if got := shaPinFindings("wf.yml", []byte(data)); got != nil {
+			t.Errorf("shaPinFindings(%q) = %v, want none", data, got)
+		}
+	}
+}
+
+// TestAudit_GithubImagesScope: the image audit reads ci.yml and
+// release.yml, the files the uses: audit reads, and no other workflow
+// file. The finding names the file.
+func TestAudit_GithubImagesScope(t *testing.T) {
+	repo := t.TempDir()
+	writeFile(t, repo, ".github/workflows/ci.yml", "jobs:\n  a:\n    container: alpine:3\n")
+	writeFile(t, repo, ".github/workflows/release.yml", "jobs:\n  a:\n    services:\n      db: postgres:16\n")
+	writeFile(t, repo, ".github/workflows/extra.yaml", "jobs:\n  a:\n    container: alpine:3\n")
+	writeFile(t, repo, ".github/workflows/sync-integration.yml", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:17\n")
+	a := &auditor{repo: repo}
+	a.githubImages()
+	want := []Finding{
+		{"C6.5", "ci.yml: container image not pinned by @sha256: digest: alpine:3"},
+		{"C6.5", "release.yml: service image not pinned by @sha256: digest: postgres:16"},
+	}
+	if !reflect.DeepEqual(a.findings, want) {
+		t.Fatalf("findings = %v, want %v", a.findings, want)
+	}
+}
+
+func parseMap(t *testing.T, src string) *yaml.Node {
+	t.Helper()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Content[0]
+}
+
+// TestMapLookup covers key lookup through `<<` merge keys.
+func TestMapLookup(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string // "" means nil
+	}{
+		{"plain key", "k: v\n", "v"},
+		{"absent key", "x: v\n", ""},
+		{"explicit beats a merge written first", "m: &m {k: merged}\nt:\n  <<: *m\n  k: own\n", "own"},
+		{"explicit beats a merge written last", "m: &m {k: merged}\nt:\n  k: own\n  <<: *m\n", "own"},
+		{"earlier map wins in a merge list", "a: &a {k: first}\nb: &b {k: second}\nt:\n  <<: [*a, *b]\n", "first"},
+		{"later map fills a gap", "a: &a {x: 1}\nb: &b {k: second}\nt:\n  <<: [*a, *b]\n", "second"},
+		{"null merge value", "t:\n  <<:\n", ""},
+		{"scalar merge value", "t:\n  <<: x\n", ""},
+		{"merge cycle", "t: &t\n  <<: [*t, *t, *t, *t, *t, *t]\n", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := parseMap(t, tt.src)
+			n := root
+			for i := 0; i+1 < len(root.Content); i += 2 {
+				if root.Content[i].Value == "t" {
+					n = root.Content[i+1]
+				}
+			}
+			got := mapLookup(n, "k")
+			switch {
+			case tt.want == "" && got != nil:
+				t.Fatalf("mapLookup = %q, want nil", got.Value)
+			case tt.want != "" && (got == nil || got.Value != tt.want):
+				t.Fatalf("mapLookup = %v, want %q", got, tt.want)
+			}
+		})
 	}
 }
