@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // TestAudit_EmptyRepo pins the exact finding order (port spec §4.1) for
@@ -530,6 +532,11 @@ func TestGitlabServiceImages(t *testing.T) {
 			[]Finding{unpinned("service image", "postgres:16")},
 		},
 		{"image mapping merge supplies a pinned name", ".i: &i\n  name: golang:1.23" + testDigest + "\njob:\n" + script + "  image:\n    <<: *i\n    entrypoint: [\"\"]\n", nil},
+		{"name !reference is skipped", "job:\n" + script + "  image:\n    name: !reference [.b, image]\n", nil},
+		{
+			"merge cycle with fan-out returns", ".i: &i\n  entrypoint: [\"\"]\n  <<: [*i, *i, *i, *i, *i, *i]\njob:\n" + script + "  image: *i\n",
+			[]Finding{unpinned("image", "(empty)")},
+		},
 		{"a job named services is not a services list", "services:\n" + script, nil},
 		{
 			"image and services together",
@@ -596,6 +603,12 @@ func TestGithubImageFindings(t *testing.T) {
 		},
 		{
 			"identical findings print once", "jobs:\n  a:\n    container: alpine:3\n  b:\n    container: alpine:3\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
+		{"services with no value", "jobs:\n  a:\n    services:\n", nil},
+		{"services empty string", "jobs:\n  a:\n    services: ''\n", nil},
+		{
+			"merge cycle with fan-out returns", "jobs:\n  a: &a\n    runs-on: x\n    container: alpine:3\n    <<: [*a, *a, *a, *a, *a, *a]\n",
 			[]Finding{unpinned("container image", "alpine:3")},
 		},
 		{"service pinned", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:16" + testDigest + "\n", nil},
@@ -677,5 +690,51 @@ func TestAudit_GithubImagesScope(t *testing.T) {
 	}
 	if !reflect.DeepEqual(a.findings, want) {
 		t.Fatalf("findings = %v, want %v", a.findings, want)
+	}
+}
+
+func parseMap(t *testing.T, src string) *yaml.Node {
+	t.Helper()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Content[0]
+}
+
+// TestMapLookup covers key lookup through `<<` merge keys.
+func TestMapLookup(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string // "" means nil
+	}{
+		{"plain key", "k: v\n", "v"},
+		{"absent key", "x: v\n", ""},
+		{"explicit beats a merge written first", "m: &m {k: merged}\nt:\n  <<: *m\n  k: own\n", "own"},
+		{"explicit beats a merge written last", "m: &m {k: merged}\nt:\n  k: own\n  <<: *m\n", "own"},
+		{"earlier map wins in a merge list", "a: &a {k: first}\nb: &b {k: second}\nt:\n  <<: [*a, *b]\n", "first"},
+		{"later map fills a gap", "a: &a {x: 1}\nb: &b {k: second}\nt:\n  <<: [*a, *b]\n", "second"},
+		{"null merge value", "t:\n  <<:\n", ""},
+		{"scalar merge value", "t:\n  <<: x\n", ""},
+		{"merge cycle", "t: &t\n  <<: [*t, *t, *t, *t, *t, *t]\n", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := parseMap(t, tt.src)
+			n := root
+			for i := 0; i+1 < len(root.Content); i += 2 {
+				if root.Content[i].Value == "t" {
+					n = root.Content[i+1]
+				}
+			}
+			got := mapLookup(n, "k")
+			switch {
+			case tt.want == "" && got != nil:
+				t.Fatalf("mapLookup = %q, want nil", got.Value)
+			case tt.want != "" && (got == nil || got.Value != tt.want):
+				t.Fatalf("mapLookup = %v, want %q", got, tt.want)
+			}
+		})
 	}
 }

@@ -650,7 +650,9 @@ func githubImageFindings(wf string, data []byte) []Finding {
 		if svcs := mapLookup(job, "services"); svcs != nil {
 			switch svcs.Kind {
 			case yaml.ScalarNode:
-				check("service image", svcs.Value)
+				if svcs.Value != "" { // `services:` with no value starts nothing
+					check("service image", svcs.Value)
+				}
 			case yaml.MappingNode:
 				for j := 0; j+1 < len(svcs.Content); j += 2 {
 					svc := resolveAlias(svcs.Content[j+1])
@@ -833,16 +835,19 @@ var imageDigestPattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}\b`)
 // mapLookup returns the value of key in mapping n, with aliases resolved.
 // A key set in the mapping wins over one that a `<<` merge key brings (a
 // mapping, or a sequence of mappings, as YAML defines). It returns nil
-// when the key is absent. The depth bound stops a merge that cycles.
+// when the key is absent. A merge source is read once per lookup, in
+// depth-first order, so a merge that cycles or fans out stays bounded and
+// the first source still wins.
 func mapLookup(n *yaml.Node, key string) *yaml.Node {
-	return mapLookupDepth(n, key, 0)
+	return mapLookupSeen(n, key, map[*yaml.Node]bool{})
 }
 
-func mapLookupDepth(n *yaml.Node, key string, depth int) *yaml.Node {
+func mapLookupSeen(n *yaml.Node, key string, seen map[*yaml.Node]bool) *yaml.Node {
 	n = resolveAlias(n)
-	if n == nil || n.Kind != yaml.MappingNode || depth > 16 {
+	if n == nil || n.Kind != yaml.MappingNode || seen[n] {
 		return nil
 	}
+	seen[n] = true
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		if n.Content[i].Value == key && n.Content[i].Tag != "!!merge" {
 			return resolveAlias(n.Content[i+1])
@@ -861,7 +866,7 @@ func mapLookupDepth(n *yaml.Node, key string, depth int) *yaml.Node {
 			sources = m.Content
 		}
 		for _, src := range sources {
-			if v := mapLookupDepth(src, key, depth+1); v != nil {
+			if v := mapLookupSeen(src, key, seen); v != nil {
 				return v
 			}
 		}
@@ -911,6 +916,11 @@ func (a *auditor) servicesFindings(v *yaml.Node, report func(string)) {
 func (a *auditor) refFinding(label string, v *yaml.Node, report func(string)) {
 	if v.Tag == "!reference" || resolveAlias(v).Tag == "!reference" {
 		return // unresolved, like the script walker; no job model
+	}
+	if rv := resolveAlias(v); rv.Kind == yaml.MappingNode {
+		if nv := mapLookup(rv, "name"); nv != nil && nv.Tag == "!reference" {
+			return
+		}
 	}
 	ref := imageRef(v)
 	if !imageDigestPattern.MatchString(ref) {
