@@ -2,6 +2,7 @@ package new
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -177,6 +178,66 @@ func TestReleaseSharedRegions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// copyTree copies the files under src into dst, keeping each file's mode.
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, body, info.Mode().Perm())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestGitLabOverlayScriptsRun runs the GitLab overlay's scripts tests (the
+// release driver, the installer, publish-unstable) against the GitLab overlay's
+// scripts. toolsmith's own scripts/ is the GitHub overlay's copy, so
+// `make check` runs those directly; nothing else would run these. The overlay
+// is laid out as a tool would have it (skeleton contrib/ and scripts/, with
+// the overlay's files on top) in a temporary module, and tested with go test.
+func TestGitLabOverlayScriptsRun(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs go test on a temporary module")
+	}
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go not on PATH")
+	}
+	root := t.TempDir()
+	copyTree(t, assetPath(skeletonPrefix, "contrib"), filepath.Join(root, "contrib"))
+	copyTree(t, assetPath(skeletonPrefix, "scripts"), filepath.Join(root, "scripts"))
+	copyTree(t, assetPath(forgePrefix, "gitlab", "contrib"), filepath.Join(root, "contrib"))
+	copyTree(t, assetPath(forgePrefix, "gitlab", "scripts"), filepath.Join(root, "scripts"))
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module gitlaboverlay\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(goBin, "test", "-count=1", "./scripts/")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off", "GO111MODULE=on")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the GitLab overlay's scripts tests failed: %v\n%s", err, out)
 	}
 }
 
