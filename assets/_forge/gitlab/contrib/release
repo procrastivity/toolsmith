@@ -16,11 +16,13 @@
 # --keep N) instead starts the `unstable` CI job on origin's main and
 # releases nothing.
 #
-# A release from main then runs contrib/promote-stable. It waits until CI
-# has published the release binaries, then writes a generated flake that
-# installs them, tags it `bin-vX.Y.Z`, and moves the `stable` branch to it,
-# so a nix install of the release or of stable downloads the release
-# binary and compiles nothing.
+# Both paths then watch the CI run with glab, unless
+# --no-watch is given or glab cannot find or watch the run. A run that fails
+# stops the script at once. A release from main then runs
+# contrib/promote-stable. It waits until CI has published the release
+# binaries, then writes a generated flake that installs them, tags it
+# `bin-vX.Y.Z`, and moves the `stable` branch to it, so a nix install of the
+# release or of stable downloads the release binary and compiles nothing.
 set -Eeuo pipefail
 
 DIR=$(cd "$(dirname "${0}")" && pwd)
@@ -31,8 +33,8 @@ cd "$PROJECT_ROOT"
 DIST=${DIST:-dist}
 
 usage() {
-	echo "Usage: contrib/release --major | --minor | --patch | vX.Y.Z"
-	echo "       contrib/release --unstable | --force-unstable [--keep N]"
+	echo "Usage: contrib/release [--no-watch] --major | --minor | --patch | vX.Y.Z"
+	echo "       contrib/release [--no-watch] --unstable | --force-unstable [--keep N]"
 	echo
 	echo "The first release must use the explicit form (contrib/release v0.0.0):"
 	echo "--major, --minor and --patch bump the latest release tag, and refuse"
@@ -42,15 +44,21 @@ usage() {
 	echo "Runs pre-commit, make check and make race, generates the release notes with git-cliff,"
 	echo "tags the current commit with the notes as the annotated tag"
 	echo "message, and pushes the branch and the tag (CI publishes the"
-	echo "release from the tag push). A release from main then waits for"
-	echo "the release binaries, tags their nix flake bin-vX.Y.Z, and moves"
-	echo "the stable branch to it."
+	echo "release from the tag push). The script then watches the release run"
+	echo "with glab; a failed run stops it at once. A release from main then"
+	echo "waits for the release binaries, tags their nix flake bin-vX.Y.Z,"
+	echo "and moves the stable branch to it."
 	echo
 	echo "--unstable starts the unstable CI job on origin's main (glab ci run;"
 	echo "needs glab); --force-unstable builds even when unstable already has"
 	echo "that commit. --keep N keeps the newest N unstable builds (default"
 	echo "10); a low N prunes older builds at once. Neither flag tags or"
-	echo "pushes anything."
+	echo "pushes anything. The script watches that pipeline too."
+	echo
+	echo "--no-watch skips the watch: a release goes straight to the asset"
+	echo "poll, and --unstable starts the job and exits. The script does the"
+	echo "same when glab is missing, not logged in, or cannot find the"
+	echo "pipeline. Ctrl-C stops the watch, not the pipeline."
 	exit "${1:-1}"
 }
 
@@ -69,12 +77,153 @@ web_url() {
 	fi
 }
 
-# --- The unstable track: start its CI job and stop ---
+# --- Watching the CI run (shared with the other forge's copy) ---
+#
+# After a start or a push the script looks the CI run up, prints where it is,
+# and waits for it, so a failure shows at once and not when a poll times out.
+# Every step is best effort: when the CLI is missing, not logged in, or
+# cannot find or watch the run, the script does what it did before it watched.
+# The RELEASE_* variables are knobs for the script's tests.
+WATCH=1
+LOOKUP_TRIES=${RELEASE_LOOKUP_TRIES:-12}
+LOOKUP_DELAY=${RELEASE_LOOKUP_DELAY:-5}
+PROMOTE_WAIT_AFTER_CI=${RELEASE_PROMOTE_WAIT:-120}
+RUN_ID=""
+RUN_URL=""
+INTERRUPT_HINT=""
+
+# lookup_run COMMAND [ARG...] — run COMMAND, which prints "ID URL" for the
+# run or nothing, until it prints a run. A COMMAND that fails (not logged in,
+# no network) ends the lookup at once; an empty answer is retried, because a
+# run appears a few seconds after the push. Sets RUN_ID and RUN_URL.
+lookup_run() {
+	local tries=1 out
+	while :; do
+		out=$("$@" 2>/dev/null) || return 1
+		if [[ "$out" =~ ^([0-9]+)[[:space:]]+(https?://[^[:space:]]+)$ ]]; then
+			RUN_ID="${BASH_REMATCH[1]}"
+			RUN_URL="${BASH_REMATCH[2]}"
+			return 0
+		fi
+		((tries < LOOKUP_TRIES)) || return 1
+		tries=$((tries + 1))
+		sleep "$LOOKUP_DELAY"
+	done
+}
+
+# fmt_elapsed SECONDS — 45s, or 3m12s.
+fmt_elapsed() {
+	if (($1 >= 60)); then
+		printf '%dm%02ds' "$(($1 / 60))" "$(($1 % 60))"
+	else
+		printf '%ds' "$1"
+	fi
+}
+
+on_interrupt() {
+	echo
+	echo "Stopped watching. The run keeps going."
+	[[ -z "$INTERRUPT_HINT" ]] || printf '%s\n' "$INTERRUPT_HINT"
+	exit 130
+}
+
+# watch_run ID — forge_watch with the Ctrl-C message. Returns 0 when the run
+# passed, 1 when it failed, 2 when the watch could not tell.
+watch_run() {
+	local rc=0
+	trap on_interrupt INT
+	forge_watch "$1" || rc=$?
+	trap - INT
+	return "$rc"
+}
+
+# --- Watching the CI run (this forge) ---
+
+CLI=glab
+RELEASE_RUN="the release-tag pipeline"
+WATCH_INTERVAL=${RELEASE_WATCH_INTERVAL:-10}
+
+# release_block_title TAG — the heading of the release run's block.
+release_block_title() {
+	echo "Release pipeline (tag pipeline on $1)"
+}
+
+# forge_lookup_tag SHA TAG — the pipeline the tag push started.
+forge_lookup_tag() {
+	glab ci list --sha "$1" --ref "$2" --per-page 1 -F json \
+		--jq '.[0] | select(. != null) | "\(.id) \(.web_url)"'
+}
+
+# forge_lookup_unstable START — the newest pipeline on main created at or
+# after START (UTC, to the second), for when glab ci run printed no id.
+forge_lookup_unstable() {
+	glab ci list --ref main --per-page 5 -F json \
+		--jq "[.[] | select(.created_at[0:19] >= \"$1\")] | .[0] | select(. != null) | \"\\(.id) \\(.web_url)\""
+}
+
+# forge_watch ID — wait for the pipeline. glab has no watch by id (glab ci
+# status --live takes a ref and follows the newest pipeline on it), so poll
+# the pipeline and print one line per change of status. Returns 0 when it
+# passed, 1 when it failed or was stopped, 2 when the watch could not tell
+# (glab keeps failing, or the pipeline waits for a person).
+forge_watch() {
+	local status prev="" begin=$SECONDS failures=0
+	while :; do
+		if status=$(glab ci get --pipeline-id "$1" -F json --jq '.status' 2>/dev/null); then
+			failures=0
+			status=${status//[\"[:space:]]/}
+			if [[ "$status" != "$prev" ]]; then
+				if [[ -z "$prev" ]]; then
+					echo "  status: ${status}"
+				else
+					echo "  ${prev} -> ${status} ($(fmt_elapsed $((SECONDS - begin))))"
+				fi
+				prev="$status"
+			fi
+			case "$status" in
+			success) return 0 ;;
+			failed | canceled | skipped) return 1 ;;
+			manual) return 2 ;;
+			esac
+		else
+			failures=$((failures + 1))
+			((failures < 3)) || return 2
+		fi
+		sleep "$WATCH_INTERVAL"
+	done
+}
+
+# print_run_block TITLE REF — where the pipeline is, on the web and in the CLI.
+print_run_block() {
+	echo
+	echo "$1:"
+	echo "  web: ${RUN_URL}"
+	echo "  cli: ${CLI} ci status --live -b $2"
+	echo "       ${CLI} ci get --pipeline-id ${RUN_ID}"
+}
+
+# print_run_failure — the lines that follow a failed pipeline's error message.
+print_run_failure() {
+	echo "  web: ${RUN_URL}" >&2
+	echo "  log: ${CLI} ci get --pipeline-id ${RUN_ID} --status failed --with-job-details" >&2
+}
+
+# --- The unstable track: start its CI job, watch it, and stop ---
 #
 # CI builds origin/main, not this tree, and publishes nothing from here, so
 # none of the release steps below apply. On GitLab the job's knobs are
 # pipeline variables, which contrib/publish-unstable reads as
 # TOOLNAME_UNSTABLE_FORCE and TOOLNAME_UNSTABLE_KEEP.
+ARGS=()
+for arg in "$@"; do
+	if [[ "$arg" == --no-watch ]]; then
+		WATCH=0
+	else
+		ARGS+=("$arg")
+	fi
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
 case "${1:-}" in
 --unstable | --force-unstable)
 	MODE="$1"
@@ -107,10 +256,55 @@ case "${1:-}" in
 	RUN_ARGS=(-b main --variables TOOLNAME_UNSTABLE:1)
 	[[ "$MODE" != --force-unstable ]] || RUN_ARGS+=(--variables TOOLNAME_UNSTABLE_FORCE:1)
 	[[ -z "$KEEP" ]] || RUN_ARGS+=(--variables "TOOLNAME_UNSTABLE_KEEP:${KEEP}")
-	glab ci run "${RUN_ARGS[@]}"
-	echo "Started the unstable job for origin/main ($(git rev-parse --short=7 refs/remotes/origin/main)). Watch it:"
+	START=$(date -u +%Y-%m-%dT%H:%M:%S)
+	# glab prints "Created pipeline (id: N), status: ..., ref: ..., weburl: URL".
+	DISPATCH_OUT=$(glab ci run "${RUN_ARGS[@]}")
 	# Display text only: turn origin into a web URL, or print a generic hint.
 	WEB_URL=$(web_url "$(git remote get-url origin 2>/dev/null || true)")
+	UNSTABLE_SHA=$(git rev-parse --short=7 refs/remotes/origin/main)
+	if ((WATCH)); then
+		if [[ "$DISPATCH_OUT" =~ Created\ pipeline\ \(id:\ ([0-9]+)\) ]]; then
+			RUN_ID="${BASH_REMATCH[1]}"
+			RUN_URL="${WEB_URL:+${WEB_URL}/-/pipelines/${RUN_ID}}"
+			if [[ "$DISPATCH_OUT" =~ weburl:\ (https?://[^[:space:]]+) ]]; then
+				RUN_URL="${BASH_REMATCH[1]}"
+			fi
+		else
+			lookup_run forge_lookup_unstable "$START" || RUN_ID=""
+		fi
+		if [[ -n "$RUN_ID" && -n "$RUN_URL" ]]; then
+			echo "Started the unstable job for origin/main (${UNSTABLE_SHA})."
+			print_run_block "Unstable pipeline (unstable job on main)" main
+			echo
+			echo "Watching the unstable pipeline. Ctrl-C stops the watch, not the pipeline."
+			INTERRUPT_HINT="  ${RUN_URL}"
+			WATCH_RC=0
+			watch_run "$RUN_ID" || WATCH_RC=$?
+			case "$WATCH_RC" in
+			0)
+				echo "The unstable pipeline passed."
+				echo
+				echo "Published:"
+				if [[ -n "$WEB_URL" ]]; then
+					echo "  ${WEB_URL}/-/packages (the newest unstable- version of the generic package)"
+				else
+					echo "  (the Packages page of origin's project on GitLab: the newest unstable- version of the generic package)"
+				fi
+				exit 0
+				;;
+			1)
+				echo "error: the unstable pipeline failed for origin/main (${UNSTABLE_SHA}); nothing was published." >&2
+				print_run_failure
+				exit 1
+				;;
+			esac
+			echo "note: ${CLI} could not tell how the pipeline ended; it keeps going. See ${RUN_URL}" >&2
+			exit 0
+		fi
+		echo "note: could not find the pipeline with ${CLI}; not watching it" >&2
+	fi
+	[[ -z "$DISPATCH_OUT" ]] || echo "$DISPATCH_OUT"
+	echo "Started the unstable job for origin/main (${UNSTABLE_SHA}). Watch it:"
 	if [[ -n "$WEB_URL" ]]; then
 		echo "  ${WEB_URL}/-/pipelines"
 	else
@@ -290,18 +484,65 @@ git push --no-follow-tags origin "$TAG" || {
 WEB_URL=$(web_url "$(git remote get-url origin)")
 [[ -n "$WEB_URL" ]] || WEB_URL="(origin's project page)"
 
+RUNS_URL="${WEB_URL}/-/pipelines?scope=tags"
+RELEASE_URL="${WEB_URL}/-/releases/${TAG}"
+TAG_SHA=$(git rev-parse --short=7 "${TAG}^{commit}")
 cat <<EOF
 
-Pushed ${TAG}. The tag pipeline will re-run the gate, cross-compile,
-write the checksums, upload the assets (the binaries, toolname-install.sh
-and SHA256SUMS), and create the GitLab release with the generated notes
-as its body.
-
-Watch the pipeline:
-  ${WEB_URL}/-/pipelines?scope=tags
-Once released:
-  ${WEB_URL}/-/releases/${TAG}
+Pushed ${TAG} (${TAG_SHA}). The tag pipeline will re-run the gate,
+cross-compile, write the checksums, upload the assets (the binaries,
+toolname-install.sh and SHA256SUMS), and create the GitLab release with the
+generated notes as its body.
 EOF
+
+# --- Watch the release run, then promote (shared with the other forge's copy) ---
+#
+# Find the run the tag push started and wait for it, so a failed release.yml
+# stops the script now and not when the asset poll below times out. Without gh
+# (or when it cannot find or watch the run) the asset poll alone decides, as
+# it did before the script watched.
+PROMOTE_WAIT=1800
+RESUME="contrib/promote-stable --wait ${PROMOTE_WAIT} ${TAG}"
+WATCHED=0
+if ((WATCH)); then
+	if ! command -v "$CLI" >/dev/null; then
+		echo "note: '${CLI}' not found on PATH; not watching the release run" >&2
+	elif lookup_run forge_lookup_tag "$(git rev-parse "${TAG}^{commit}")" "$TAG"; then
+		WATCHED=1
+	else
+		echo "note: could not find the release run with ${CLI} (not logged in, or no run yet); not watching it" >&2
+	fi
+fi
+
+if ((WATCHED)); then
+	print_run_block "$(release_block_title "$TAG")" "$TAG"
+else
+	echo
+	echo "Watch the run:"
+	echo "  ${RUNS_URL}"
+fi
+echo "Once released:"
+echo "  ${RELEASE_URL}"
+
+if ((WATCHED)); then
+	echo
+	echo "Watching the release run. Ctrl-C stops the watch, not the run."
+	INTERRUPT_HINT="Resume once the run passes:
+  ${RESUME}"
+	WATCH_RC=0
+	watch_run "$RUN_ID" || WATCH_RC=$?
+	case "$WATCH_RC" in
+	0) PROMOTE_WAIT=$PROMOTE_WAIT_AFTER_CI ;; # the run passed: only CDN lag is left
+	1)
+		echo "error: ${RELEASE_RUN} failed for ${TAG}; stable was not moved." >&2
+		print_run_failure
+		echo "  The tag ${TAG} is pushed. Once the run passes, resume with:" >&2
+		echo "  ${RESUME}" >&2
+		exit 1
+		;;
+	*) echo "note: ${CLI} could not tell how the run ended; polling the release assets instead" >&2 ;;
+	esac
+fi
 
 # --- Point stable at the release binaries ---
 #
@@ -310,7 +551,7 @@ EOF
 # branch cannot pull it onto a side line.
 if [[ "$BRANCH" == "main" ]]; then
 	echo
-	contrib/promote-stable --wait 1800 "$TAG"
+	contrib/promote-stable --wait "$PROMOTE_WAIT" "$TAG"
 else
 	echo "note: released from '${BRANCH}', not main, so stable was not moved" >&2
 fi
