@@ -20,11 +20,15 @@ GitLab setup — once per project (toolsmith doc playbook/release-and-hygiene.md
   a. Project visibility: anonymous curl installs need public releases;
      anonymous unstable Nix installs need a public project, or a package
      registry that lets anyone pull.
-  b. Protected tags: protect v*, unstable, stable and bin-v*. Release-tag
-     pipelines use the protected cache, and .nix-cache sets require-sigs = false.
-  c. Pipeline variables: under CI/CD settings, set the minimum role for
-     pipeline variables (GitLab 17.7+) to Maintainer or lower, or
-     glab ci run --variables is refused.
+  b. Protected refs: tags v* and bin-v*; branches unstable and stable
+     (push: Maintainers, merge: no one, no force push). Release-tag
+     pipelines then use the protected cache, which matters because
+     .nix-cache sets require-sigs = false.
+  c. Pipeline variables: if CI/CD settings set the minimum role for
+     pipeline variables to "No one allowed" (the GitLab.com default for
+     new namespaces since 17.7), set it to Maintainer; otherwise the
+     schedule, manual runs and glab ci run --variables cannot set
+     DOCKER_EXTRAS_UNSTABLE.
   d. Token: create a project access token (role Maintainer, scopes
      write_repository and api). Save it as the CI/CD variable
      DOCKER_EXTRAS_UNSTABLE_TOKEN, masked and protected.
@@ -32,4 +36,5 @@ GitLab setup — once per project (toolsmith doc playbook/release-and-hygiene.md
      it drives the unstable track.
   f. First release: contrib/release v0.0.0, then watch
      https://gitlab.example.com/grp/sub/docker-extras/-/pipelines.
+  g. Runner: a Linux runner with the Docker executor (every job sets image:).
 exit=0

@@ -19,8 +19,8 @@ main() {
 		TOOLNAME_INSTALL_DIR=$HOME/.local/bin
 	fi
 	TOOLNAME_VERSION=${TOOLNAME_VERSION:-}
-	# The github.com spelling is the module placeholder: `toolsmith new` turns it
-	# into the project's web URL, https://<module>, whatever the host.
+	# `toolsmith new` writes the project's web URL here: https://<module>,
+	# whatever the host.
 	TOOLNAME_BASE_URL=${TOOLNAME_BASE_URL:-https://github.com/procrastivity/toolname}
 
 	while [ "${TOOLNAME_BASE_URL%/}" != "$TOOLNAME_BASE_URL" ]; do

@@ -734,6 +734,13 @@ func TestGoldenNewCLI(t *testing.T) {
 		{"gitlab with a host-only module", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com"}},
 		{"gitlab with no namespace", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/acme"}},
 		{"gitlab with an empty segment", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/grp//acme"}},
+		{"gitlab with www.github.com", "validation.forge-module-host", []string{"--forge", "gitlab", "--module", "www.github.com/grp/acme"}},
+		{"gitlab with a port", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com:8443/grp/acme"}},
+		{"gitlab with a query", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/grp/acme?x"}},
+		{"gitlab with a space", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/grp/ac me"}},
+		{"gitlab with a .git suffix", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/grp/acme.git"}},
+		{"gitlab with an undotted host", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab/grp/acme"}},
+		{"gitlab with an uppercase host", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "GitLab.example.com/grp/acme"}},
 		{"gitlab with a scheme", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "https://gitlab.example.com/grp/acme"}},
 	} {
 		t.Run("forge refusal: "+c.name, func(t *testing.T) {

@@ -64,7 +64,8 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 		Use:   "new [name]",
 		Short: "instantiate the chassis skeleton as a new tool",
 		Long: "instantiate the chassis skeleton as a new tool.\n\n" +
-			"Names use lowercase ASCII letters and digits in hyphen-separated segments, starting with a letter. The public name becomes the binary, module default, config and share directories, and harness name. Go and Nix identifiers omit hyphens; environment prefixes replace them with underscores (docker-extras → dockerextras, DOCKER_EXTRAS). With no positional name, instantiate in the current mostly-bare directory, using its basename or --name. Existing README.md, .gitignore and LICENSE are preserved; other skeleton path conflicts are refused. In-place mode does not change Git history or the index.",
+			"Names use lowercase ASCII letters and digits in hyphen-separated segments, starting with a letter. The public name becomes the binary, module default, config and share directories, and harness name. Go and Nix identifiers omit hyphens; environment prefixes replace them with underscores (docker-extras → dockerextras, DOCKER_EXTRAS). With no positional name, instantiate in the current mostly-bare directory, using its basename or --name. Existing README.md, .gitignore and LICENSE are preserved; other skeleton path conflicts are refused. In-place mode does not change Git history or the index.\n\n" +
+			"--forge gitlab targets a self-hosted GitLab: CI becomes .gitlab-ci.yml, and --module <host>/<group>[/<subgroup>]/<project> is required (the web URL is https://<module>). The default, github, is unchanged.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.RangeArgs(0, 1)(cmd, args); err != nil {
 				return err
@@ -254,11 +255,15 @@ GitLab setup — once per project (toolsmith doc playbook/release-and-hygiene.md
   a. Project visibility: anonymous curl installs need public releases;
      anonymous unstable Nix installs need a public project, or a package
      registry that lets anyone pull.
-  b. Protected tags: protect v*, unstable, stable and bin-v*. Release-tag
-     pipelines use the protected cache, and .nix-cache sets require-sigs = false.
-  c. Pipeline variables: under CI/CD settings, set the minimum role for
-     pipeline variables (GitLab 17.7+) to Maintainer or lower, or
-     glab ci run --variables is refused.
+  b. Protected refs: tags v* and bin-v*; branches unstable and stable
+     (push: Maintainers, merge: no one, no force push). Release-tag
+     pipelines then use the protected cache, which matters because
+     .nix-cache sets require-sigs = false.
+  c. Pipeline variables: if CI/CD settings set the minimum role for
+     pipeline variables to "No one allowed" (the GitLab.com default for
+     new namespaces since 17.7), set it to Maintainer; otherwise the
+     schedule, manual runs and glab ci run --variables cannot set
+     %s_UNSTABLE.
   d. Token: create a project access token (role Maintainer, scopes
      write_repository and api). Save it as the CI/CD variable
      %s_UNSTABLE_TOKEN, masked and protected.
@@ -266,5 +271,6 @@ GitLab setup — once per project (toolsmith doc playbook/release-and-hygiene.md
      it drives the unstable track.
   f. First release: contrib/release v0.0.0, then watch
      https://%s/-/pipelines.
-`, p.upperName, p.upperName, p.module)
+  g. Runner: a Linux runner with the Docker executor (every job sets image:).
+`, p.upperName, p.upperName, p.upperName, p.module)
 }

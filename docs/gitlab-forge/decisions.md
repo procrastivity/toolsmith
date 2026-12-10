@@ -543,9 +543,14 @@ post-change binaries and compared with `diff -r`.
 
 The numbered steps are unchanged. A GitLab tool gets one extra block after
 them (after step 9 in in-place mode): the one-time project setup (public
-releases and package registry for anonymous installs; protected `v*`,
-`unstable`, `stable`, `bin-v*`; minimum role for pipeline variables on
-GitLab 17.7+; the `<TOOL>_UNSTABLE_TOKEN` project access token, masked and
+releases and package registry for anonymous installs; protected refs (tags
+`v*` and `bin-v*`; branches `unstable` and `stable`, push Maintainers, merge
+no one, no force push, per xy `docs/tooling.md`; `unstable` and `stable` are
+branches, not tags); the minimum role for pipeline variables (the
+`no_one_allowed` default came in GitLab 17.7 for new projects in new
+namespaces on GitLab.com, self-managed defaults to Maintainer; schedule,
+manual-run and API variables are all pipeline variables, so the schedule
+fails too); the `<TOOL>_UNSTABLE_TOKEN` project access token, masked and
 protected; the `<TOOL>_UNSTABLE=1` pipeline schedule; the explicit
 `contrib/release v0.0.0` first release). It points to
 `toolsmith doc playbook/release-and-hygiene.md` for detail, which Stage 7
@@ -557,3 +562,26 @@ New goldens `gitlab` and `gitlab-hyphenated` (subgroup module) check the
 tree against a model built from the GitLab overlay and the checklist bytes.
 `TestGoldenNewCLI` has one case per refusal, and `TestNewJSON_GitLab`
 pins the JSON payload. Existing goldens did not change.
+
+### Review fixes (module checks and checklist)
+
+- `validation.forge-module-path` now also refuses what Go rejects as a
+  module path, because the generated tool would fail `go build`: the host
+  must match `^[a-z0-9.-]+$` and contain a dot (an uppercase host is
+  refused, not lowercased, so `go.mod` and the web URL agree); each path
+  segment must match `^[A-Za-z0-9._~-]+$`; a final segment ending in `.git`
+  is refused (the web URL would be wrong). A port (`host:8443/...`) is
+  refused with its own sentence: a Go module path cannot carry a port, so
+  use the port-less host as the module and edit the installer base URL.
+  `publish-unstable` keeps the port through `CI_SERVER_FQDN`, and
+  `promote-stable` has the `FORGE_HOST` override.
+- A `/vN` major-version suffix on the module is unsupported with
+  `--forge gitlab`: the web URL `https://<module>` would be wrong.
+- `www.github.com` (any `*.github.com`) is refused like `github.com`.
+- The checklist gained item g (a Linux runner with the Docker executor).
+- Stage 7 must add the GitLab setup section that the checklist's playbook
+  pointer names.
+- Stage 7 item: the shared `flake.nix` has a comment that reads wrong in a
+  GitLab tool; fixing it changes GitHub output, so it was not touched here.
+- The GitLab installer comment above the default base URL was reworded so
+  it reads correctly after substitution.

@@ -196,6 +196,11 @@ func validate(name, targetDir, module string, noGit bool) (params, error) {
 // project path (<host>/<namespace>/<project>, the namespace being one or
 // more groups). A github.com module with --forge gitlab is almost surely a
 // slip, and the GitLab overlay would point at a host with no GitLab.
+var (
+	hostPattern = regexp.MustCompile(`^[a-z0-9.-]+$`)
+	segPattern  = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+)
+
 func validateForge(forge, module string) error {
 	if !slices.Contains(knownForges, forge) {
 		return toolsmitherr.New("validation.unknown-forge",
@@ -209,14 +214,29 @@ func validateForge(forge, module string) error {
 			"--forge gitlab requires --module <host>/<group>[/<subgroup>]/<project>; the repository web URL is https://<module>")
 	}
 	host, rest, _ := strings.Cut(module, "/")
-	if strings.EqualFold(host, "github.com") {
+	// www.github.com and other subdomains are still GitHub.
+	if h := strings.ToLower(host); h == "github.com" || strings.HasSuffix(h, ".github.com") {
 		return toolsmitherr.New("validation.forge-module-host",
 			fmt.Sprintf("--forge gitlab cannot use a github.com module (%q); pass the GitLab host and project path", module))
 	}
-	segs := strings.Split(rest, "/")
-	if host == "" || strings.Contains(module, "://") || rest == "" || len(segs) < 2 || slices.Contains(segs, "") {
+	// Go rejects any module path outside these shapes, and the generated
+	// tool would then fail `go build`, so refuse here. The host must be
+	// lowercase (go.mod would otherwise differ from the web URL's host) and
+	// have a dot. A port is not a valid module-path character.
+	if strings.Contains(host, ":") {
 		return toolsmitherr.New("validation.forge-module-path",
-			fmt.Sprintf("--module %q cannot form a GitLab project URL; want <host>/<group>[/<subgroup>]/<project>, with no scheme", module))
+			fmt.Sprintf("--module %q has a port; a Go module path cannot carry a port. Use the port-less host as the module and edit the installer base URL", module))
+	}
+	segs := strings.Split(rest, "/")
+	ok := hostPattern.MatchString(host) && strings.Contains(host, ".") && len(segs) >= 2
+	for _, seg := range segs {
+		ok = ok && segPattern.MatchString(seg)
+	}
+	// A .git suffix would put ".git" in the web URL; a /vN major suffix is
+	// not detected here (decisions.md Stage 4 lists it as unsupported).
+	if !ok || strings.HasSuffix(segs[len(segs)-1], ".git") {
+		return toolsmitherr.New("validation.forge-module-path",
+			fmt.Sprintf("--module %q cannot form a GitLab project URL; want <host>/<group>[/<subgroup>]/<project> with a lowercase dotted host, path segments of letters, digits and . _ ~ -, no scheme, and no .git suffix", module))
 	}
 	return nil
 }
