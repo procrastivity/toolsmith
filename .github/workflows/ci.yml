@@ -41,7 +41,23 @@ jobs:
           diagnostic-endpoint: ""
           # v21 and later install Determinate Nix by default; keep upstream Nix.
           determinate: false
+          # The installer turns on auto-optimise-store on Linux. That hard
+          # links the store, and cache-nix-action cannot restore a hard-linked
+          # store whole (nix-community/cache-nix-action#170).
+          extra-conf: auto-optimise-store = false
+      # The action skips every path already in the store when it restores,
+      # `.links` included. A store that has `.links` before the restore loses
+      # the hard-link targets, so skip the cache then and run with none.
+      - id: nix-links
+        run: |
+          if [ -e /nix/store/.links ]; then
+            echo "::warning::/nix/store/.links exists; the Nix store cache is skipped."
+            echo "usable=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "usable=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        if: steps.nix-links.outputs.usable == 'true'
         # A cache problem must never fail a job whose real work passed.
         continue-on-error: true
         with:
@@ -84,7 +100,23 @@ jobs:
           diagnostic-endpoint: ""
           # v21 and later install Determinate Nix by default; keep upstream Nix.
           determinate: false
+          # The installer turns on auto-optimise-store on Linux. That hard
+          # links the store, and cache-nix-action cannot restore a hard-linked
+          # store whole (nix-community/cache-nix-action#170).
+          extra-conf: auto-optimise-store = false
+      # The action skips every path already in the store when it restores,
+      # `.links` included. A store that has `.links` before the restore loses
+      # the hard-link targets, so skip the cache then and run with none.
+      - id: nix-links
+        run: |
+          if [ -e /nix/store/.links ]; then
+            echo "::warning::/nix/store/.links exists; the Nix store cache is skipped."
+            echo "usable=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "usable=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        if: steps.nix-links.outputs.usable == 'true'
         # A cache problem must never fail a job whose real work passed.
         continue-on-error: true
         with:
@@ -115,7 +147,23 @@ jobs:
           diagnostic-endpoint: ""
           # v21 and later install Determinate Nix by default; keep upstream Nix.
           determinate: false
+          # The installer turns on auto-optimise-store on Linux. That hard
+          # links the store, and cache-nix-action cannot restore a hard-linked
+          # store whole (nix-community/cache-nix-action#170).
+          extra-conf: auto-optimise-store = false
+      # The action skips every path already in the store when it restores,
+      # `.links` included. A store that has `.links` before the restore loses
+      # the hard-link targets, so skip the cache then and run with none.
+      - id: nix-links
+        run: |
+          if [ -e /nix/store/.links ]; then
+            echo "::warning::/nix/store/.links exists; the Nix store cache is skipped."
+            echo "usable=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "usable=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        if: steps.nix-links.outputs.usable == 'true'
         # A cache problem must never fail a job whose real work passed.
         continue-on-error: true
         with:
