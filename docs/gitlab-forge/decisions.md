@@ -224,3 +224,41 @@ Stages 2–8 (skeleton split, GitLab overlay, `new --forge`, `check` for
 GitLab, reverse backports from xy, docs and playbook, dogfood on the
 self-hosted instance) live in the wip Matter, not here. Each Stage adds
 a section to this file when it forces a choice the contract does not say.
+
+## Stage 2: how the overlay works
+
+- `assets/_skeleton/` holds the shared files. `assets/_forge/<forge>/`
+  holds the whole files that differ by forge. `new` renders the shared
+  tree with the overlay laid on top. An overlay file replaces the shared
+  file at the same path, or adds a new path.
+- Today `assets/_forge/github/` holds: `.github/` (all three workflows),
+  `scripts/install.sh`, `contrib/release`, `contrib/publish-unstable`, and
+  the two scripts tests that pin GitHub URL shapes and `gh` fakes
+  (`release_install_test.go`, `publish_unstable_test.go`). The files moved
+  with `git mv` and did not change, so the default output is
+  byte-identical.
+- `contrib/promote-stable` stays shared because it already detects the
+  forge (T39). `contrib/lib/binary-flake.sh`, `binary_flake_test.go`, the
+  Makefile, the flake and the README stay shared. Stage 3 revisits the
+  README and flake only if the GitLab text forces a difference.
+- The API is `skeletonTree(forge)`. It rejects an unknown forge with
+  `validation.unknown-forge` before it reads any asset. Stage 4 passes the
+  flag value where `new.go` now passes `defaultForge`.
+- The two layers resolve through the asset chain separately. A user
+  override of `_skeleton/` does not hide the overlay, and the other way
+  round.
+- Rejected: one fs.FS that merges the layers. A file's mode and bytes come
+  from the layer that owns it, so the merged result is a list of entries,
+  each with its source layer.
+- The root drift gate compares toolsmith's own files against the shared
+  skeleton with the GitHub overlay on top, because toolsmith is a GitHub
+  tool.
+- Finding 7 was wrong in part. The installer's default base URL
+  (`https://github.com/procrastivity/toolname`) already contains the
+  module placeholder, so `--module` already reached it. The stale text was
+  the header comment, which names `procrastivity/toolname` and became
+  `procrastivity/<name>`, not the module's path. Stage 2 adds a
+  `procrastivity/toolname` placeholder that becomes the module path
+  without its host. The default module gives the same text as before. The
+  header comment still says "GitHub release"; the GitLab overlay (Stage 3)
+  owns that wording.

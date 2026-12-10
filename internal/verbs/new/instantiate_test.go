@@ -2,6 +2,7 @@ package new
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -147,8 +148,22 @@ func TestValidateDefaults(t *testing.T) {
 // skeleton needs executable actually starts with one. If a future skeleton
 // ships an executable without a shebang, this test is what says so.
 func TestSkeletonHooksAreExecutable(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "assets", skeletonPrefix)
+	var missing []string
+	for _, root := range []string{
+		filepath.Join("..", "..", "..", "assets", skeletonPrefix),
+		filepath.Join("..", "..", "..", "assets", forgePrefix, defaultForge),
+	} {
+		missing = append(missing, nonShebangExecutables(t, root)...)
+	}
+	for _, path := range missing {
+		t.Errorf("%s is executable in the skeleton but has no shebang, so an instantiation from the embedded asset link would write it non-executable", path)
+	}
+}
 
+// nonShebangExecutables lists the executable files under root that do not
+// start with a shebang.
+func nonShebangExecutables(t *testing.T, root string) []string {
+	t.Helper()
 	var missing []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -173,9 +188,7 @@ func TestSkeletonHooksAreExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range missing {
-		t.Errorf("%s is executable in the skeleton but has no shebang, so an instantiation from the embedded asset link would write it non-executable", path)
-	}
+	return missing
 }
 
 // noIdentityEnv makes git's identity resolution deterministically negative,
@@ -324,4 +337,77 @@ func chdir(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
+}
+
+// TestSkeletonTreeOverlay pins the merge rule: the forge's file replaces the
+// shared file at the same path, an overlay-only file is added, and a shared
+// file the overlay does not name is kept.
+func TestSkeletonTreeOverlay(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	for name, body := range map[string]string{
+		"_skeleton/keep.txt":                 "shared\n",
+		"_skeleton/both.txt":                 "shared\n",
+		"_forge/github/both.txt":             "overlay\n",
+		"_forge/github/sub/overlay-only.txt": "overlay\n",
+	} {
+		full := filepath.Join(xdg, "toolsmith", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	skel, err := skeletonTree("github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := renderTree(params{name: "demo", module: "example.com/x/demo", goName: "demo", upperName: "DEMO"}, skel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range files {
+		got[f.rel] = string(f.data)
+	}
+	want := map[string]string{
+		"keep.txt":             "shared\n",
+		"both.txt":             "overlay\n",
+		"sub/overlay-only.txt": "overlay\n",
+	}
+	if len(got) != len(want) {
+		t.Errorf("rendered %v, want %v", got, want)
+	}
+	for rel, body := range want {
+		if got[rel] != body {
+			t.Errorf("%s = %q, want %q", rel, got[rel], body)
+		}
+	}
+}
+
+// TestSkeletonTreeUnknownForge pins that a forge with no overlay is a
+// validation error, not a missing asset.
+func TestSkeletonTreeUnknownForge(t *testing.T) {
+	_, err := skeletonTree("sourcehut")
+	var te *toolsmitherr.Error
+	if !errors.As(err, &te) || te.Code != "validation.unknown-forge" {
+		t.Fatalf("err = %v, want validation.unknown-forge", err)
+	}
+}
+
+// TestSubstituteRepoPath pins that the owner/repo spelling follows the
+// module: the default module keeps it, a custom one changes it.
+func TestSubstituteRepoPath(t *testing.T) {
+	in := []byte("from procrastivity/toolname at https://github.com/procrastivity/toolname\n")
+	for module, want := range map[string]string{
+		"github.com/procrastivity/acme": "from procrastivity/acme at https://github.com/procrastivity/acme\n",
+		"example.com/x/acme":            "from x/acme at https://example.com/x/acme\n",
+	} {
+		p := params{name: "acme", module: module, goName: "acme", upperName: "ACME"}
+		if got := string(substitute(in, p)); got != want {
+			t.Errorf("module %s: substitute() = %q, want %q", module, got, want)
+		}
+	}
 }

@@ -36,7 +36,7 @@ import (
 	// The go test cache can't see into TestMain's own `go build` of the
 	// toolsmith binary, so a change to a verb or to the embedded skeleton
 	// would otherwise leave a stale binary uncaught. assets, because
-	// expectedTree below reads assets/_skeleton straight off disk, which
+	// expectedTree below reads assets/_skeleton and assets/_forge/github straight off disk, which
 	// is a different link of the same asset chain instantiate.go's
 	// embedded fallback answers from — both must move together.
 	_ "github.com/procrastivity/toolsmith/assets"
@@ -272,6 +272,11 @@ func destPathModel(rel, name string) string {
 
 func substituteModel(data []byte, module, name, upper string) []byte {
 	out := bytes.ReplaceAll(data, []byte("github.com/procrastivity/toolname"), []byte(module))
+	_, repo, ok := strings.Cut(module, "/")
+	if !ok {
+		repo = module
+	}
+	out = bytes.ReplaceAll(out, []byte("procrastivity/toolname"), []byte(repo))
 	out = bytes.ReplaceAll(out, []byte("toolnameerr"), []byte(strings.ReplaceAll(name, "-", "")+"err"))
 	out = bytes.ReplaceAll(out, []byte("toolpkg"), []byte(strings.ReplaceAll(name, "-", "")))
 	out = bytes.ReplaceAll(out, []byte("toolname"), []byte(name))
@@ -279,14 +284,25 @@ func substituteModel(data []byte, module, name, upper string) []byte {
 }
 
 // expectedTree builds the model tree instantiating name (module module)
-// from skeletonDir ought to produce. The executable bit is read straight
-// off skeletonDir's own files, not reconstituted from a shebang, which is
-// what makes TestSkeletonHooksAreExecutable (instantiate_test.go)
-// load-bearing for this model too.
-func expectedTree(t *testing.T, skeletonDir, name, module string) map[string]treeEntry {
+// from skeletonDirs ought to produce. Later directories replace earlier
+// ones file by file, the way a forge overlay replaces the shared skeleton.
+func expectedTree(t *testing.T, skeletonDirs []string, name, module string) map[string]treeEntry {
+	t.Helper()
+	out := map[string]treeEntry{}
+	for _, dir := range skeletonDirs {
+		addModelTree(t, out, dir, name, module)
+	}
+	return out
+}
+
+// addModelTree adds (or replaces) the files skeletonDir contributes to the
+// model tree. The executable bit is read straight off skeletonDir's own
+// files, not reconstituted from a shebang, which is what makes
+// TestSkeletonHooksAreExecutable (instantiate_test.go) load-bearing for
+// this model too.
+func addModelTree(t *testing.T, out map[string]treeEntry, skeletonDir, name, module string) {
 	t.Helper()
 	upper := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
-	out := map[string]treeEntry{}
 	err := filepath.WalkDir(skeletonDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -325,7 +341,6 @@ func expectedTree(t *testing.T, skeletonDir, name, module string) map[string]tre
 	if err != nil {
 		t.Fatalf("walking skeleton %s: %v", skeletonDir, err)
 	}
-	return out
 }
 
 // compareTrees reports every difference between want and got exhaustively
@@ -485,6 +500,7 @@ var newCases = []newCase{
 // model tree and to (or, under -update, writing) the checklist golden.
 func TestGoldenNew(t *testing.T) {
 	skeletonDir := filepath.Join(repoRootDir(), "assets", "_skeleton")
+	forgeDir := filepath.Join(repoRootDir(), "assets", "_forge", "github")
 
 	for _, tc := range newCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -518,7 +534,7 @@ func TestGoldenNew(t *testing.T) {
 			}
 
 			goldenCompare(t, filepath.Join("new", tc.name+".stdout"), blobs[0])
-			compareTrees(t, expectedTree(t, skeletonDir, tc.tool, tc.module), trees[0])
+			compareTrees(t, expectedTree(t, []string{skeletonDir, forgeDir}, tc.tool, tc.module), trees[0])
 			assertAnchors(t, trees[0], tc.module)
 			lock, err := os.ReadFile(filepath.Join(skeletonDir, "flake.lock"))
 			if err != nil {
@@ -739,7 +755,7 @@ func releaseInstallerAnchors(workflow string) (copyStep, publishedAsset bool) {
 }
 
 func TestReleaseInstallerWorkflowAnchors(t *testing.T) {
-	path := filepath.Join(repoRootDir(), "assets", "_skeleton", ".github", "workflows", "release.yml")
+	path := filepath.Join(repoRootDir(), "assets", "_forge", "github", ".github", "workflows", "release.yml")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -794,7 +810,7 @@ func unstableWorkflowMissing(workflow, upper string) []string {
 }
 
 func TestUnstableWorkflowAnchors(t *testing.T) {
-	path := filepath.Join(repoRootDir(), "assets", "_skeleton", ".github", "workflows", "unstable.yml")
+	path := filepath.Join(repoRootDir(), "assets", "_forge", "github", ".github", "workflows", "unstable.yml")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

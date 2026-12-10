@@ -16,7 +16,8 @@
 //     64b8907) while every other gate stayed green.
 //   - TestRootChassisMatchesSkeleton compares the chassis files outside
 //     internal/ (Makefile, flake.nix, .pre-commit-config.yaml, and the
-//     rest) against their assets/_skeleton counterparts.
+//     rest) against their assets/_skeleton counterparts, with the GitHub
+//     overlay (assets/_forge/github/) laid over the shared files.
 //
 // Both reverse the substitution on toolsmith's own files and require the
 // result to be byte-identical to the skeleton's, except for an exact,
@@ -28,7 +29,8 @@
 //
 // Enumeration. The skeleton side of each gate is a plain filesystem walk
 // (loadTree): assets/_skeleton/internal/ for the first gate,
-// assets/_skeleton/ minus internal/ for the second. The toolsmith side of
+// assets/_skeleton/ minus internal/, with assets/_forge/github/ laid over
+// it, for the second (toolsmith itself is a GitHub tool). The toolsmith side of
 // the first gate walks internal/ the same way. The toolsmith side of the
 // second gate instead reads `git -C <root> ls-files -z --cached` — not a
 // filesystem walk, and not `--others --exclude-standard` — because
@@ -41,7 +43,7 @@
 // root file is invisible to this gate until it is staged; CI sees only
 // committed files, so it always catches one. A tracked path that no longer
 // exists on disk is skipped rather than erroring, and the list is deduped.
-// Either way internal/ and assets/_skeleton/ are dropped from the
+// Either way internal/, assets/_skeleton/ and assets/_forge/ are dropped from the
 // toolsmith side before comparison, and a new file on either side fails in
 // that direction: a new skeleton file with no toolsmith counterpart fails
 // as "only in the skeleton", a new tracked toolsmith file no list covers
@@ -234,20 +236,32 @@ func loadSkeletonInternal(t *testing.T, root string) tree {
 	return tree{files: raw, origin: origin}
 }
 
-// loadSkeletonRoot loads assets/_skeleton/ minus its internal/ subtree: the
-// chassis files the new verb writes at the root of every tool it creates.
-// Like loadSkeletonInternal, no substitution applies.
+// toolsmithForge is the forge toolsmith's own repository lives on. Its
+// overlay is what the root gate lays over the shared skeleton, because the
+// root files it compares (CI workflows, release driver, installer) are the
+// GitHub ones.
+const toolsmithForge = "github"
+
+// loadSkeletonRoot loads assets/_skeleton/ minus its internal/ subtree, with
+// assets/_forge/<toolsmithForge>/ laid over it (an overlay file replaces
+// the shared file at the same path, as in the new verb): the chassis files
+// the new verb writes at the root of every GitHub tool it creates. Like
+// loadSkeletonInternal, no substitution applies.
 func loadSkeletonRoot(t *testing.T, root string) tree {
 	t.Helper()
-	raw := loadTree(t, filepath.Join(root, "assets", "_skeleton"))
-	files := make(map[string]string, len(raw))
-	origin := make(map[string]string, len(raw))
-	for p, content := range raw {
-		if p == "internal" || strings.HasPrefix(p, "internal/") {
-			continue
+	files := map[string]string{}
+	origin := map[string]string{}
+	for _, dir := range []string{
+		path.Join("assets", "_skeleton"),
+		path.Join("assets", "_forge", toolsmithForge),
+	} {
+		for p, content := range loadTree(t, filepath.Join(root, filepath.FromSlash(dir))) {
+			if p == "internal" || strings.HasPrefix(p, "internal/") {
+				continue
+			}
+			files[p] = content
+			origin[p] = path.Join(dir, p)
 		}
-		files[p] = content
-		origin[p] = path.Join("assets", "_skeleton", p)
 	}
 	return tree{files: files, origin: origin}
 }
@@ -278,7 +292,8 @@ func loadSubstitutedToolsmithRoot(t *testing.T, root string) tree {
 		if rel == "internal" || strings.HasPrefix(rel, "internal/") {
 			continue
 		}
-		if rel == "assets/_skeleton" || strings.HasPrefix(rel, "assets/_skeleton/") {
+		if rel == "assets/_skeleton" || strings.HasPrefix(rel, "assets/_skeleton/") ||
+			rel == "assets/_forge" || strings.HasPrefix(rel, "assets/_forge/") {
 			continue
 		}
 

@@ -88,14 +88,15 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 				return err
 			}
 
-			skeleton, embedded, err := skeletonTree()
+			// Stage 4 passes the --forge flag here instead.
+			skel, err := skeletonTree(defaultForge)
 			if err != nil {
 				return err
 			}
 
 			// Render every file before the first write or `git init`, so a
 			// file that fails to format leaves nothing on disk.
-			files, err := renderTree(p, skeleton, embedded)
+			files, err := renderTree(p, skel)
 			if err != nil {
 				return err
 			}
@@ -119,7 +120,7 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 			}
 
 			if p.inPlace {
-				if err := preflightInPlace(p, skeleton); err != nil {
+				if err := preflightInPlace(p, skel); err != nil {
 					return err
 				}
 			}
