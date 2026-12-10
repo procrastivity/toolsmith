@@ -719,17 +719,31 @@ exception: see the end of this section.
 - **Rejected: plain `actions/cache` on `/nix`.** The store is root-owned
   and its database is SQLite in WAL mode; `cache-nix-action` exists to do
   this correctly.
-- **Not verified live.** `cache-nix-action` lists
-  `nixbuild/nix-quick-install-action`, `cachix/install-nix-action` and
-  `determinate-nix-action` as compatible installers, not
-  `DeterminateSystems/nix-installer-action`, which these workflows use with
-  `determinate: false`. A community report
-  (nix-community/cache-nix-action#337) says the sibling
-  `NixOS/nix-installer-action` works; another comment there reports a
-  restore failing on hard links with v7.0.0. No GitHub run could be made
-  from this worktree, so the first push to `main` after this lands is the
-  test. If the Nix cache misbehaves, remove that step; the Go cache is
-  independent.
+- **Failed live, then fixed.** The first push to `main` saved the Nix
+  entry with no error, and every later restore failed: about 295,000 tar
+  errors ("Cannot hard link to .../nix/store/.links/...") and then
+  `path '.../flake.nix' does not exist`, because the step is
+  `continue-on-error` and the real work ran on a half-restored store. The
+  cause is the installer, not the action's save: on Linux it sets
+  `auto-optimise-store = true`, so the store holds hard links and a
+  `.links` directory before the restore. On restore `cache-nix-action`
+  excludes every path already in `/nix/store` (`prepareExcludeFromFile`
+  reads the directory, dotfiles included), so it skips `.links` and the
+  files archived as links to it cannot be created
+  (nix-community/cache-nix-action#170). The fix has two parts, in
+  `ci.yml` and the skeleton's `ci.yml`: the installer gets
+  `extra-conf: auto-optimise-store = false`, and a step before the cache
+  action skips the cache, with a warning, if `/nix/store/.links` exists.
+  The guard checks the one precondition the restore depends on. It does
+  not verify a restored store: a post-restore check cannot undo a bad
+  restore, because the Nix binaries live in the same store.
+- **Compatibility.** `cache-nix-action` lists `nixbuild/nix-quick-install-action`,
+  `cachix/install-nix-action` and `determinate-nix-action` as compatible
+  installers, not `DeterminateSystems/nix-installer-action`, which these
+  workflows use with `determinate: false`.
+  nix-community/cache-nix-action#337 reports the sibling
+  `NixOS/nix-installer-action` works. If the cache still misbehaves,
+  remove the step; the Go cache is independent.
 - Not added: a pre-commit cache on GitHub (GitLab has one). A later change.
 - **GitLab exception.** The GitLab `cross-compile` and `unstable` jobs
   extend `.nix`, which restores and saves `.nix-cache/` (with

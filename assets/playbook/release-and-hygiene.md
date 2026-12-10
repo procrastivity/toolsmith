@@ -676,6 +676,17 @@ own audit (T17). When you audit a tool, list the ones it lacks:
   pipelines read only a cache that protected refs wrote, provided `v*`
   tags and `main` are protected. Advisory only: on GitHub, a cache added
   to a publishing workflow is the finding to watch for;
+- a GitHub `ci.yml` that restores the Nix store with
+  `nix-community/cache-nix-action` after `DeterminateSystems/nix-installer-action`
+  without turning off store optimisation. The installer sets
+  `auto-optimise-store = true` on Linux, and the action then restores a
+  hard-linked store badly: tar prints thousands of "Cannot hard link to
+  .../nix/store/.links/..." errors, the step stays green because of
+  `continue-on-error`, and Nix fails later on a missing path (for example
+  `.../source/flake.nix does not exist`). Backport the installer input
+  `extra-conf: auto-optimise-store = false` and the `nix-links` step that
+  skips the cache when `/nix/store/.links` exists, in every job that uses
+  the action. Advisory only;
 - a GitHub `release.yml` tag filter of `v[0-9]*`: a hand-pushed
   `v1.2.3-rc1` then publishes a release whose binaries stamp an earlier
   version, because the Makefile's stamp excludes rc tags. Use
