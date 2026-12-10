@@ -162,6 +162,22 @@ release's `SHA256SUMS`. `contrib/promote-stable vX.Y.Z` writes it, tags it
 an older release, or one not made from `main`,
 `contrib/promote-stable --tag-only vX.Y.Z` writes only the tag.
 
+**`contrib/release` watches the run.** After the tag push, the driver
+finds the run (`gh run list` on GitHub, `glab ci list` on GitLab), prints
+its web link and a CLI command, and waits for it. `gh run watch --exit-status`
+does the wait on GitHub. `glab` cannot watch a pipeline by id, so the
+GitLab driver polls `glab ci get --pipeline-id` and prints one line for each
+change of status. When the run passes, the driver calls `promote-stable
+--wait 120`: only CDN lag is left. When the run fails, the driver stops at
+once. It prints the run link, the log command and the resume command,
+`contrib/promote-stable --wait 1800 <tag>`. The tag stays pushed and
+`stable` does not move. Ctrl-C stops the watch, not the run, and prints the
+resume command. Without `gh` or `glab`, when the CLI is not logged in, or
+when it cannot find or watch the run (`gh run watch` does not work with a
+fine-grained token), the driver polls the assets for up to 1800 seconds, as
+it did before. `--no-watch` forces that. `--unstable` watches its run the
+same way, and starts the run and exits in the same cases.
+
 The details are load-bearing:
 
 - **The flake is written after CI publishes.** A flake that fetches a
@@ -275,7 +291,11 @@ GitHub, in this order:
    says which push failed;
 5. print the pipeline and release URLs (`<web URL>/-/pipelines?scope=tags`
    and `<web URL>/-/releases/<tag>`);
-6. for a release from `main`, run `contrib/promote-stable --wait 1800`.
+6. watch the tag pipeline with `glab` (see "`contrib/release` watches the
+   run"); a failed pipeline stops the script;
+7. for a release from `main`, run `contrib/promote-stable`. It waits 120
+   seconds after a pipeline that passed, and 1800 seconds when the script
+   did not watch (`--no-watch`, or `glab` could not find the pipeline).
 
 The first release is explicit: `contrib/release v0.0.0`. When tags exist
 but none is reachable from `HEAD` (a shallow clone, or tags not fetched),
@@ -370,8 +390,10 @@ that this token can still do its work:
 
 **Manual run.** `contrib/release --unstable` starts the workflow for
 `origin/main`; `--force-unstable` also sets the force input. Neither tags
-or pushes anything from your machine. You can also use `workflow_dispatch`
-in the Actions tab. The workflow refuses any ref but the default branch.
+or pushes anything from your machine. The driver then prints the run link
+and watches the run with `gh run watch`. With `--no-watch`, or when `gh`
+cannot find the run, it starts the run and exits. You can also use
+`workflow_dispatch` in the Actions tab. The workflow refuses any ref but the default branch.
 To test the build without CI, run `contrib/publish-unstable --dry-run`:
 it builds and checks the flake against the local `dist/` and publishes
 nothing. It still applies the change gate, so use `--force` to build an
@@ -429,7 +451,10 @@ the GitHub copy in these places:
 `--variables <TOOL>_UNSTABLE_FORCE:1`. `--keep N` adds
 `--variables <TOOL>_UNSTABLE_KEEP:N`. All three need `glab`, logged in once
 with `glab auth login --hostname <host>` (it is not in the dev shell), and start a
-pipeline on origin's `main`. They tag and push nothing. You can also use
+pipeline on origin's `main`. They tag and push nothing. The driver then
+prints the pipeline link and polls the pipeline until it ends. With
+`--no-watch`, or when `glab` cannot find the pipeline, it starts the
+pipeline and exits. You can also use
 "Run pipeline" on `main` with the variables, "Play" on the schedule, or
 `glab schedule run <schedule-id>`. To test without CI, run
 `contrib/publish-unstable --dry-run`, as on GitHub.
@@ -683,6 +708,14 @@ own audit (T17). When you audit a tool, list the ones it lacks:
 - installer steps without `diagnostic-endpoint: ""`: the installer's
   post-job diagnostics upload can time out and fail a job whose real
   work passed;
+- a `contrib/release` that does not watch the CI run. After the tag push it
+  calls `contrib/promote-stable --wait 1800` at once, so a failed
+  `release.yml` or tag pipeline shows only when the 30-minute asset poll
+  times out; `--unstable` starts the run and exits. Backport the run
+  lookup, the run block, the watch (`gh run watch --exit-status`, or the
+  `glab ci get` poll on GitLab), the `--no-watch` flag, the Ctrl-C message
+  and the short `--wait` after a run that passed. Keep the fallback to the
+  asset poll when `gh` or `glab` is missing or not logged in;
 - a `contrib/promote-stable` readiness probe that uses HEAD (`curl -fsILo`,
   or `curl -fsSLI` in the older inline kit), or asset downloads with no
   retry window (plain `curl -fsSL` in the inline kit; the earlier library
