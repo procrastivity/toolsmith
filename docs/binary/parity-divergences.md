@@ -352,8 +352,8 @@ playbook's audit list names the change as an advisory item, so `check`
 reports nothing for it. The cliff.toml `tag_pattern` audit is unchanged.
 
 **Why.** `xy` uses the pair (its Makefile and `contrib/release`, commits
-`9d41d5a` and `09be7b2`). It also drops rc tags and `bin-vX.Y.Z` from the
-stamp, which the plain glob does not, and `check` reported `xy` as a C6.2
+`9d41d5a` and `09be7b2`). It also drops rc tags (`v1.2.3-rc1`) and two-part
+tags (`v1.2`) from the stamp, which the plain glob does not, and `check` reported `xy` as a C6.2
 finding for it. The rule is the one in §1: diverge from an accident that
 misreports conformance. The skeleton now ships the pair, so the shipped
 form must pass its own audit.

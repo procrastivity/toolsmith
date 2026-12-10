@@ -10,11 +10,11 @@ DIST ?= dist
 # `phase-1-10-gabc1234` — a version string that matches no release.
 # The glob 'v[0-9]*.[0-9]*.[0-9]*' wants three dotted parts, and --exclude
 # 'v*[!0-9.]*' drops any tag with a character other than a digit or a dot,
-# so rc tags (v1.2.3-rc1) and the stable branch's bin-vX.Y.Z tags never
-# become the stamp. It differs from the cliff regex only for extra dot
-# segments (v1.2.3.4); contrib/release cuts only regex-valid tags.
-# contrib/release, contrib/publish-unstable and contrib/promote-stable use
-# this same pair; keep them in step. There is no --always: on an untagged
+# so rc tags (v1.2.3-rc1) never become the stamp; bin-vX.Y.Z never matched
+# the v glob. It differs from the cliff regex only for extra dot segments
+# (v1.2.3.4); contrib/release cuts only regex-valid tags.
+# contrib/release and contrib/publish-unstable use this same pair; keep
+# them in step (contrib/promote-stable runs no describe; its comment names it). There is no --always: on an untagged
 # repo describe fails and VERSION is `dev`, not a bare commit sha (the
 # commit is stamped separately, in COMMIT).
 VERSION := $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --dirty 2>/dev/null || echo dev)

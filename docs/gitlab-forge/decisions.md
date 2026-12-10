@@ -550,10 +550,12 @@ there is no `--always`.
   plain `vX.Y.Z`, which is what a bump should count from.
 - The pair differs from cliff's regex only for extra dot segments
   (`v1.2.3.4`), which `contrib/release` never cuts.
-- Not changed: the workflow tag filter `tags: ['v[0-9]*']` in
-  `release.yml` and the GitLab release-tag regex. They decide what starts a
-  pipeline, not what the stamp is. A GitHub `v1.2.3-rc1` tag would still
-  start `release.yml`; that is existing behavior and a separate decision.
+- The tag filter in `release.yml` is now `tags: ['v[0-9]+.[0-9]+.[0-9]+']`
+  (a filter `+` is one or more of the preceding character, `.` is
+  literal). With the old `v[0-9]*`, a hand-pushed `v1.2.3-rc1` would
+  publish a release whose binaries stamp `v1.2.2-N-g<sha>`, because the
+  pair excludes rc tags. The GitLab release-tag regex was already
+  `^v\d+\.\d+\.\d+$`. The playbook lists the old filter as an audit item.
 
 ### `check` C6.2 (D11)
 
@@ -581,9 +583,13 @@ That is confirmed, and unchanged.
 For GitHub, `ci.yml` gets two caches, both SHA-pinned:
 
 - **Nix store:** `nix-community/cache-nix-action` v7.0.2
-  (`7df957e333c1e5da7721f60227dbba6d06080569`). One entry per job
-  (`check`, `build`, `cross`), keyed on `flake.nix` and `flake.lock`, with
-  a prefix fallback so a lock bump starts from the previous store.
+  (`7df957e333c1e5da7721f60227dbba6d06080569`). One entry, saved by
+  the `check` job only and keyed on `flake.nix` and `flake.lock`, with a
+  prefix fallback so a lock bump starts from the previous store. The
+  `nix-build` job and the cross-compile legs restore it and never save,
+  so they do not race on one key and the 10 GB quota holds one store, not
+  three. (`nix-build` builds the package, not the dev shell, so it reuses
+  only the shared toolchain paths; the rest it builds as before.)
   `gc-max-store-size-linux: 5G` trims only an overgrown store.
   `continue-on-error: true`, so a cache problem cannot fail a job whose
   real work passed (the same reason as `diagnostic-endpoint: ""`).
@@ -595,8 +601,9 @@ For GitHub, `ci.yml` gets two caches, both SHA-pinned:
   vendored tool. It is kept for a tool that does not vendor. Restore and
   save are separate steps, so a pull request can restore and not save.
 
-**Only `ci.yml` caches. `release.yml` and `unstable.yml` use no cache** (not
-restore-only), and say so in a comment.
+**On GitHub only `ci.yml` caches. `release.yml` and `unstable.yml` use no
+cache** (not restore-only), and say so in a comment. GitLab is a recorded
+exception: see the end of this section.
 
 - **Why.** GitHub scopes caches by ref: a pull request's caches are
   scoped to its ref and cannot reach `main` or a tag, but any run can
@@ -637,12 +644,22 @@ restore-only), and say so in a comment.
   first push to `main` after this lands is the test. If the Nix cache
   misbehaves, remove that step; the Go cache is independent.
 - Not added: a pre-commit cache on GitHub (GitLab has one). A later change.
+- **GitLab exception.** The GitLab `cross-compile` and `unstable` jobs
+  extend `.nix`, which restores and saves `.nix-cache/` (with
+  `require-sigs = false`) and `.go-mod-cache/`. Stage 3 kept xy's design and
+  this Stage does not change the pipeline. The no-cache rule is GitHub's.
+  What protects the GitLab publish jobs is GitLab's separate caches for
+  protected refs (on by default): a tag or `main` pipeline reads only a
+  cache that protected refs wrote, so a branch pipeline cannot poison it,
+  provided `v*` tags and `main` are protected. The Stage 4 checklist (item
+  b) tells the user to protect them.
 
 ### Playbook
 
 `assets/playbook/release-and-hygiene.md` names each change in "Auditing an
 existing tool's release kit": the explicit first release, the strict
 describe pair (with `--always` noted as accepted by `check`), and the CI
-caches (with the rule that a publishing job takes none). The version
+caches (with the rule that a publishing workflow takes none on GitHub, and the
+GitLab exception). The version
 section shows the new Makefile line.
 

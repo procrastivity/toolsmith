@@ -174,7 +174,21 @@ else
 	# (--patch from nothing would silently pick v0.0.1 or v1.0.0). A local,
 	# unpushed v0.0.0 baseline tag counts as a release tag here.
 	[[ -n "$CURRENT" ]] || {
-		echo "error: no release tag exists yet; cut the first one explicitly: contrib/release v0.0.0" >&2
+		# Release tags can exist and still be out of reach: a shallow clone
+		# or a side branch cannot see them. Telling that user to cut v0.0.0
+		# would put a release below the existing ones.
+		if [[ "$(git rev-parse --is-shallow-repository)" == true ]] ||
+			git for-each-ref --format='%(refname:short)' 'refs/tags/v*' | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+			echo "error: no release tag is reachable from HEAD (shallow clone, or tags not fetched?)" >&2
+		else
+			echo "error: no release tag exists yet; cut the first one explicitly: contrib/release v0.0.0" >&2
+		fi
+		exit 1
+	}
+	# The glob lets extra dot segments through (v1.2.3.4), which the
+	# arithmetic below cannot bump.
+	[[ "$CURRENT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+		echo "error: the latest release tag ${CURRENT} is not vX.Y.Z; fix or delete it, or cut the next release explicitly: contrib/release vX.Y.Z" >&2
 		exit 1
 	}
 	IFS=. read -r MAJOR MINOR PATCH <<<"${CURRENT#v}"

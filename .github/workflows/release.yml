@@ -6,7 +6,11 @@ name: Release
 
 on:
   push:
-    tags: ['v[0-9]*']
+    # Only plain vX.Y.Z tags publish (a filter `+` is one or more of the
+    # preceding character). A hand-pushed v1.2.3-rc1 starts nothing: the
+    # Makefile's stamp excludes rc tags, so its binaries would claim an
+    # earlier version.
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: write

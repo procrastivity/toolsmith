@@ -28,11 +28,11 @@ release-tag namespace. Without it, a milestone tag like `phase-1` wins
 the describe and the binary stamps `phase-1-10-gabc1234` — a version that
 matches no release. The glob wants three dotted parts, and `--exclude
 'v*[!0-9.]*'` drops any tag with a character other than a digit or a dot,
-so an rc tag (`v1.2.3-rc1`) and the stable branch's `bin-vX.Y.Z` tags
-never become the stamp. There is no `--always`: on an untagged repo
+so an rc tag (`v1.2.3-rc1`) never becomes the stamp (`bin-vX.Y.Z` never
+matched the `v` glob). There is no `--always`: on an untagged repo
 `git describe` fails and the stamp is `dev`, not a bare commit sha (the
-commit has its own stamp). `contrib/release`, `contrib/publish-unstable`
-and `contrib/promote-stable` use the same pair. The older form,
+commit has its own stamp). `contrib/release` and `contrib/publish-unstable` use the same pair
+(`contrib/promote-stable` runs no describe; its comment names it). The older form,
 `--match 'v[0-9]*' --always`, is still accepted by `check` (D11).
 `cliff.toml`'s `tag_pattern` answers the same question for a different
 reader, so the two must select the same `vX.Y.Z` namespace. They are not
@@ -335,7 +335,7 @@ own audit (T17). When you audit a tool, list the ones it lacks:
   refusal, the usage text and the `CURRENT` lookup;
 - `git describe` without the strict pair: `--match 'v[0-9]*'` with
   `--always`, in the Makefile, `contrib/release` or
-  `contrib/publish-unstable`. rc tags and `bin-vX.Y.Z` can then reach the
+  `contrib/publish-unstable`. rc tags (`v1.2.3-rc1`) and two-part tags (`v1.2`) can then reach the
   stamp, and an untagged build stamps a bare sha. Use
   `--match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*'` and no
   `--always` in every file that runs `git describe`, so the stamp is `dev`
@@ -345,10 +345,19 @@ own audit (T17). When you audit a tool, list the ones it lacks:
   (`nix-community/cache-nix-action`) and no Go cache (`actions/cache`),
   both SHA-pinned, both saved only by pushes to `main`. `release.yml` and
   `unstable.yml` take no cache on purpose: they publish what they build,
-  and a restored cache is input nothing verifies. On GitLab, `.gitlab-ci.yml`
-  caches `.nix-cache/` keyed on `flake.lock` and `.go-mod-cache/` keyed on
-  `go.sum`. Advisory only: a workflow that adds a cache to a publishing
-  job is the finding to watch for;
+  and a restored cache is input nothing verifies. On GitLab,
+  `.gitlab-ci.yml` caches `.nix-cache/` keyed on `flake.lock` and
+  `.go-mod-cache/` keyed on `go.sum`, and its publishing jobs
+  (`cross-compile`, `unstable`) use them too. That is the one deliberate
+  exception to the no-cache rule: it is xy's design, and GitLab keeps
+  separate caches for protected refs (on by default), so tag and `main`
+  pipelines read only a cache that protected refs wrote, provided `v*`
+  tags and `main` are protected. Advisory only: on GitHub, a cache added
+  to a publishing workflow is the finding to watch for;
+- a GitHub `release.yml` tag filter of `v[0-9]*`: a hand-pushed
+  `v1.2.3-rc1` then publishes a release whose binaries stamp an earlier
+  version, because the Makefile's stamp excludes rc tags. Use
+  `tags: ['v[0-9]+.[0-9]+.[0-9]+']`;
 - installer steps without `diagnostic-endpoint: ""`: the installer's
   post-job diagnostics upload can time out and fail a job whose real
   work passed;

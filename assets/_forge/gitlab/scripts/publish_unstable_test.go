@@ -115,9 +115,19 @@ esac
 }
 
 func gitTestEnv(root string) []string {
-	return append(os.Environ(),
+	// Inherit nothing that steers git or the scripts: a developer's
+	// GIT_CONFIG_GLOBAL (tag.gpgSign, say) or exported DIST would change what
+	// the cases see.
+	var base []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=") {
+			continue
+		}
+		base = append(base, kv)
+	}
+	return append(base,
 		"HOME="+root,
-		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "DIST=",
 		// A forced CI run exports these; the gate cases must not inherit them.
 		"TOOLNAME_UNSTABLE_FORCE=", "TOOLNAME_UNSTABLE_KEEP=",
 		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",

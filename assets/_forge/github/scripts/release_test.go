@@ -192,3 +192,77 @@ func TestReleaseBumpIgnoresRcAndBinTags(t *testing.T) {
 		t.Errorf("rc or bin- tag was taken for the latest release:\n%s", out)
 	}
 }
+
+// Release tags that exist but are out of reach must not read as "no release
+// yet": cutting v0.0.0 then would put a release below the existing ones.
+func TestReleaseBumpWithUnreachableTags(t *testing.T) {
+	wantReachable := func(t *testing.T, out string, code int) {
+		t.Helper()
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		if !strings.Contains(out, "no release tag is reachable from HEAD") {
+			t.Errorf("refusal does not say the tags are unreachable:\n%s", out)
+		}
+		if strings.Contains(out, "cut the first one explicitly") {
+			t.Errorf("refusal tells the user to cut v0.0.0:\n%s", out)
+		}
+	}
+	t.Run("shallow clone", func(t *testing.T) {
+		r := newReleaseRepo(t)
+		git(t, r.env, r.work, "tag", "v0.1.0")
+		r.commit("feat: next")
+		git(t, r.env, r.work, "push", "-q", "origin", "main", "v0.1.0")
+		clone := filepath.Join(filepath.Dir(r.work), "shallow")
+		git(t, r.env, filepath.Dir(r.work), "clone", "-q", "--depth", "1", "file://"+r.origin, clone)
+		r.work = clone
+		out, code := r.release("--patch")
+		wantReachable(t, out, code)
+	})
+	t.Run("tag on a side branch", func(t *testing.T) {
+		r := newReleaseRepo(t)
+		git(t, r.env, r.work, "checkout", "-q", "-b", "side")
+		r.commit("feat: side")
+		git(t, r.env, r.work, "tag", "v0.1.0")
+		git(t, r.env, r.work, "checkout", "-q", "main")
+		out, code := r.release("--patch")
+		wantReachable(t, out, code)
+	})
+}
+
+// The glob lets extra dot segments through, which a bump cannot increment.
+func TestReleaseBumpRefusesMalformedLatestTag(t *testing.T) {
+	r := newReleaseRepo(t)
+	git(t, r.env, r.work, "tag", "v1.2.3.4")
+	r.commit("feat: next")
+	out, code := r.release("--patch")
+	if code != 1 {
+		t.Fatalf("exit %d, want 1:\n%s", code, out)
+	}
+	if !strings.Contains(out, "v1.2.3.4 is not vX.Y.Z") {
+		t.Errorf("refusal does not name the tag:\n%s", out)
+	}
+	if strings.Contains(out, "syntax error") || strings.Contains(out, "value too great") {
+		t.Errorf("arithmetic error leaked:\n%s", out)
+	}
+}
+
+// An explicit tag must be plain vX.Y.Z (cliff's tag_pattern and the stamp
+// agree on that namespace).
+func TestReleaseExplicitTagMustBePlain(t *testing.T) {
+	for _, tag := range []string{"v1.2.3-rc1", "v1.2"} {
+		t.Run(tag, func(t *testing.T) {
+			r := newReleaseRepo(t)
+			out, code := r.release(tag)
+			if code != 1 {
+				t.Fatalf("exit %d, want 1:\n%s", code, out)
+			}
+			if !strings.Contains(out, "Usage: contrib/release") {
+				t.Errorf("no usage text:\n%s", out)
+			}
+			if got := r.localTags(); len(got) != 0 {
+				t.Errorf("tags created: %v", got)
+			}
+		})
+	}
+}
