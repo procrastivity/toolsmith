@@ -85,6 +85,9 @@ type params struct {
 	upperName string
 	doGit     bool
 	inPlace   bool
+	// forge is the validated --forge value ("" in tests that build params
+	// by hand, which means the default).
+	forge string
 }
 
 // validateInPlace uses the explicit name or derives it from the directory. A
@@ -184,6 +187,38 @@ func validate(name, targetDir, module string, noGit bool) (params, error) {
 		upperName: strings.ToUpper(strings.ReplaceAll(name, "-", "_")),
 		doGit:     !noGit,
 	}, nil
+}
+
+// validateForge applies D1 (docs/gitlab-forge/decisions.md): the forge is
+// named, never detected from the module host. GitLab has no default module,
+// because the repository web URL is https://<module> and a made-up host
+// would ship a wrong installer URL; so --module is required and must be a
+// project path (<host>/<namespace>/<project>, the namespace being one or
+// more groups). A github.com module with --forge gitlab is almost surely a
+// slip, and the GitLab overlay would point at a host with no GitLab.
+func validateForge(forge, module string) error {
+	if !slices.Contains(knownForges, forge) {
+		return toolsmitherr.New("validation.unknown-forge",
+			fmt.Sprintf("unknown forge %q; known forges: %s", forge, strings.Join(knownForges, ", ")))
+	}
+	if forge != "gitlab" {
+		return nil
+	}
+	if module == "" {
+		return toolsmitherr.New("validation.forge-module-required",
+			"--forge gitlab requires --module <host>/<group>[/<subgroup>]/<project>; the repository web URL is https://<module>")
+	}
+	host, rest, _ := strings.Cut(module, "/")
+	if strings.EqualFold(host, "github.com") {
+		return toolsmitherr.New("validation.forge-module-host",
+			fmt.Sprintf("--forge gitlab cannot use a github.com module (%q); pass the GitLab host and project path", module))
+	}
+	segs := strings.Split(rest, "/")
+	if host == "" || strings.Contains(module, "://") || rest == "" || len(segs) < 2 || slices.Contains(segs, "") {
+		return toolsmitherr.New("validation.forge-module-path",
+			fmt.Sprintf("--module %q cannot form a GitLab project URL; want <host>/<group>[/<subgroup>]/<project>, with no scheme", module))
+	}
+	return nil
 }
 
 func validateName(name string) error {

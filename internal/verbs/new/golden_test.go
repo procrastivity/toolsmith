@@ -457,6 +457,9 @@ type newCase struct {
 	args   []string
 	module string
 	doGit  bool
+	// forge is "" for the default (github), else the --forge value, which
+	// is already in args; it picks the overlay the model tree uses.
+	forge string
 }
 
 var newCases = []newCase{
@@ -492,6 +495,22 @@ var newCases = []newCase{
 		module: "github.com/procrastivity/docker-extras",
 		doGit:  false,
 	},
+	{
+		name:   "gitlab",
+		tool:   "acme",
+		args:   []string{"acme", "--dir", "acme", "--forge", "gitlab", "--module", "gitlab.example.com/grp/acme", "--no-git"},
+		module: "gitlab.example.com/grp/acme",
+		forge:  "gitlab",
+	},
+	{
+		// A hyphenated name in a subgroup: the repository path has three
+		// segments and the env prefix has an underscore.
+		name:   "gitlab-hyphenated",
+		tool:   "docker-extras",
+		args:   []string{"docker-extras", "--dir", "docker-extras", "--forge", "gitlab", "--module", "gitlab.example.com/grp/sub/docker-extras", "--no-git"},
+		module: "gitlab.example.com/grp/sub/docker-extras",
+		forge:  "gitlab",
+	},
 }
 
 // TestGoldenNew instantiates each case three times, into three fresh
@@ -500,10 +519,14 @@ var newCases = []newCase{
 // model tree and to (or, under -update, writing) the checklist golden.
 func TestGoldenNew(t *testing.T) {
 	skeletonDir := filepath.Join(repoRootDir(), "assets", "_skeleton")
-	forgeDir := filepath.Join(repoRootDir(), "assets", "_forge", "github")
 
 	for _, tc := range newCases {
 		t.Run(tc.name, func(t *testing.T) {
+			forge := tc.forge
+			if forge == "" {
+				forge = "github"
+			}
+			forgeDir := filepath.Join(repoRootDir(), "assets", "_forge", forge)
 			var blobs []string
 			var trees []map[string]treeEntry
 			var envs [][]string
@@ -634,6 +657,28 @@ func TestGoldenNew(t *testing.T) {
 				}
 			}
 
+			if tc.forge == "gitlab" {
+				if _, ok := trees[0][".gitlab-ci.yml"]; !ok {
+					t.Error("gitlab tool has no .gitlab-ci.yml")
+				}
+				if _, ok := trees[0][".github/workflows/ci.yml"]; ok {
+					t.Error("gitlab tool still has the GitHub workflows")
+				}
+				installer := string(trees[0]["scripts/install.sh"].data)
+				// The overlay's comment names github.com on purpose (it explains the
+				// placeholder), so pin the default-URL line, not the whole file.
+				if !strings.Contains(installer, "_BASE_URL:-https://"+tc.module+"}") {
+					t.Errorf("gitlab installer base URL does not come from the module %s", tc.module)
+				}
+				for _, want := range []string{"GitLab setup", "playbook/release-and-hygiene.md", strings.ToUpper(strings.ReplaceAll(tc.tool, "-", "_")) + "_UNSTABLE_TOKEN", "https://" + tc.module + "/-/pipelines"} {
+					if !strings.Contains(blobs[0], want) {
+						t.Errorf("gitlab checklist lacks %q", want)
+					}
+				}
+			} else if strings.Contains(blobs[0], "GitLab") {
+				t.Error("a GitHub checklist mentions GitLab")
+			}
+
 			if tc.name == "custom-module" {
 				for p, e := range trees[0] {
 					if bytes.Contains(e.data, []byte("github.com/procrastivity/acme")) {
@@ -674,6 +719,38 @@ func TestGoldenNewCLI(t *testing.T) {
 			}
 			if stdout != "" {
 				t.Errorf("stdout = %q, want empty", stdout)
+			}
+		})
+	}
+	// D1 refusals: each exits 1 (validation.*), writes nothing and prints
+	// its code in the --json error shape (on stderr, like every error).
+	for _, c := range []struct {
+		name, code string
+		args       []string
+	}{
+		{"unknown forge", "validation.unknown-forge", []string{"--forge", "bitbucket"}},
+		{"gitlab without module", "validation.forge-module-required", []string{"--forge", "gitlab"}},
+		{"gitlab with a github module", "validation.forge-module-host", []string{"--forge", "gitlab", "--module", "github.com/grp/acme"}},
+		{"gitlab with a host-only module", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com"}},
+		{"gitlab with no namespace", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/acme"}},
+		{"gitlab with an empty segment", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/grp//acme"}},
+		{"gitlab with a scheme", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "https://gitlab.example.com/grp/acme"}},
+	} {
+		t.Run("forge refusal: "+c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			env := hermeticEnv(t, nil)
+			stdout, stderr, exit := runBin(t, dir, env, append([]string{"new", "acme", "--json"}, c.args...)...)
+			if exit != 1 {
+				t.Errorf("exit = %d, want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			if !strings.HasPrefix(stderr, `{"error":{"code":"`+c.code+`"`) {
+				t.Errorf("stderr = %q, want an error with code %s", stderr, c.code)
+			}
+			if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+				t.Errorf("refusal left files behind: %v", entries)
 			}
 		})
 	}

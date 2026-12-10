@@ -1,0 +1,35 @@
+instantiated acme at acme (module gitlab.example.com/grp/acme)
+
+Checklist — the judgment steps the rename cannot do:
+  1. grep -rn 'TODO(acme)' — fill every marker: root Short, README,
+     flake meta.description, the judgment and agent-guidance assets, the
+     skill description.
+  2. cd acme && CGO_ENABLED=0 go build ./... && go test ./...
+     (should already pass; it did in the skeleton).
+  3. go mod vendor — commit vendor/ whenever a dependency changes;
+     flake.nix ships vendorHash = null, so there is no hash to paste.
+  4. make hooks — installs both pre-commit stages.
+  5. Decide the verb surface; register verbs in internal/cli/root.go,
+     one package each, every constructor ending in surface.Annotate.
+  6. For a migration (not a fresh tool): run toolsmith doc
+     playbook/migrate.md and follow it — port spec, parity gate, cutover.
+  7. Run toolsmith check acme and clear any findings.
+  8. Add the tool to toolsmith's TOOLS.md.
+
+GitLab setup — once per project (toolsmith doc playbook/release-and-hygiene.md has detail):
+  a. Project visibility: anonymous curl installs need public releases;
+     anonymous unstable Nix installs need a public project, or a package
+     registry that lets anyone pull.
+  b. Protected tags: protect v*, unstable, stable and bin-v*. Release-tag
+     pipelines use the protected cache, and .nix-cache sets require-sigs = false.
+  c. Pipeline variables: under CI/CD settings, set the minimum role for
+     pipeline variables (GitLab 17.7+) to Maintainer or lower, or
+     glab ci run --variables is refused.
+  d. Token: create a project access token (role Maintainer, scopes
+     write_repository and api). Save it as the CI/CD variable
+     ACME_UNSTABLE_TOKEN, masked and protected.
+  e. Schedule: add a pipeline schedule on main that sets ACME_UNSTABLE=1;
+     it drives the unstable track.
+  f. First release: contrib/release v0.0.0, then watch
+     https://gitlab.example.com/grp/acme/-/pipelines.
+exit=0

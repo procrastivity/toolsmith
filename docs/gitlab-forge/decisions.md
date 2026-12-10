@@ -503,3 +503,57 @@ Applied after the Stage 3 review, as new commits.
   handling over `release-cli`. The digest pin keeps the image working. A
   later bump to `registry.gitlab.com/gitlab-org/cli@sha256:…` (with the
   matching `release:` syntax) is deferred.
+
+## Stage 4: `new --forge`
+
+`toolsmith new` takes `--forge github|gitlab` (default `github`), per D1.
+The value goes to `skeletonTree`, which lays the matching overlay on the
+shared skeleton. With the default, the output is byte-identical to the
+output before the flag existed: the default and custom-module trees, the
+checklist, and the `--json` payload were rendered with the pre-change and
+post-change binaries and compared with `diff -r`.
+
+### Validation (`validateForge`, runs before any filesystem check)
+
+| Case | Code | Exit |
+|---|---|---|
+| `--forge` not in `knownForges` | `validation.unknown-forge` | 1 |
+| `--forge gitlab`, no `--module` | `validation.forge-module-required` | 1 |
+| `--forge gitlab`, module host is `github.com` (any case) | `validation.forge-module-host` | 1 |
+| `--forge gitlab`, module has a scheme, an empty host, no namespace (`host/project`), or an empty path segment | `validation.forge-module-path` | 1 |
+
+- GitLab has no default module: the repository web URL is
+  `https://<module>`, and an invented host would ship a wrong installer
+  URL. The module must be `<host>/<group>[/<subgroup>...]/<project>`;
+  a GitLab project always lives in a namespace, so two path segments is the
+  minimum. The last segment is not required to equal the tool name.
+- `--forge github` accepts any module, as before (the `custom-module`
+  golden uses `example.com/x/acme`).
+- The codes are `validation.*`, so they exit 1 and print the usual
+  `{"error":{"code":...,"message":...}}` on stderr under `--json`. Each
+  refusal writes nothing.
+- Forge checks run before the name and target checks, because they read no
+  filesystem state.
+- `--json` success adds `"forge":"gitlab"` for GitLab only (`omitempty`), so
+  the GitHub payload keeps its shape. `manifest --json` lists the flag
+  (derived live from Cobra); the frozen `check` corpus fixture was not
+  touched.
+
+### The GitLab checklist
+
+The numbered steps are unchanged. A GitLab tool gets one extra block after
+them (after step 9 in in-place mode): the one-time project setup (public
+releases and package registry for anonymous installs; protected `v*`,
+`unstable`, `stable`, `bin-v*`; minimum role for pipeline variables on
+GitLab 17.7+; the `<TOOL>_UNSTABLE_TOKEN` project access token, masked and
+protected; the `<TOOL>_UNSTABLE=1` pipeline schedule; the explicit
+`contrib/release v0.0.0` first release). It points to
+`toolsmith doc playbook/release-and-hygiene.md` for detail, which Stage 7
+writes. The override note on stderr now names the forge in use.
+
+### Tests
+
+New goldens `gitlab` and `gitlab-hyphenated` (subgroup module) check the
+tree against a model built from the GitLab overlay and the checklist bytes.
+`TestGoldenNewCLI` has one case per refusal, and `TestNewJSON_GitLab`
+pins the JSON payload. Existing goldens did not change.

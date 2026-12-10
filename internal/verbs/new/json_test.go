@@ -116,3 +116,18 @@ func TestNewJSON_WithGit(t *testing.T) {
 	target := filepath.Join(parent, "gitdemo")
 	assertGitFacts(t, target, env, "gitdemo")
 }
+
+// TestNewJSON_GitLab pins that a non-default forge is reported, and (with
+// TestNewJSON_NoGit) that the default payload does not grow a field.
+func TestNewJSON_GitLab(t *testing.T) {
+	parent := t.TempDir()
+	env := hermeticEnv(t, nil)
+	stdout, stderr, exit := runBin(t, parent, env, "new", "acme", "--dir", "acme", "--no-git", "--json", "--forge", "gitlab", "--module", "gitlab.example.com/grp/acme")
+	if exit != 0 || stderr != "" {
+		t.Fatalf("exit=%d stderr=%q", exit, stderr)
+	}
+	want := `{"name":"acme","dir":"acme","module":"gitlab.example.com/grp/acme","git":false,"forge":"gitlab"}` + "\n"
+	if stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}
