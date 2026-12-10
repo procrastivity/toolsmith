@@ -358,6 +358,44 @@ finding for it. The rule is the one in §1: diverge from an accident that
 misreports conformance. The skeleton now ships the pair, so the shipped
 form must pass its own audit.
 
+### D12 — `check` audits service and container images under C6.5
+
+Added by T43. No oracle exists, so no gate carries it. The probes
+`probe-gitlab-services*` and `probe-github-images-*` and the tests
+`TestGitlabServiceImages` and `TestGithubImageFindings` pin it.
+
+**Before.** C6.5 on GitLab checked `image:` values only. On GitHub it
+checked the `uses:` lines of `ci.yml` and `release.yml` for a 40-hex SHA.
+A `services:` entry, a `container:` image and a `uses: docker://` step
+were not checked for a digest. The `uses:` line audit also reported every
+`docker://` step, pinned or not, because the text after its last `@` is
+`sha256:<digest>`, not 40 hex characters.
+
+**After.** Every image reference needs a `@sha256:` digest:
+
+- GitLab: each `services:` entry, a scalar (`- postgres:16`) or a mapping
+  (`- name: postgres:16`), at job level, top level and in `default:`.
+  The walk resolves aliases, as the `image:` walk does. Finding:
+  `.gitlab-ci.yml: service image not pinned by @sha256: digest: <ref>`.
+- GitHub: `jobs.<id>.container` (scalar or mapping with `image:`),
+  `jobs.<id>.services.<name>.image` and `uses: docker://` in a step. The
+  audit reads every `.yml` and `.yaml` file in `.github/workflows/` as
+  YAML. Findings: `<file>: container image not pinned by @sha256: digest:
+  <ref>`, the same with `service image` and `docker:// reference`. A file
+  that is not YAML gets one finding.
+- A reference that holds a variable or an expression (`$IMAGE`,
+  `${{ matrix.image }}`) names no digest in the file, so it is a finding.
+  This is how GitLab `image: $IMAGE` was already treated.
+- The `uses:` line audit skips `docker://` values. The image audit owns
+  them, so a `docker://` step is reported once, and a pinned one is no
+  false finding.
+
+**Why.** The supply-chain reason for `image:` holds for a service or a
+job container: a tag can move. The contract text said "every `image:`",
+and a `services:` entry is not an `image:` key, so v1.9 states the wider
+rule (T43). No current tool is affected: the skeleton, xy and xmr use no
+`services:` or `container:`.
+
 ---
 
 ## 3. Reproduced on purpose

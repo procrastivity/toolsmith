@@ -287,7 +287,7 @@ func TestCheckManifestDoc(t *testing.T) {
 	}{
 		{
 			name: "conformant, compact JSON",
-			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":8,"manifest_digest":"sha256:abc"}`,
+			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":9,"manifest_digest":"sha256:abc"}`,
 			want: nil,
 		},
 		{
@@ -300,24 +300,24 @@ func TestCheckManifestDoc(t *testing.T) {
 			doc: `{
   "schemaVersion": 1,
   "contract": "toolsmith/v1",
-  "contractReconciledMinor": 8,
+  "contractReconciledMinor": 9,
   "manifest_digest": "sha256:abc"
 }`,
 			want: nil,
 		},
 		{
 			name: "missing schemaVersion (zero value)",
-			doc:  `{"contract":"toolsmith/v1","contractReconciledMinor":8,"manifest_digest":"sha256:abc"}`,
+			doc:  `{"contract":"toolsmith/v1","contractReconciledMinor":9,"manifest_digest":"sha256:abc"}`,
 			want: []Finding{{"C3.1", "manifest --json carries no schemaVersion"}},
 		},
 		{
 			name: "digest missing the sha256: prefix",
-			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":8,"manifest_digest":"abc"}`,
+			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":9,"manifest_digest":"abc"}`,
 			want: []Finding{{"C3.4", "manifest --json carries no manifest_digest"}},
 		},
 		{
 			name: "contract missing the toolsmith/ prefix",
-			doc:  `{"schemaVersion":1,"contract":"other/v1","contractReconciledMinor":8,"manifest_digest":"sha256:abc"}`,
+			doc:  `{"schemaVersion":1,"contract":"other/v1","contractReconciledMinor":9,"manifest_digest":"sha256:abc"}`,
 			want: []Finding{{"C3.6", "manifest --json declares no toolsmith contract version"}},
 		},
 		{
@@ -350,13 +350,13 @@ func TestCheckManifestDoc_ReconciliationMinor(t *testing.T) {
 		doc  string
 		want string
 	}{
-		{"current is clean", base("8"), ""},
-		{"stale names every later history row", base("2"), "v1.3 (C8.1–C8.4 (T30, T31)); v1.4 (C8.5, C3.9 (T32)); v1.5 (C3.10 (T25)); v1.6 (C5.5 (T38)); v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); v1.8 (C1.1, C6.2, C6.4, C6.5 (T42))"},
+		{"current is clean", base("9"), ""},
+		{"stale names every later history row", base("2"), "v1.3 (C8.1–C8.4 (T30, T31)); v1.4 (C8.5, C3.9 (T32)); v1.5 (C3.10 (T25)); v1.6 (C5.5 (T38)); v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); v1.8 (C1.1, C6.2, C6.4, C6.5 (T42)); v1.9 (C6.5 (T43))"},
 		{"stale points to manual reconciliation guide", base("2"), "toolsmith doc playbook/reconcile.md"},
 		{"missing is deterministic", `{"schemaVersion":1,"contract":"toolsmith/v1","manifest_digest":"sha256:abc"}`, "carries no contractReconciledMinor"},
 		{"zero is invalid", base("0"), "carries an invalid contractReconciledMinor"},
 		{"malformed is invalid", base(`"two"`), "carries an invalid contractReconciledMinor"},
-		{"future is invalid", base("9"), "records future contractReconciledMinor 9"},
+		{"future is invalid", base("10"), "records future contractReconciledMinor 10"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
