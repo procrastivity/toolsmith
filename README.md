@@ -29,6 +29,10 @@ clauses the conformance checker and tool code comments cite.
 ## Optional project-local runtime assets
 
 The default asset chain remains XDG override → shipped share → embedded.
+An override of `_skeleton/` does not cover the forge overlay: copies of
+`.github/`, `scripts/install.sh`, `contrib/release`, `contrib/publish-unstable`
+and the two scripts tests must live in `_forge/github/` of the override
+directory, or the shipped overlay wins.
 For an opted-in runtime read, `--project-root PATH` selects one exact
 project root; it is never inferred from Git, the current directory, or an
 environment variable. For example, toolsmith can serve a local version of
@@ -117,7 +121,8 @@ Only the newest 10 unstable builds stay downloadable, so pin `stable` or a
 | [TOOLS.md](TOOLS.md) | Fleet register: every tool, its contract version, its status. |
 | [assets/playbook/](assets/playbook/) | Intake, migrate, bootstrap, port-spec, parity-gate, new-harness-target, release-and-hygiene. |
 | [assets/handoff-kit/](assets/handoff-kit/) | Templates for running a conversion as its own planning sidecar (HANDOFF, seed cards, workplans) — the wip-reboot process, productized. |
-| [assets/_skeleton/](assets/_skeleton/) | A compiling Go module with `toolname` placeholders: the chassis, manifest, one worked harness target, release tooling, CI, hygiene. |
+| [assets/_skeleton/](assets/_skeleton/) | A compiling Go module with `toolname` placeholders: the shared files (chassis, manifest, one worked harness target, hygiene). |
+| [assets/_forge/](assets/_forge/) | Whole-file forge overlays laid over the skeleton by `new` (`github/`: CI workflows, installer, release and unstable drivers, their tests; `gitlab/`: the same for GitLab, with `.gitlab-ci.yml` in place of the workflows). |
 | [cmd/toolsmith](cmd/toolsmith) | The binary: its `new` verb instantiates the skeleton, its `check` verb audits a repo against the contract's mechanical clauses. |
 | [backport/](backport/) | Punch lists of fixes flowing back into existing tools (wip first). |
 | [feedback/](feedback/) | The other direction: gaps a tool found in the contract, skeleton, playbook or checker, pending a fix or a decision here. |
@@ -135,6 +140,7 @@ bin/toolsmith new clast --dir ~/Code/clast-go
 cd ~/Code/clast && toolsmith new             # mostly-bare existing project, in place
 cd ~/Code/LDS && toolsmith new --name lds     # keep an uppercase or neutral checkout name
 bin/toolsmith new docker-extras --dir ~/Code/docker-extras
+bin/toolsmith new tool --forge gitlab --module gitlab.example.com/team/tool   # a GitLab tool
 bin/toolsmith check ~/Code/wip
 bin/toolsmith doc                       # list the contract, playbook and kit
 bin/toolsmith doc playbook/intake.md    # print one
@@ -153,6 +159,15 @@ untouched and refuses other skeleton path collisions before writing. It
 does not initialize Git, stage, or commit in this mode; review the generated files and reconcile
 the retained files yourself. For an existing implementation rather than
 a mostly-bare project, use `toolsmith doc playbook/migrate.md`.
+
+`--forge github|gitlab` picks the forge (default `github`). With
+`--forge gitlab`, `--module <host>/<group>[/<subgroup>]/<project>` is
+required: the repository web URL is `https://<module>`. `new` refuses a
+`github.com` module and a module with a port. A GitLab tool gets
+`.gitlab-ci.yml` instead of `.github/workflows/`, GitLab URLs in the
+installer and README, and a checklist block for the one-time project setup
+(`toolsmith doc playbook/release-and-hygiene.md`). `--no-git` skips the
+verb's own `git init` and first commit.
 
 The binary carries CONTRACT.md, the playbook and the handoff-kit. A
 conversion therefore needs no clone of this repo: `toolsmith doc` lists

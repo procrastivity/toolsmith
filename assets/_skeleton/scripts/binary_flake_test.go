@@ -159,3 +159,51 @@ func bfAssets(t *testing.T, lib []byte) []string {
 	t.Fatal("BF_ASSETS not found in the library")
 	return nil
 }
+
+// The origin parse and forge detection of contrib/promote-stable, run in
+// isolation: the block from the `git remote get-url` line to the start of
+// the URL table, with a fake git that prints the origin. An https origin
+// keeps its port and drops its userinfo; an ssh origin drops its port. Needs
+// bash on PATH.
+func TestPromoteStableOriginParse(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "contrib", "promote-stable"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	start := strings.Index(text, "\tORIGIN_URL=$(git remote get-url --push origin)")
+	end := strings.Index(text, "\t# GitHub serves release assets")
+	if start < 0 || end < start {
+		t.Fatal("cannot find the origin parse block in contrib/promote-stable")
+	}
+	block := text[start:end]
+
+	tests := []struct {
+		origin string
+		want   string // FORGE|HOST|REPO_PATH
+	}{
+		{"https://gitlab.example.com/g/p.git", "gitlab|gitlab.example.com|g/p"},
+		{"https://gitlab.example.com:8443/g/s/p.git", "gitlab|gitlab.example.com:8443|g/s/p"},
+		{"https://user@gitlab.example.com/g/p", "gitlab|gitlab.example.com|g/p"},
+		{"https://oauth2:tok@gitlab.example.com:8443/g/p.git", "gitlab|gitlab.example.com:8443|g/p"},
+		{"https://github.com/o/r.git", "github|github.com|o/r"},
+		{"ssh://git@gitlab.example.com:2222/g/p.git", "gitlab|gitlab.example.com|g/p"},
+		{"git@gitlab.example.com:g/p.git", "gitlab|gitlab.example.com|g/p"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.origin, func(t *testing.T) {
+			script := "git() { printf '%s\\n' \"$ORIGIN\"; }\n" +
+				"FORGE='' FORGE_HOST='' FORGE_REPO_PATH=''\n" + block +
+				"printf '%s|%s|%s\\n' \"$FORGE\" \"$HOST\" \"$REPO_PATH\"\n"
+			cmd := exec.Command("bash", "-c", script)
+			cmd.Env = append(os.Environ(), "ORIGIN="+tt.origin)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("parse failed: %v\n%s", err, out)
+			}
+			if got := strings.TrimSpace(string(out)); got != tt.want {
+				t.Errorf("origin %s: got %q, want %q", tt.origin, got, tt.want)
+			}
+		})
+	}
+}

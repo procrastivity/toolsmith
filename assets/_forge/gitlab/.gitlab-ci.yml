@@ -1,0 +1,196 @@
+# GitLab CI (C6.4/C6.5, T42). One file holds what the GitHub forge splits over
+# three workflows. Branch and MR pipelines verify and build; release-tag
+# pipelines (vX.Y.Z) re-run the same gates (a tag can point at an unverified
+# commit), then upload the binary, the installer and SHA256SUMS to the Generic
+# Package Registry and create the GitLab Release. No publish step can run
+# outside a release-tag pipeline.
+#
+# The unstable track is the one other publisher. A pipeline on the default
+# branch with TOOLNAME_UNSTABLE=1 (a pipeline schedule, or one started by hand)
+# runs only the `unstable` job, which calls contrib/publish-unstable: it builds
+# main when it changed since the last unstable build, uploads to the separate
+# toolname-unstable package, and moves the `unstable` branch. It creates no tag
+# and no GitLab Release.
+#
+# contrib/release writes the git-cliff notes into the annotated tag message;
+# the release job reads them back from CI_COMMIT_TAG_MESSAGE, so git-cliff
+# never runs in CI and CHANGELOG.md is never committed (C6.3).
+
+stages: [verify, build, release]
+
+# Only branches, merge requests and release tags (vX.Y.Z) start a pipeline.
+# Any other tag, such as the bin-vX.Y.Z tags that contrib/promote-stable
+# pushes, starts none: their commits carry no CI config anyway, and a
+# pipeline there would verify nothing new and publish nothing.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+    - if: '$CI_COMMIT_TAG'
+      when: never
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+
+variables:
+  # Full clone: the Makefile's `git describe` version stamp needs tags.
+  GIT_DEPTH: "0"
+  # Load-bearing for the static-binary and cross-compile promise (C1.1), as in
+  # the Makefile and flake.nix.
+  CGO_ENABLED: "0"
+  GOMODCACHE: $CI_PROJECT_DIR/.go-mod-cache
+  # pre-commit clones its hook repositories here. A cache path must sit in the
+  # checkout; the directory is untracked, and `pre-commit run --all-files`
+  # walks only tracked files, so it is never scanned or committed.
+  PRE_COMMIT_HOME: $CI_PROJECT_DIR/.pre-commit-cache
+
+# Digest-pinned (C6.5): the tag documents intent, the digest is the contract.
+# Bump the tag and the digest together.
+.nix:
+  image: nixos/nix:2.35.2@sha256:7a007c766426c1877758ddc5cb87a965ac131fc78c582ce0083d922d51ae945c
+  before_script:
+    - |
+      cat >> /etc/nix/nix.conf <<NIXCONF
+      experimental-features = nix-command flakes
+      extra-substituters = file://$CI_PROJECT_DIR/.nix-cache
+      require-sigs = false
+      NIXCONF
+  after_script:
+    - nix copy --to "file://$CI_PROJECT_DIR/.nix-cache" "$CI_PROJECT_DIR/.nix-profile" 2>/dev/null || true
+    - nix flake archive --to "file://$CI_PROJECT_DIR/.nix-cache" || true
+  cache:
+    - key: { files: [flake.lock] }
+      paths: [.nix-cache/]
+    - key: { files: [go.sum] }
+      paths: [.go-mod-cache/]
+    - key: { files: [.pre-commit-config.yaml] }
+      paths: [.pre-commit-cache/]
+  # An unstable pipeline runs only the unstable job, which verifies the
+  # build it publishes itself (it overrides these rules).
+  rules:
+    - if: '$TOOLNAME_UNSTABLE == "1"'
+      when: never
+    - when: on_success
+
+# --- verify ---------------------------------------------------------------
+
+# The gate GitHub's ci.yml and release.yml run: hygiene, checks, race detector.
+# Every command runs through `nix develop … --command` (C6.5); --profile keeps
+# the dev shell in the cached store between jobs.
+check:
+  extends: .nix
+  stage: verify
+  interruptible: true
+  script:
+    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command pre-commit run --all-files
+    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make check
+    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make race
+
+# --- build ----------------------------------------------------------------
+
+nix-build:
+  extends: .nix
+  stage: build
+  interruptible: true
+  script:
+    - nix build --print-build-logs
+    - ./result/bin/toolname version
+  after_script:
+    - nix copy --to "file://$CI_PROJECT_DIR/.nix-cache" ./result || true
+    - nix flake archive --to "file://$CI_PROJECT_DIR/.nix-cache" || true
+
+# Both release platforms, built on the one Linux runner (no native darwin
+# runner; cross-compilation is enough). Writes the files the release uploads.
+cross-compile:
+  extends: .nix
+  stage: build
+  interruptible: true
+  script:
+    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make cross-compile
+    # The installer is staged for upload but is not in SHA256SUMS: the sums
+    # vouch for the binaries it fetches, and the installer is the trust root a
+    # user already chose by fetching it from this host.
+    - cp scripts/install.sh dist/toolname-install.sh
+    # Assets are named explicitly (C6.4), never globbed.
+    - (cd dist && sha256sum toolname-darwin-arm64 toolname-linux-amd64 > SHA256SUMS)
+  artifacts:
+    # Must match the Makefile's DIST default and contrib/release.
+    paths: [dist/]
+    expire_in: 1 week
+
+# --- release (release tags only) ------------------------------------------
+
+upload:
+  stage: release
+  # Only curl runs here, so the image's Go version does not matter.
+  image: golang:1.23@sha256:60deed95d3888cc5e4d9ff8a10c54e5edc008c6ae3fba6187be6fb592e19e8c0
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+  needs: [cross-compile, nix-build]
+  script:
+    - BASE="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/toolname/${CI_COMMIT_TAG}"
+    - |
+      for f in toolname-darwin-arm64 toolname-linux-amd64 toolname-install.sh SHA256SUMS; do
+        curl --fail --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file "dist/$f" "$BASE/$f"
+      done
+    - echo "TOOLNAME_VERSION=$CI_COMMIT_TAG" >> release.env
+  artifacts:
+    reports:
+      dotenv: release.env
+
+release:
+  stage: release
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+  needs: [upload]
+  image: registry.gitlab.com/gitlab-org/release-cli:latest@sha256:3f52d526f48e8d10625c722fa6d6423ee82aadeae1b1aa91f07b62551d96dacf
+  script:
+    # The body is the annotated tag's message. A tag pushed by hand has no
+    # generated notes, so an empty message falls back to a one-line body.
+    - if [ -n "$CI_COMMIT_TAG_MESSAGE" ]; then printf '%s\n' "$CI_COMMIT_TAG_MESSAGE"; else echo "Release $CI_COMMIT_TAG"; fi > RELEASE_NOTES.md
+  release:
+    tag_name: '$CI_COMMIT_TAG'
+    description: 'RELEASE_NOTES.md'
+    assets:
+      links:
+        # direct_asset_path is the stable tail of
+        #   <project>/-/releases/<tag or permalink/latest>/downloads/<path>
+        # that contrib/promote-stable fetches; keep the spelling fixed.
+        # scripts/install.sh fetches the other assets through the permalink.
+        - name: 'toolname-install.sh'
+          url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/toolname/$TOOLNAME_VERSION/toolname-install.sh'
+          direct_asset_path: '/toolname-install.sh'
+        - name: 'toolname-linux-amd64'
+          url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/toolname/$TOOLNAME_VERSION/toolname-linux-amd64'
+          direct_asset_path: '/toolname-linux-amd64'
+        - name: 'toolname-darwin-arm64'
+          url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/toolname/$TOOLNAME_VERSION/toolname-darwin-arm64'
+          direct_asset_path: '/toolname-darwin-arm64'
+        - name: 'SHA256SUMS'
+          url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/toolname/$TOOLNAME_VERSION/SHA256SUMS'
+          direct_asset_path: '/SHA256SUMS'
+
+# --- unstable (scheduled or manual pipelines on the default branch only) ---
+
+# One job, because job rules are decided when the pipeline is created: a
+# "nothing changed" result cannot skip later jobs. Sources: schedule (the
+# schedule, or "Play" on it), web ("Run pipeline" in the UI), and api
+# (`glab ci run`, which contrib/release --unstable uses). Setup (project
+# access token, schedule, branch protection) is in the playbook's release
+# chapter. TOOLNAME_UNSTABLE_FORCE and TOOLNAME_UNSTABLE_KEEP are read by
+# contrib/publish-unstable from the pipeline's variables.
+unstable:
+  extends: .nix
+  stage: release
+  rules:
+    - if: '$TOOLNAME_UNSTABLE == "1" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")'
+  # Two runs at once would race to fast-forward the same branch.
+  resource_group: unstable
+  timeout: 60m
+  variables:
+    GIT_AUTHOR_NAME: toolname unstable
+    GIT_AUTHOR_EMAIL: noreply@$CI_SERVER_HOST
+    GIT_COMMITTER_NAME: toolname unstable
+    GIT_COMMITTER_EMAIL: noreply@$CI_SERVER_HOST
+  script:
+    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command contrib/publish-unstable

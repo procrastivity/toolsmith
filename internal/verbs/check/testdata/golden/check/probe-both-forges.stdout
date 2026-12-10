@@ -1,0 +1,5 @@
+C1.1: ci.yml does not set CGO_ENABLED=0
+C6.5: ci.yml does not run through 'nix develop --command'
+C6.5: ci.yml: action not SHA-pinned: - uses: actions/checkout@v4
+C6.5: no .github/workflows/release.yml
+exit=1

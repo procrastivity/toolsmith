@@ -287,6 +287,77 @@ that spanned several releases. The anchored form excludes them. The
 Makefile `--match 'v[0-9]*'` check is unchanged: `git describe --match`
 uses a glob, which `bin-v...` tags do not match.
 
+**Amended by T42 (partial reversal).** When the repo has `bin-v*` tags,
+the legacy unanchored `tag_pattern = "v[0-9]*"` is now a C6.2 finding, on
+both forges. The release-notes bug above happened in xmr: every release
+body from v0.1.1 to v0.1.7 spanned every earlier release. When the repo
+has no `bin-v*` tags, the tolerance described here stays. Stage 5 of
+the `gitlab-forge` Matter implements the change.
+
+### D10 — `check` audits the forge whose files exist
+
+Added by T42 (`gitlab-forge`, Stage 1; Stage 5 implements it). No oracle
+exists, so no gate carries it.
+
+**Before.** The C1.1 CI audit and the C6.5 audits read only `.github/workflows/`. A
+repo with no such directory reports `C6.5: no .github/workflows/<file>`
+for each workflow file.
+
+**After.** `check` audits each forge whose files exist:
+
+- `.github/workflows/` present and `.gitlab-ci.yml` absent: the GitHub
+  audit only, with today's findings and wording.
+- `.gitlab-ci.yml` present and `.github/workflows/` absent: the GitLab
+  audit only (C1.1 `CGO_ENABLED`; C6.5 `nix develop … --command` framing,
+  with `--profile` allowed; every `image:` pinned by `@sha256:`). The
+  publish-job rule is read, not checked.
+- Both present: both audits.
+- Neither present: today's findings and wording, so the goldens hold.
+
+**Why.** A GitLab tool has no `.github/workflows/`, so the old audit
+reported a false C6.5 finding against a tree that v1.8 makes conformant (T42, D4 in
+`docs/gitlab-forge/decisions.md`). The rule is the one in §1: diverge
+from an accident that misreports conformance.
+
+### D11 — `check` accepts the strict describe pair beside `--match 'v[0-9]*'`
+
+Added by T42 (`gitlab-forge`, Stage 6). No oracle exists, so no gate
+carries it. The Makefile findings below are pinned by
+`TestAudit_TagNamespace` and the `probe-c62-*` goldens.
+
+**Oracle.** C6.2 reads the Makefile for the substring
+`--match 'v[0-9]*'` and reports `Makefile git describe lacks --match
+'v[0-9]*'` when it is absent.
+
+**Port.** The Makefile passes C6.2 when it holds either of:
+
+- the legacy `--match 'v[0-9]*'`, as before;
+- the strict pair, both parts present in either order:
+  `--match 'v[0-9]*.[0-9]*.[0-9]*'` and `--exclude 'v*[!0-9.]*'`.
+
+The test is a substring test on the whole Makefile, as the legacy test
+was; it does not parse the `git describe` line. The strict glob alone, the
+exclude alone, and a pair with a changed glob (for example
+`--exclude 'v*[!0-9]*'`, which loses the dot) all report the finding. The
+pair is accepted only together because the glob alone still matches
+`v1.2.3-rc1`. The finding text now names both forms:
+`Makefile git describe lacks --match 'v[0-9]*' (or the pair --match
+'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*')`.
+
+**`--always`.** `--always` beside either form is accepted. It decides only
+what an untagged repo stamps (a bare commit sha, not `dev`). It does not
+change which tags are in the namespace, which is all C6.2 guards. The
+shipped skeleton drops it (an untagged build stamps `dev`), and the
+playbook's audit list names the change as an advisory item, so `check`
+reports nothing for it. The cliff.toml `tag_pattern` audit is unchanged.
+
+**Why.** `xy` uses the pair (its Makefile and `contrib/release`, commits
+`9d41d5a` and `09be7b2`). It also drops rc tags (`v1.2.3-rc1`) and two-part
+tags (`v1.2`) from the stamp, which the plain glob does not, and `check` reported `xy` as a C6.2
+finding for it. The rule is the one in §1: diverge from an accident that
+misreports conformance. The skeleton now ships the pair, so the shipped
+form must pass its own audit.
+
 ---
 
 ## 3. Reproduced on purpose

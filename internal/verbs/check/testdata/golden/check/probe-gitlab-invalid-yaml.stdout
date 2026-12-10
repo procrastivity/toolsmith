@@ -1,0 +1,2 @@
+C6.5: .gitlab-ci.yml is not valid YAML; framing and image pins not checked
+exit=1

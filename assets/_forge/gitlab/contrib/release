@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # contrib/release — cut a release. Runs the local twin of the CI gate,
 # writes the git-cliff release notes into the annotated tag message, and
-# pushes. The tag push starts .github/workflows/release.yml, which
-# re-runs the gate, cross-compiles, writes the checksums, and creates
-# the GitHub release.
+# pushes. The tag push starts the release-tag pipeline in .gitlab-ci.yml,
+# which re-runs the gate, cross-compiles, writes the checksums, uploads
+# the binaries, toolname-install.sh and SHA256SUMS to the Generic Package
+# Registry, and creates the GitLab release.
 #
-# The notes travel in the tag and in the release body CI regenerates,
-# never in a committed CHANGELOG.md (C6.3): nothing in the repo can
+# The notes travel in the tag, and the release job reads them back from
+# CI_COMMIT_TAG_MESSAGE as the release body. They are never in a
+# committed CHANGELOG.md (C6.3): nothing in the repo can
 # disagree with the tag it was built from. The tag sits on an ordinary
 # commit; this script creates no commit of its own.
 #
 # `contrib/release --unstable` (or --force-unstable, each with an optional
-# --keep N) instead starts the unstable track's workflow for origin/main and
+# --keep N) instead starts the `unstable` CI job on origin's main and
 # releases nothing.
 #
 # A release from main then runs contrib/promote-stable. It waits until CI
@@ -32,6 +34,11 @@ usage() {
 	echo "Usage: contrib/release --major | --minor | --patch | vX.Y.Z"
 	echo "       contrib/release --unstable | --force-unstable [--keep N]"
 	echo
+	echo "The first release must use the explicit form (contrib/release v0.0.0):"
+	echo "--major, --minor and --patch bump the latest release tag, and refuse"
+	echo "to run when there is none. The explicit form must match"
+	echo "^v[0-9]+\\.[0-9]+\\.[0-9]+\$."
+	echo
 	echo "Runs pre-commit, make check and make race, generates the release notes with git-cliff,"
 	echo "tags the current commit with the notes as the annotated tag"
 	echo "message, and pushes the branch and the tag (CI publishes the"
@@ -39,11 +46,11 @@ usage() {
 	echo "the release binaries, tags their nix flake bin-vX.Y.Z, and moves"
 	echo "the stable branch to it."
 	echo
-	echo "--unstable starts the unstable track workflow on GitHub for origin's"
-	echo "main (gh workflow run unstable.yml); --force-unstable builds even when"
-	echo "unstable already has that commit. --keep N keeps the newest N unstable"
-	echo "builds (default 10); a low N prunes older builds at once. Neither"
-	echo "flag tags or pushes anything."
+	echo "--unstable starts the unstable CI job on origin's main (glab ci run;"
+	echo "needs glab); --force-unstable builds even when unstable already has"
+	echo "that commit. --keep N keeps the newest N unstable builds (default"
+	echo "10); a low N prunes older builds at once. Neither flag tags or"
+	echo "pushes anything."
 	exit "${1:-1}"
 }
 
@@ -62,10 +69,12 @@ web_url() {
 	fi
 }
 
-# --- The unstable track: start its workflow and stop ---
+# --- The unstable track: start its CI job and stop ---
 #
 # CI builds origin/main, not this tree, and publishes nothing from here, so
-# none of the release steps below apply.
+# none of the release steps below apply. On GitLab the job's knobs are
+# pipeline variables, which contrib/publish-unstable reads as
+# TOOLNAME_UNSTABLE_FORCE and TOOLNAME_UNSTABLE_KEEP.
 case "${1:-}" in
 --unstable | --force-unstable)
 	MODE="$1"
@@ -83,8 +92,8 @@ case "${1:-}" in
 		;;
 	*) usage ;;
 	esac
-	command -v gh >/dev/null || {
-		echo "error: 'gh' not found on PATH" >&2
+	command -v glab >/dev/null || {
+		echo "error: 'glab' not found on PATH; --unstable starts the CI job with glab ci run" >&2
 		exit 1
 	}
 	git fetch -q --no-tags origin "+refs/heads/main:refs/remotes/origin/main" || {
@@ -93,19 +102,19 @@ case "${1:-}" in
 	}
 	if git rev-parse -q --verify refs/heads/main >/dev/null &&
 		[[ "$(git rev-list --count refs/remotes/origin/main..refs/heads/main)" -gt 0 ]]; then
-		echo "warning: local main is ahead of origin/main; the workflow builds origin/main, not this tree" >&2
+		echo "warning: local main is ahead of origin/main; the CI job builds origin/main, not this tree" >&2
 	fi
-	RUN_ARGS=(--ref main)
-	[[ "$MODE" != --force-unstable ]] || RUN_ARGS+=(-f force=true)
-	[[ -z "$KEEP" ]] || RUN_ARGS+=(-f "keep=${KEEP}")
-	gh workflow run unstable.yml "${RUN_ARGS[@]}"
-	echo "Started the unstable workflow for origin/main ($(git rev-parse --short=7 refs/remotes/origin/main)). Watch it:"
+	RUN_ARGS=(-b main --variables TOOLNAME_UNSTABLE:1)
+	[[ "$MODE" != --force-unstable ]] || RUN_ARGS+=(--variables TOOLNAME_UNSTABLE_FORCE:1)
+	[[ -z "$KEEP" ]] || RUN_ARGS+=(--variables "TOOLNAME_UNSTABLE_KEEP:${KEEP}")
+	glab ci run "${RUN_ARGS[@]}"
+	echo "Started the unstable job for origin/main ($(git rev-parse --short=7 refs/remotes/origin/main)). Watch it:"
 	# Display text only: turn origin into a web URL, or print a generic hint.
 	WEB_URL=$(web_url "$(git remote get-url origin 2>/dev/null || true)")
 	if [[ -n "$WEB_URL" ]]; then
-		echo "  ${WEB_URL}/actions/workflows/unstable.yml"
+		echo "  ${WEB_URL}/-/pipelines"
 	else
-		echo "  (the Actions tab of origin's repository on GitHub)"
+		echo "  (the Pipelines page of origin's project on GitLab)"
 	fi
 	exit 0
 	;;
@@ -153,11 +162,35 @@ fi
 # --- Compute the new tag from the latest release tag ---
 
 # Empty when no release tag exists yet: a real v0.0.0 is a valid tag, so
-# it cannot double as the "no tags" sentinel.
-CURRENT=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || echo "")
+# it cannot double as the "no tags" sentinel. The --match/--exclude pair is
+# the Makefile's VERSION pair, verbatim; keep the two in step. --match is
+# load-bearing: without it a milestone tag such as `phase-1` would be taken
+# for the latest release. The pair sees no bin-vX.Y.Z tag and no rc tag.
+CURRENT=$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --abbrev=0 2>/dev/null || echo "")
 if [[ -n "$EXPLICIT_TAG" ]]; then
 	TAG="$EXPLICIT_TAG"
 else
+	# A bump needs a release to bump from, so the first release is explicit
+	# (--patch from nothing would silently pick v0.0.1 or v1.0.0). A local,
+	# unpushed v0.0.0 baseline tag counts as a release tag here.
+	[[ -n "$CURRENT" ]] || {
+		# Release tags can exist and still be out of reach: a shallow clone
+		# or a side branch cannot see them. Telling that user to cut v0.0.0
+		# would put a release below the existing ones.
+		if [[ "$(git rev-parse --is-shallow-repository)" == true ]] ||
+			git for-each-ref --format='%(refname:short)' 'refs/tags/v*' | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+			echo "error: no release tag is reachable from HEAD (shallow clone, or tags not fetched?)" >&2
+		else
+			echo "error: no release tag exists yet; cut the first one explicitly: contrib/release v0.0.0" >&2
+		fi
+		exit 1
+	}
+	# The glob lets extra dot segments through (v1.2.3.4), which the
+	# arithmetic below cannot bump.
+	[[ "$CURRENT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+		echo "error: the latest release tag ${CURRENT} is not vX.Y.Z; fix or delete it, or cut the next release explicitly: contrib/release vX.Y.Z" >&2
+		exit 1
+	}
 	IFS=. read -r MAJOR MINOR PATCH <<<"${CURRENT#v}"
 	: "${MAJOR:=0}" "${MINOR:=0}" "${PATCH:=0}"
 	case "$BUMP" in
@@ -255,18 +288,19 @@ git push --no-follow-tags origin "$TAG" || {
 }
 
 WEB_URL=$(web_url "$(git remote get-url origin)")
-[[ -n "$WEB_URL" ]] || WEB_URL="(origin's repository page)"
+[[ -n "$WEB_URL" ]] || WEB_URL="(origin's project page)"
 
 cat <<EOF
 
-Pushed ${TAG}. release.yml will re-run the gate, cross-compile, write
-the checksums, and create the GitHub release with the generated notes
+Pushed ${TAG}. The tag pipeline will re-run the gate, cross-compile,
+write the checksums, upload the assets (the binaries, toolname-install.sh
+and SHA256SUMS), and create the GitLab release with the generated notes
 as its body.
 
-Watch the run:
-  ${WEB_URL}/actions
+Watch the pipeline:
+  ${WEB_URL}/-/pipelines?scope=tags
 Once released:
-  ${WEB_URL}/releases/tag/${TAG}
+  ${WEB_URL}/-/releases/${TAG}
 EOF
 
 # --- Point stable at the release binaries ---

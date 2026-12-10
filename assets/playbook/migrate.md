@@ -143,6 +143,10 @@ not exist yet (a scratch path outside the target repo) and add
 do not want a second, disconnected history competing with the repo you
 are converting into. Then move the generated tree's contents into the
 existing repo by hand and let that repo's own history take the commit.
+If the repo lives on GitLab, add `--forge gitlab --module
+<host>/<group>[/<subgroup>]/<project>` to the command (`--module` is
+required with it), so the scratch tree holds `.gitlab-ci.yml` and the
+GitLab release kit.
 This is the same scratch-then-move path toolsmith's own `smoke` target
 uses to instantiate the skeleton without writing into the live tree
 (`toolsmith new aardvark --dir tmp/smoke --no-git`). The smoke tool is named

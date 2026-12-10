@@ -2,6 +2,7 @@ package new
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -147,8 +148,23 @@ func TestValidateDefaults(t *testing.T) {
 // skeleton needs executable actually starts with one. If a future skeleton
 // ships an executable without a shebang, this test is what says so.
 func TestSkeletonHooksAreExecutable(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "assets", skeletonPrefix)
+	var missing []string
+	roots := []string{filepath.Join("..", "..", "..", "assets", skeletonPrefix)}
+	for _, forge := range knownForges {
+		roots = append(roots, filepath.Join("..", "..", "..", "assets", forgePrefix, forge))
+	}
+	for _, root := range roots {
+		missing = append(missing, nonShebangExecutables(t, root)...)
+	}
+	for _, path := range missing {
+		t.Errorf("%s is executable in the skeleton but has no shebang, so an instantiation from the embedded asset link would write it non-executable", path)
+	}
+}
 
+// nonShebangExecutables lists the executable files under root that do not
+// start with a shebang.
+func nonShebangExecutables(t *testing.T, root string) []string {
+	t.Helper()
 	var missing []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -173,9 +189,7 @@ func TestSkeletonHooksAreExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range missing {
-		t.Errorf("%s is executable in the skeleton but has no shebang, so an instantiation from the embedded asset link would write it non-executable", path)
-	}
+	return missing
 }
 
 // noIdentityEnv makes git's identity resolution deterministically negative,
@@ -324,4 +338,154 @@ func chdir(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
+}
+
+// TestSkeletonTreeOverlay pins the merge rule: the forge's file replaces the
+// shared file at the same path, an overlay-only file is added, and a shared
+// file the overlay does not name is kept.
+func TestSkeletonTreeOverlay(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	for name, body := range map[string]string{
+		"_skeleton/keep.txt":                 "shared\n",
+		"_skeleton/both.txt":                 "shared\n",
+		"_forge/github/both.txt":             "overlay\n",
+		"_forge/github/sub/overlay-only.txt": "overlay\n",
+	} {
+		full := filepath.Join(xdg, "toolsmith", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	skel, err := skeletonTree("github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := renderTree(params{name: "demo", module: "example.com/x/demo", goName: "demo", upperName: "DEMO"}, skel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range files {
+		got[f.rel] = string(f.data)
+	}
+	want := map[string]string{
+		"keep.txt":             "shared\n",
+		"both.txt":             "overlay\n",
+		"sub/overlay-only.txt": "overlay\n",
+	}
+	if len(got) != len(want) {
+		t.Errorf("rendered %v, want %v", got, want)
+	}
+	for rel, body := range want {
+		if got[rel] != body {
+			t.Errorf("%s = %q, want %q", rel, got[rel], body)
+		}
+	}
+}
+
+// TestSkeletonTreeUnknownForge pins that a forge with no overlay is a
+// validation error, not a missing asset.
+func TestSkeletonTreeUnknownForge(t *testing.T) {
+	_, err := skeletonTree("sourcehut")
+	var te *toolsmitherr.Error
+	if !errors.As(err, &te) || te.Code != "validation.unknown-forge" {
+		t.Fatalf("err = %v, want validation.unknown-forge", err)
+	}
+}
+
+// TestSubstituteRepoPath pins that the owner/repo spelling follows the
+// module: the default module keeps it, a custom one changes it.
+func TestSubstituteRepoPath(t *testing.T) {
+	in := []byte("from procrastivity/toolname at https://github.com/procrastivity/toolname\n")
+	for module, want := range map[string]string{
+		"github.com/procrastivity/acme": "from procrastivity/acme at https://github.com/procrastivity/acme\n",
+		"example.com/x/acme":            "from x/acme at https://example.com/x/acme\n",
+		"example.com/a/b/acme":          "from a/b/acme at https://example.com/a/b/acme\n",
+		"acme":                          "from acme at https://acme\n",
+	} {
+		p := params{name: "acme", module: module, goName: "acme", upperName: "ACME"}
+		if got := string(substitute(in, p)); got != want {
+			t.Errorf("module %s: substitute() = %q, want %q", module, got, want)
+		}
+	}
+}
+
+// TestSkeletonTreeModesPerLayer pins that a layer's mode source is its own:
+// an overridden _skeleton keeps its disk modes while the embedded overlay's
+// modes are rebuilt from the shebang.
+func TestSkeletonTreeModesPerLayer(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	dir := filepath.Join(xdg, "toolsmith", "_skeleton")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Executable with no shebang, and a shebang file that is not executable:
+	// a shebang rule would get both wrong.
+	for name, mode := range map[string]os.FileMode{"run-me": 0o755, "shebang-not-exec": 0o644} {
+		body := "plain\n"
+		if name == "shebang-not-exec" {
+			body = "#!/bin/sh\n"
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(dir, name), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	skel, err := skeletonTree("github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !skel.overrideShadowsForge {
+		t.Error("overrideShadowsForge = false, want true for an overridden _skeleton beside an embedded overlay")
+	}
+	files, err := renderTree(params{name: "demo", module: "example.com/x/demo", goName: "demo", upperName: "DEMO"}, skel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modes := map[string]os.FileMode{}
+	for _, f := range files {
+		modes[f.rel] = f.mode
+	}
+	if modes["run-me"] != 0o755 {
+		t.Errorf("run-me mode = %o, want 755 (override layer keeps disk modes)", modes["run-me"])
+	}
+	if modes["shebang-not-exec"] != 0o644 {
+		t.Errorf("shebang-not-exec mode = %o, want 644", modes["shebang-not-exec"])
+	}
+	if m := modes["contrib/release"]; m != 0o755 {
+		t.Errorf("contrib/release mode = %o, want 755 (embedded overlay rebuilds from the shebang)", m)
+	}
+}
+
+// TestSkeletonTreeFileDirConflict pins that a path that is a file in one
+// layer and a directory in the other fails instead of picking one.
+func TestSkeletonTreeFileDirConflict(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	for name, body := range map[string]string{
+		"_skeleton/x":          "file\n",
+		"_forge/github/x/y.go": "package x\n",
+	} {
+		full := filepath.Join(xdg, "toolsmith", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := skeletonTree("github")
+	var te *toolsmitherr.Error
+	if !errors.As(err, &te) || te.Code != "internal.instantiate" {
+		t.Fatalf("err = %v, want internal.instantiate", err)
+	}
 }

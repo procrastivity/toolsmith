@@ -28,6 +28,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -57,13 +58,15 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 		module    string
 		nameFlag  string
 		noGit     bool
+		forge     string
 	)
 
 	cmd := &cobra.Command{
 		Use:   "new [name]",
 		Short: "instantiate the chassis skeleton as a new tool",
 		Long: "instantiate the chassis skeleton as a new tool.\n\n" +
-			"Names use lowercase ASCII letters and digits in hyphen-separated segments, starting with a letter. The public name becomes the binary, module default, config and share directories, and harness name. Go and Nix identifiers omit hyphens; environment prefixes replace them with underscores (docker-extras → dockerextras, DOCKER_EXTRAS). With no positional name, instantiate in the current mostly-bare directory, using its basename or --name. Existing README.md, .gitignore and LICENSE are preserved; other skeleton path conflicts are refused. In-place mode does not change Git history or the index.",
+			"Names use lowercase ASCII letters and digits in hyphen-separated segments, starting with a letter. The public name becomes the binary, module default, config and share directories, and harness name. Go and Nix identifiers omit hyphens; environment prefixes replace them with underscores (docker-extras → dockerextras, DOCKER_EXTRAS). With no positional name, instantiate in the current mostly-bare directory, using its basename or --name. Existing README.md, .gitignore and LICENSE are preserved; other skeleton path conflicts are refused. In-place mode does not change Git history or the index.\n\n" +
+			"--forge gitlab targets a self-hosted GitLab: CI becomes .gitlab-ci.yml, and --module <host>/<group>[/<subgroup>]/<project> is required (the web URL is https://<module>). The default, github, is unchanged.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.RangeArgs(0, 1)(cmd, args); err != nil {
 				return err
@@ -77,6 +80,12 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Forge rules come first: they read no filesystem state, and a
+			// wrong --forge/--module pair should not wait on (or be masked
+			// by) the target-directory checks.
+			if err := validateForge(forge, module); err != nil {
+				return err
+			}
 			var p params
 			var err error
 			if len(args) == 0 {
@@ -87,15 +96,23 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			p.forge = forge
 
-			skeleton, embedded, err := skeletonTree()
+			skel, err := skeletonTree(forge)
 			if err != nil {
 				return err
 			}
 
+			if skel.overrideShadowsForge {
+				// Stderr, never stdout: stdout is the verb's own (C2.1).
+				if _, err := fmt.Fprintf(streams.Err, "toolsmith: new: note: a _skeleton override is in use; copies of .github/, scripts/install.sh, contrib/release, contrib/publish-unstable and the two scripts tests in it are replaced by the shipped forge overlay; move them to %s/_forge/%s/ to customize them\n", "$XDG_CONFIG_HOME/toolsmith", forge); err != nil {
+					return err
+				}
+			}
+
 			// Render every file before the first write or `git init`, so a
 			// file that fails to format leaves nothing on disk.
-			files, err := renderTree(p, skeleton, embedded)
+			files, err := renderTree(p, skel)
 			if err != nil {
 				return err
 			}
@@ -119,7 +136,7 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 			}
 
 			if p.inPlace {
-				if err := preflightInPlace(p, skeleton); err != nil {
+				if err := preflightInPlace(p, skel); err != nil {
 					return err
 				}
 			}
@@ -143,6 +160,7 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 					Dir:    p.targetDir,
 					Module: p.module,
 					Git:    p.doGit,
+					Forge:  jsonForge(p.forge),
 				})
 				if err != nil {
 					return err
@@ -163,7 +181,8 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 	// docs/binary/parity-divergences.md.
 	cmd.Flags().StringVar(&targetDir, "dir", "", "where to create the tool (default: ./<name>; omit <name> to use the current directory)")
 	cmd.Flags().StringVar(&nameFlag, "name", "", "tool name for in-place mode (default: current directory basename; cannot combine with <name> or --dir)")
-	cmd.Flags().StringVar(&module, "module", "", "Go module path (default: github.com/procrastivity/<name>)")
+	cmd.Flags().StringVar(&module, "module", "", "Go module path (default: github.com/procrastivity/<name>; required with --forge gitlab, as <host>/<group>[/<subgroup>]/<project>)")
+	cmd.Flags().StringVar(&forge, "forge", defaultForge, "forge the tool's CI, release and installer target: github or gitlab (gitlab needs a non-github.com --module; the repository web URL is https://<module>)")
 	cmd.Flags().BoolVar(&noGit, "no-git", false, "skip git init and the first commit")
 
 	surface.Annotate(cmd, surface.Plumbing)
@@ -179,6 +198,17 @@ type jsonResult struct {
 	Dir    string `json:"dir"`
 	Module string `json:"module"`
 	Git    bool   `json:"git"`
+	// Forge is set only for a non-default forge, so the default output
+	// keeps the shape it had before --forge existed.
+	Forge string `json:"forge,omitempty"`
+}
+
+// jsonForge is the forge the JSON payload reports: empty for the default.
+func jsonForge(forge string) string {
+	if forge == defaultForge {
+		return ""
+	}
+	return forge
 }
 
 // checklist is the verb's entire stdout contract, byte for byte (port
@@ -209,5 +239,46 @@ Checklist — the judgment steps the rename cannot do:
 		result += "  9. Existing README.md, .gitignore and LICENSE were left untouched where present;\n" +
 			"     reconcile them with the chassis. Review and commit the new files yourself.\n"
 	}
+	if p.forge == "gitlab" {
+		result += gitlabChecklist(p)
+	}
 	return result
+}
+
+// gitlabChecklist is the one-time GitLab project setup the rename cannot do
+// and CI cannot do for itself. It is a separate block, after the numbered
+// steps, so the GitHub checklist stays byte-identical and the in-place note
+// (step 9) keeps its place. Detail lives in the playbook, which the last
+// line points to; this block only names the steps.
+func gitlabChecklist(p params) string {
+	return fmt.Sprintf(`
+GitLab setup — once per project, in this order (toolsmith doc playbook/release-and-hygiene.md has detail):
+  a. Runner: a Linux runner with the Docker executor (every job sets image:).
+  b. Project: create it at its web URL (its path must equal the module),
+     https://%[4]s.
+     Run go mod vendor and commit vendor/ (the first nix-build fails
+     without it); the commit needs a git identity. Add the project as
+     origin, and push main.
+  c. Project visibility: public. Installs, promote-stable and
+     publish-unstable fetch anonymously; a private project breaks both
+     tracks. Check that CI/CD, Releases and Package registry are on.
+  d. Protected refs: main is protected when the first push creates it
+     (confirm it); protect tags v* and bin-v*, and branches unstable and
+     stable (push: Maintainers, merge: no one, no force push).
+     Release-tag pipelines then use the protected cache, which matters
+     because .nix-cache sets require-sigs = false.
+  e. Pipeline variables: if CI/CD settings set the minimum role for
+     pipeline variables to "No one allowed" (the GitLab.com default for
+     new namespaces since 17.7), set it to Maintainer; otherwise the
+     schedule, manual runs and glab ci run --variables cannot set
+     %[1]s_UNSTABLE.
+  f. Token: create a project access token (role Maintainer, scopes
+     write_repository and api). Save it as the CI/CD variable
+     %[2]s_UNSTABLE_TOKEN, masked and protected.
+  g. Schedule: add a pipeline schedule on main that sets %[3]s_UNSTABLE=1;
+     it drives the unstable track. For manual runs, install glab and run
+     glab auth login --hostname %[5]s once.
+  h. First release: contrib/release v0.0.0, then watch
+     https://%[4]s/-/pipelines.
+`, p.upperName, p.upperName, p.upperName, p.module, strings.SplitN(p.module, "/", 2)[0])
 }

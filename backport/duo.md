@@ -351,11 +351,11 @@ If duo's owner elects to ship the convenience installer, port these
 pieces from toolsmith; this is not a C4.1/C6 obligation and does not mean
 duo has already adopted or published them:
 
-- Copy/adapt `assets/_skeleton/scripts/install.sh` to `scripts/install.sh`;
+- Copy/adapt `assets/_forge/github/scripts/install.sh` to `scripts/install.sh`;
   first inspect duo's current `Makefile` and release workflow, then set
   the binary/repository names, `DUO_*` variables and supported assets to
   match duo's actually published platform matrix.
-- Port `assets/_skeleton/scripts/release_install_test.go` to
+- Port `assets/_forge/github/scripts/release_install_test.go` to
   `scripts/release_install_test.go`; retain fake curl/uname, real fixture
   SHA256SUMS, URL ordering, executable bytes, checksum refusal and cleanup.
 - Add ShellCheck wiring for `scripts/install.sh` to duo's Makefile lint

@@ -14,13 +14,15 @@
         # A flake sees rev/shortRev/dirtyRev and lastModified — never tags.
         # So the Nix path stamps the commit where the make path stamps the
         # release tag (C1.7): `nix build` reports `abc1234`, `make build`
-        # at a tag reports `v0.1.0`. Both name the same commit, and for
-        # `nix build github:OWNER/toolsmith/v0.1.0` the rev is the tag
-        # resolved — a stricter identifier, not a looser one. Do not "fix"
-        # this with a VERSION file: the tag is the single source of truth,
-        # and a second copy would go stale in silence. To install the
-        # tag-stamped release binary instead of building, use the generated
-        # `bin-vX.Y.Z` tag or `stable` branch (contrib/promote-stable).
+        # at a tag reports `v0.1.0`. Both name the same commit, and for a
+        # tag ref (`github:OWNER/toolsmith/v0.1.0` on GitHub,
+        # `git+https://<host>/<path>?ref=refs/tags/v0.1.0` on GitLab) the
+        # rev is the tag resolved — a stricter identifier, not a looser
+        # one. Do not "fix" this with a VERSION file: the tag is the single
+        # source of truth, and a second copy would go stale in silence. To
+        # install the tag-stamped release binary instead of building, use
+        # the generated `bin-vX.Y.Z` tag or `stable` branch
+        # (contrib/promote-stable).
         version = self.shortRev or self.dirtyShortRev or "dev";
 
         toolpkg = pkgs.buildGoModule {

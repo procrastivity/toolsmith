@@ -1,0 +1,2 @@
+C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make test
+exit=1

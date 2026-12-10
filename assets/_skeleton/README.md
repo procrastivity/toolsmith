@@ -67,8 +67,10 @@ make check        # lint + test
 make hooks        # pre-commit, both stages
 ```
 
-Version stamps come from release tags (`git describe --match 'v[0-9]*'`);
-pushing an annotated `vX.Y.Z` tag is the only human release action.
+Version stamps come from `vX.Y.Z` release tags (`git describe --match
+'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*'`); an untagged checkout
+stamps `dev`. Pushing an annotated `vX.Y.Z` tag is the only human release
+action, and the first release is explicit: `contrib/release v0.0.0`.
 CHANGELOG.md is generated per release, never committed.
 
 ## Design of record

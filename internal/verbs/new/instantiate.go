@@ -2,6 +2,7 @@ package new
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/format"
 	"io/fs"
@@ -10,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/procrastivity/toolsmith/internal/asset"
@@ -34,12 +36,33 @@ import (
 // them — and TestInstantiatedTree guards that they survive instantiation.
 const skeletonPrefix = "_skeleton"
 
+// forgePrefix names the subtree holding one directory per forge. Each holds
+// the whole files whose content differs by forge (CI, release driver,
+// installer, and the tests that pin their URL shapes). A file there
+// replaces, or adds to, the file at the same path in the shared skeleton:
+// whole-file overlays, never line patches (D2 in docs/gitlab-forge/
+// decisions.md). The leading underscore keeps the Go tool out of the
+// overlay's .go files, for the reason skeletonPrefix gives.
+const forgePrefix = "_forge"
+
+// defaultForge is the forge `new` renders when the caller names none. Its
+// files are the ones the skeleton carried before the overlay split, so the
+// default output has not changed by a byte.
+const defaultForge = "github"
+
+// knownForges lists the forges that have an overlay under forgePrefix.
+var knownForges = []string{"github", "gitlab"}
+
 // Placeholder spellings the skeleton uses (port spec §4.2 step 6).
 // Longer spellings must precede their substrings in substitute's replacer.
 const (
 	modulePlaceholder = "github.com/procrastivity/toolname"
-	namePlaceholder   = "toolname"
-	envPlaceholder    = "TOOLNAME"
+	// repoPathPlaceholder is the owner/repo spelling in prose, such as the
+	// installer's header comment. It must follow modulePlaceholder in
+	// substitute's replacer: the module spelling contains it.
+	repoPathPlaceholder = "procrastivity/toolname"
+	namePlaceholder     = "toolname"
+	envPlaceholder      = "TOOLNAME"
 )
 
 // Hyphens separate public-name segments; derived Go identifiers omit them,
@@ -62,6 +85,9 @@ type params struct {
 	upperName string
 	doGit     bool
 	inPlace   bool
+	// forge is the validated --forge value ("" in tests that build params
+	// by hand, which means the default).
+	forge string
 }
 
 // validateInPlace uses the explicit name or derives it from the directory. A
@@ -100,30 +126,26 @@ func preserveInPlace(rel string) bool {
 	return false
 }
 
-func preflightInPlace(p params, skeleton fs.FS) error {
-	return fs.WalkDir(skeleton, ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if rel == "." {
-			return nil
-		}
+func preflightInPlace(p params, skel *skeleton) error {
+	for _, e := range skel.entries {
+		rel := e.rel
 		dest := filepath.Join(p.targetDir, filepath.FromSlash(destPath(rel, p.name, p.goName)))
 		info, err := os.Lstat(dest)
 		if os.IsNotExist(err) {
-			return nil
+			continue
 		}
 		if err != nil {
 			return internalErr("checking %q: %v", dest, err)
 		}
-		if d.IsDir() && info.IsDir() {
-			return nil
+		if e.isDir && info.IsDir() {
+			continue
 		}
-		if !d.IsDir() && preserveInPlace(rel) && info.Mode().IsRegular() {
-			return nil
+		if !e.isDir && preserveInPlace(rel) && info.Mode().IsRegular() {
+			continue
 		}
 		return toolsmitherr.New("refusal.target-exists", fmt.Sprintf("%s already exists; refusing to overwrite a skeleton path", dest))
-	})
+	}
+	return nil
 }
 
 // validate reproduces contrib/new-tool.sh's validation order exactly (port
@@ -167,6 +189,58 @@ func validate(name, targetDir, module string, noGit bool) (params, error) {
 	}, nil
 }
 
+// validateForge applies D1 (docs/gitlab-forge/decisions.md): the forge is
+// named, never detected from the module host. GitLab has no default module,
+// because the repository web URL is https://<module> and a made-up host
+// would ship a wrong installer URL; so --module is required and must be a
+// project path (<host>/<namespace>/<project>, the namespace being one or
+// more groups). A github.com module with --forge gitlab is almost surely a
+// slip, and the GitLab overlay would point at a host with no GitLab.
+var (
+	hostPattern = regexp.MustCompile(`^[a-z0-9.-]+$`)
+	segPattern  = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+)
+
+func validateForge(forge, module string) error {
+	if !slices.Contains(knownForges, forge) {
+		return toolsmitherr.New("validation.unknown-forge",
+			fmt.Sprintf("unknown forge %q; known forges: %s", forge, strings.Join(knownForges, ", ")))
+	}
+	if forge != "gitlab" {
+		return nil
+	}
+	if module == "" {
+		return toolsmitherr.New("validation.forge-module-required",
+			"--forge gitlab requires --module <host>/<group>[/<subgroup>]/<project>; the repository web URL is https://<module>")
+	}
+	host, rest, _ := strings.Cut(module, "/")
+	// www.github.com and other subdomains are still GitHub.
+	if h := strings.ToLower(host); h == "github.com" || strings.HasSuffix(h, ".github.com") {
+		return toolsmitherr.New("validation.forge-module-host",
+			fmt.Sprintf("--forge gitlab cannot use a github.com module (%q); pass the GitLab host and project path", module))
+	}
+	// Go rejects any module path outside these shapes, and the generated
+	// tool would then fail `go build`, so refuse here. The host must be
+	// lowercase (go.mod would otherwise differ from the web URL's host) and
+	// have a dot. A port is not a valid module-path character.
+	if strings.Contains(host, ":") {
+		return toolsmitherr.New("validation.forge-module-path",
+			fmt.Sprintf("--module %q has a port; a Go module path cannot carry a port. Use the port-less host as the module and edit the installer base URL", module))
+	}
+	segs := strings.Split(rest, "/")
+	ok := hostPattern.MatchString(host) && strings.Contains(host, ".") && len(segs) >= 2
+	for _, seg := range segs {
+		ok = ok && segPattern.MatchString(seg)
+	}
+	// A .git suffix would put ".git" in the web URL; a /vN major suffix is
+	// not detected here (decisions.md Stage 4 lists it as unsupported).
+	if !ok || strings.HasSuffix(segs[len(segs)-1], ".git") {
+		return toolsmitherr.New("validation.forge-module-path",
+			fmt.Sprintf("--module %q cannot form a GitLab project URL; want <host>/<group>[/<subgroup>]/<project> with a lowercase dotted host, path segments of letters, digits and . _ ~ -, no scheme, and no .git suffix", module))
+	}
+	return nil
+}
+
 func validateName(name string) error {
 	if name == "" {
 		return toolsmitherr.New("validation.missing-name", "a tool name is required")
@@ -194,27 +268,24 @@ type renderedFile struct {
 // renderTree substitutes and formats every skeleton file in memory, before
 // anything is written or `git init` runs, so a file that fails to render
 // leaves nothing behind. The skeleton is small; holding it is cheap.
-func renderTree(p params, skeleton fs.FS, embedded bool) ([]renderedFile, error) {
+func renderTree(p params, skel *skeleton) ([]renderedFile, error) {
 	var files []renderedFile
-	err := fs.WalkDir(skeleton, ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	for _, e := range skel.entries {
+		if e.isDir {
+			continue
 		}
-		if d.IsDir() {
-			return nil
-		}
-
-		data, err := fs.ReadFile(skeleton, rel)
+		rel := e.rel
+		data, err := fs.ReadFile(e.src, rel)
 		if err != nil {
-			return internalErr("reading skeleton file %q: %v", rel, err)
+			return nil, internalErr("reading skeleton file %q: %v", rel, err)
 		}
-		mode, err := destMode(skeleton, rel, data, embedded)
+		mode, err := destMode(e.src, rel, data, e.embedded)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		out, err := render(rel, data, p)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		files = append(files, renderedFile{
 			rel:  rel,
@@ -222,9 +293,8 @@ func renderTree(p params, skeleton fs.FS, embedded bool) ([]renderedFile, error)
 			mode: mode,
 			data: out,
 		})
-		return nil
-	})
-	return files, err
+	}
+	return files, nil
 }
 
 // instantiate writes the rendered skeleton out as p.name. It follows the
@@ -323,11 +393,23 @@ func destPath(rel, name, goName string) string {
 func substitute(data []byte, p params) []byte {
 	return []byte(strings.NewReplacer(
 		modulePlaceholder, p.module,
+		repoPathPlaceholder, repoPath(p.module),
 		"toolnameerr", p.goName+"err",
 		"toolpkg", p.goName,
 		namePlaceholder, p.name,
 		envPlaceholder, p.upperName,
 	).Replace(string(data)))
+}
+
+// repoPath is the owner/repo form of a module path: everything after the
+// host. A module with no slash has no host to drop and is returned whole.
+// For the default module it gives back "procrastivity/<name>", so the
+// default output keeps the spelling it always had.
+func repoPath(module string) string {
+	if _, rest, ok := strings.Cut(module, "/"); ok {
+		return rest
+	}
+	return module
 }
 
 // destMode decides the written file's permissions.
@@ -449,21 +531,95 @@ func internalErr(format string, args ...any) error {
 	return toolsmitherr.New("internal.instantiate", fmt.Sprintf(format, args...))
 }
 
-// skeletonTree resolves the skeleton subtree through the asset chain and
-// reports whether the embedded fallback answered. The oracle's equivalent
+// skeleton is the merged file set `new` renders: the shared tree with one
+// forge's overlay laid on top. It is a list, not an fs.FS, because the two
+// layers resolve through the asset chain separately (an override of
+// _skeleton does not shadow _forge/<forge>), so a file's bytes and its mode
+// have to be read from the layer that owns it.
+type skeleton struct {
+	entries []skeletonEntry
+	// overrideShadowsForge is true when _skeleton came from a user override
+	// and the forge overlay did not: the override may carry copies of files
+	// that moved into the overlay, which the shipped overlay now wins over.
+	overrideShadowsForge bool
+}
+
+// skeletonEntry is one path of the merged tree and the layer that owns it.
+type skeletonEntry struct {
+	rel   string
+	isDir bool
+	src   fs.FS
+	// embedded is per layer, not per tree: only a layer read from embed.FS
+	// has lost its modes, and destMode must trust the disk modes of the
+	// other (an override of one layer beside an embedded other).
+	embedded bool
+}
+
+// skeletonTree resolves the shared skeleton and the overlay for forge
+// through the asset chain and merges them. The oracle's equivalent
 // is a single `[[ -d "$repo/assets/_skeleton" ]]` against the repository it
 // lives in (port spec §2.2); a binary has no repository, so the chain is
 // what stands in for it (C5.1, D6 in docs/binary/parity-divergences.md).
 //
-// The error is internal.*, not not-found.* (C2.5). asset.Tree returns an
-// override or shipped-default directory whenever one exists and falls
-// through when it does not, so no user action reaches this branch: it
-// fires only when the embedded fallback lacks _skeleton, which a correct
-// build cannot produce.
-func skeletonTree() (fs.FS, bool, error) {
-	tree, source, err := asset.Tree(skeletonPrefix)
-	if err != nil {
-		return nil, false, toolsmitherr.New("internal.skeleton-missing", "skeleton not found: "+err.Error())
+// An unknown forge is a validation error and is checked first, so it cannot
+// read as a missing asset. A file in the overlay replaces the shared file at
+// the same path; a directory in either layer is one directory in the result.
+// A path that is a file in one layer and a directory in the other is a build
+// defect and fails loudly rather than picking one.
+//
+// The missing-asset errors are internal.*, not not-found.* (C2.5).
+// asset.Tree returns an override or shipped-default directory whenever one
+// exists and falls through when it does not, so no user action reaches
+// them: they fire only when the embedded fallback lacks the tree, which a
+// correct build cannot produce.
+func skeletonTree(forge string) (*skeleton, error) {
+	if !slices.Contains(knownForges, forge) {
+		return nil, toolsmitherr.New("validation.unknown-forge",
+			fmt.Sprintf("unknown forge %q; known forges: %s", forge, strings.Join(knownForges, ", ")))
 	}
-	return tree, source == asset.SourceEmbedded, nil
+	base, baseSource, err := asset.Tree(skeletonPrefix)
+	if err != nil {
+		return nil, toolsmitherr.New("internal.skeleton-missing", "skeleton not found: "+err.Error())
+	}
+	over, overSource, err := asset.Tree(path.Join(forgePrefix, forge))
+	if err != nil {
+		return nil, toolsmitherr.New("internal.skeleton-missing", "forge overlay not found: "+err.Error())
+	}
+
+	byPath := map[string]skeletonEntry{}
+	for _, l := range []struct {
+		fs       fs.FS
+		embedded bool
+	}{{base, baseSource == asset.SourceEmbedded}, {over, overSource == asset.SourceEmbedded}} {
+		layer := l.fs
+		err := fs.WalkDir(layer, ".", func(rel string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if rel == "." {
+				return nil
+			}
+			if prev, ok := byPath[rel]; ok && prev.isDir != d.IsDir() {
+				return internalErr("skeleton path %q is a file in one layer and a directory in the other", rel)
+			}
+			byPath[rel] = skeletonEntry{rel: rel, isDir: d.IsDir(), src: layer, embedded: l.embedded}
+			return nil
+		})
+		if err != nil {
+			var te *toolsmitherr.Error
+			if errors.As(err, &te) {
+				return nil, err
+			}
+			return nil, internalErr("walking skeleton: %v", err)
+		}
+	}
+	entries := make([]skeletonEntry, 0, len(byPath))
+	for _, e := range byPath {
+		entries = append(entries, e)
+	}
+	slices.SortFunc(entries, func(a, b skeletonEntry) int { return strings.Compare(a.rel, b.rel) })
+	return &skeleton{
+		entries:              entries,
+		overrideShadowsForge: baseSource == asset.SourceOverride && overSource != asset.SourceOverride,
+	}, nil
 }

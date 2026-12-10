@@ -219,11 +219,11 @@ If wip's owner elects to ship the convenience installer, port these
 pieces from toolsmith; this is not a C4.1/C6 obligation and does not mean
 wip has already adopted or published them:
 
-- Copy/adapt `assets/_skeleton/scripts/install.sh` to `scripts/install.sh`;
+- Copy/adapt `assets/_forge/github/scripts/install.sh` to `scripts/install.sh`;
   first inspect wip's current `Makefile` and release workflow, then set
   the binary/repository names, `WIP_*` variables and supported assets to
   match wip's actually published platform matrix.
-- Port `assets/_skeleton/scripts/release_install_test.go` to
+- Port `assets/_forge/github/scripts/release_install_test.go` to
   `scripts/release_install_test.go`; retain fake curl/uname, real fixture
   SHA256SUMS, URL ordering, executable bytes, checksum refusal and cleanup.
 - Add `scripts/install.sh` to `SHELLCHECK_FILES` in `Makefile`.

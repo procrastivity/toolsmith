@@ -7,6 +7,12 @@ release or when a lint rule starts feeling arbitrary.
 
 Normative text: CONTRACT.md C6. Everything below is rationale.
 
+The skeleton has two forges: `toolsmith new --forge github` (the default)
+and `--forge gitlab`. Both follow the rules on this page. Where they
+differ, the text says so. GitLab setup that no file can do is in "One-time
+GitLab setup" below, and the notes for a self-hosted instance are in
+"Self-hosted GitLab".
+
 ---
 
 ## The one rule
@@ -20,17 +26,25 @@ they will.
 ## Version comes from the tag, and `--match` is not decoration
 
 ```make
-VERSION := $(shell git describe --tags --match 'v[0-9]*' --always --dirty)
+VERSION := $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --dirty 2>/dev/null || echo dev)
 ```
 
-`--match 'v[0-9]*'` keeps `git describe` inside the release-tag
-namespace. Without it, a milestone tag like `phase-1` wins the describe
-and the binary stamps `phase-1-10-gabc1234` — a version that matches no
-release. `cliff.toml`'s `tag_pattern` answers the same question for a
-different reader, so the two must select the same `vX.Y.Z` namespace.
-They are not the same text: `--match` is a glob, and `tag_pattern` is a
-regex, anchored as `^v[0-9]+\.[0-9]+\.[0-9]+$`. An unanchored `v[0-9]*`
-also matches `bin-vX.Y.Z` (see the Nix section below). `toolsmith check`
+The `--match` is load-bearing: it keeps `git describe` inside the
+release-tag namespace. Without it, a milestone tag like `phase-1` wins
+the describe and the binary stamps `phase-1-10-gabc1234` — a version that
+matches no release. The glob wants three dotted parts, and `--exclude
+'v*[!0-9.]*'` drops any tag with a character other than a digit or a dot,
+so an rc tag (`v1.2.3-rc1`) never becomes the stamp (`bin-vX.Y.Z` never
+matched the `v` glob). There is no `--always`: on an untagged repo
+`git describe` fails and the stamp is `dev`, not a bare commit sha (the
+commit has its own stamp). `contrib/release` and `contrib/publish-unstable` use the same pair
+(`contrib/promote-stable` runs no describe; its comment names it). The older form,
+`--match 'v[0-9]*' --always`, is still accepted by `check` (D11).
+`cliff.toml`'s `tag_pattern` answers the same question for a different
+reader, so the two must select the same `vX.Y.Z` namespace. They are not
+the same text: `--match` is a glob, and `tag_pattern` is a regex,
+anchored as `^v[0-9]+\.[0-9]+\.[0-9]+$`. An unanchored `v[0-9]*` also
+matches `bin-vX.Y.Z` (see the Nix section below). `toolsmith check`
 compares the two (C6.2).
 
 **Nix stamps the commit; make stamps the tag.** That divergence is
@@ -46,9 +60,20 @@ and reviewers end up arguing about the copy.
 
 Two targets, because they answer different questions:
 
-- `make changelog` → the full history, attached as a release asset;
+- `make changelog` → the full history, attached as a release asset (on
+  GitHub; the GitLab release attaches none);
 - `make release-notes TAG=vX.Y.Z` → only that release's slice, header
-  stripped, used as the GitHub release body.
+  stripped, used as the release body.
+
+The two forges get the body in different ways. On GitHub, `release.yml`
+generates the notes again in CI. On GitLab, `contrib/release` runs
+`make release-notes` and writes the result into the annotated tag
+message. The `release` job reads the message back from
+`CI_COMMIT_TAG_MESSAGE`. So git-cliff never runs in GitLab CI, and the
+notes cannot differ from the tag the build came from (C6.4).
+
+A tag that someone pushes by hand on GitLab has its own message as the
+body. When that message is empty, the body is the line `Release <tag>`.
 
 `release-notes` probes whether the tag ref exists, then picks
 `--current` (CI, where the tag push started the run) or `--unreleased
@@ -69,6 +94,9 @@ publishing fewer files.
 
 `SHA256SUMS` rides along so a binary fetched with curl can be verified
 without trusting the transport.
+
+On GitLab, the release-tag pipeline does the same work. See "The release
+path on GitLab" below.
 
 ## The GitHub curl installer asset
 
@@ -96,6 +124,14 @@ same release asset layout). `<TOOL>_INSTALL_DIR` overrides the default
 `~/.local/bin`. The published asset matrix follows the builds:
 Linux amd64 (`toolname-linux-amd64`) and macOS arm64
 (`toolname-darwin-arm64`). Do not advertise or invent a Windows asset.
+
+On GitLab, the installer differs from the GitHub copy in its URLs and
+comments only. The release pipeline publishes it as `toolname-install.sh`
+in the same way. It reads the latest release from
+`https://<host>/<path>/-/releases/permalink/latest/downloads/` and a pinned
+release (`<TOOL>_VERSION`) from `.../-/releases/<tag>/downloads/`. Its
+default `<TOOL>_BASE_URL` is `https://<module>`, because the module is the
+project's host and path.
 
 The install script only installs the binary. Users separately run
 `toolname install [<harness>]` to project into detected harnesses or one
@@ -194,6 +230,84 @@ contrib/promote-stable --dry-run --assets-dir dist vX.Y.Z
 ```
 
 Or download a release's assets with `gh release download vX.Y.Z --dir DIR`.
+On GitLab, fetch each file with curl from
+`https://<host>/<path>/-/releases/vX.Y.Z/downloads/<asset>`.
+
+## The release path on GitLab
+
+`toolsmith new --forge gitlab` replaces the three GitHub workflows with
+one file, `.gitlab-ci.yml`. The one rule does not change: an annotated
+`vX.Y.Z` tag is the only human action.
+
+**Which refs start a pipeline.** Branches, merge requests and
+`vX.Y.Z` tags (`^v\d+\.\d+\.\d+$`) start one. Any other tag starts
+none. That covers the `bin-vX.Y.Z` tags and an rc tag such as
+`v1.2.3-rc1`. A branch with an open merge request starts no branch
+pipeline, so the merge request pipeline is the only one.
+
+**The jobs.**
+
+| Job | Stage | Runs on | What it does |
+|---|---|---|---|
+| `check` | verify | branch, merge request, tag | `pre-commit run --all-files`, `make check`, `make race` |
+| `nix-build` | build | the same | `nix build`, then `./result/bin/<tool> version` |
+| `cross-compile` | build | the same | `make cross-compile`, stages `<tool>-install.sh`, writes `SHA256SUMS` over the two binaries |
+| `upload` | release | `vX.Y.Z` tag | sends the two binaries, the installer and `SHA256SUMS` to the Generic Package Registry, package `<tool>`, version = the tag |
+| `release` | release | `vX.Y.Z` tag | creates the GitLab Release with `release-cli` |
+| `unstable` | release | default branch, `<TOOL>_UNSTABLE=1` | runs `contrib/publish-unstable` (see "Unstable track") |
+
+Each command in `check` and `cross-compile` runs through `nix develop
+--profile "$CI_PROJECT_DIR/.nix-profile" --command`. The `--profile`
+flag keeps the dev shell in the cached store between jobs. `toolsmith
+check` accepts it as the C6.5 framing. A tag pipeline re-runs the verify and
+build jobs, so a tag on an unverified commit still meets the gate.
+Assets are named explicitly, as on GitHub. The installer is not in
+`SHA256SUMS`, for the reason given in the installer section.
+
+**The release driver.** `contrib/release` runs the same steps as on
+GitHub, in this order:
+
+1. refuse a dirty tree, a tag that exists, and a branch that is behind or
+   has diverged from origin;
+2. run `pre-commit run --all-files`, `make check` and `make race`;
+3. write the notes with `make release-notes` into the annotated tag;
+4. push the branch, then the tag. A failed push deletes the local tag and
+   says which push failed;
+5. print the pipeline and release URLs (`<web URL>/-/pipelines?scope=tags`
+   and `<web URL>/-/releases/<tag>`);
+6. for a release from `main`, run `contrib/promote-stable --wait 1800`.
+
+The first release is explicit: `contrib/release v0.0.0`. When tags exist
+but none is reachable from `HEAD` (a shallow clone, or tags not fetched),
+the bump flags say so and do not tell you to cut `v0.0.0`.
+
+**The release pipeline.** After the tag push, `upload` puts each file at
+`${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/<tool>/<tag>/<file>`
+with `CI_JOB_TOKEN`. The `release` job then links each file with
+`direct_asset_path`. Keep that spelling fixed. `promote-stable` and the
+installer fetch `<project>/-/releases/<tag>/downloads/<asset>` and
+`.../releases/permalink/latest/downloads/<asset>`, and those paths exist
+only through `direct_asset_path`.
+
+**The notes.** The `release` job writes `CI_COMMIT_TAG_MESSAGE` to
+`RELEASE_NOTES.md` and uses it as the description. See "CHANGELOG.md is
+generated and never committed".
+
+**The stable track.** It is the same as on GitHub. `contrib/promote-stable`
+reads the forge from origin and polls
+`https://<host>/<path>/-/releases/<tag>/downloads/`. It writes `bin-vX.Y.Z`
+and the `stable` branch. The install refs are
+`git+https://<host>/<path>?ref=stable` and
+`git+https://<host>/<path>?ref=refs/tags/bin-vX.Y.Z`. The `github:`
+shorthand does not apply to GitLab.
+
+**`release-cli` is deprecated upstream.** GitLab now prefers the
+`glab`-based release handling. The digest pin keeps the image working.
+Later, move to `registry.gitlab.com/gitlab-org/cli@sha256:...` and to the
+matching `release:` syntax.
+
+Nothing in the pipeline works until the one-time setup is done. See
+"One-time GitLab setup".
 
 ## Unstable track
 
@@ -221,6 +335,11 @@ Install the newest build with:
 nix profile install 'github:OWNER/toolname?ref=unstable'
 ```
 
+On GitLab, the install ref is
+`nix profile install 'git+https://<host>/<path>?ref=unstable'`. The rest of
+this section describes the GitHub script and workflow. The GitLab copy
+follows it in "Unstable track on GitLab".
+
 **The change gate and `SOURCE`.** The `unstable` tree holds a `SOURCE`
 file: `toolname <sha>`, `version <stamp>`, `release <prerelease>`. The
 gate matches the `toolname <sha>` line, wherever it sits in the file, against `main`'s HEAD. A run on a commit that
@@ -237,7 +356,7 @@ older builds at once. A pin to an old `unstable` rev stops working once
 its prerelease is pruned, because the flake fetches from that
 prerelease. A durable pin uses `stable` or a `bin-vX.Y.Z` tag.
 
-**Token and protection.** The workflow runs with `permissions:
+**Token and protection (GitHub).** The workflow runs with `permissions:
 contents: write` and the default `GITHUB_TOKEN`. Set the forge rules so
 that this token can still do its work:
 
@@ -271,12 +390,212 @@ edits both.
 days without repository activity. A quiet tool's `unstable` then stops
 moving; re-enable the workflow from the Actions tab.
 
-**GitLab.** The script and `unstable.yml` are GitHub only. A GitLab-hosted
-tool keeps the gate, `SOURCE`, the binary flake, the fast-forward of
-`unstable` and the prune logic. It replaces the CI guards
-(`GITHUB_ACTIONS`, `GITHUB_REF`, `GH_TOKEN`), the origin parsing, the
-upload, list and delete calls (with a generic package), the download URL
-and install-ref text, and the workflow (with a scheduled pipeline).
+### Unstable track on GitLab
+
+The GitLab copy of `contrib/publish-unstable` keeps the gate, `SOURCE`, the
+binary flake, the fast-forward of `unstable` and the prune. It differs from
+the GitHub copy in these places:
+
+- **Where it runs.** The `unstable` job in `.gitlab-ci.yml`. A pipeline on
+  the default branch with `<TOOL>_UNSTABLE=1` runs only that job: every
+  other job has a rule that skips it. The job accepts the `schedule`, `web`
+  and `api` pipeline sources. It has `resource_group: unstable`, so two runs
+  never race to move the branch, and `timeout: 60m`.
+- **Guards.** The script stops unless `GITLAB_CI` is `true`, the commit
+  branch equals `CI_DEFAULT_BRANCH` (and that variable is not empty), the CI
+  variables it reads are set, `<TOOL>_UNSTABLE_TOKEN` is set, and the tree
+  is clean.
+- **Publication.** The builds go to the Generic Package Registry as package
+  `<tool>-unstable`, version `unstable-<UTC yyyymmddHHMM>-<sha7>`, with
+  `CI_JOB_TOKEN`. It creates no tag and no GitLab Release, so
+  `permalink/latest` stays on the newest release.
+- **The token.** A job token cannot delete a package or push a branch. So
+  the script pushes `unstable`, rolls back and prunes with the project
+  access token `<TOOL>_UNSTABLE_TOKEN`. The token sits in the push URL and
+  git strips it from error text. It must be masked and protected.
+- **Rollback.** When the push of `unstable` fails, the script deletes the
+  package version this run uploaded. It does not delete when `unstable` on
+  origin already names the new commit (a lost reply). It refuses a version
+  that already exists, so it never deletes one it did not create.
+- **Pruning.** The prune lists the packages through the API and keeps the
+  newest 10. `<TOOL>_UNSTABLE_KEEP` changes the number. It needs `jq`, which
+  the dev shell has. A failed prune is a warning: the build is already
+  published.
+- **First run.** The gate and the first-run rule are the same as on GitHub:
+  a committed `flake.lock` is required.
+
+**Manual run.** `contrib/release --unstable` runs
+`glab ci run -b main --variables <TOOL>_UNSTABLE:1`. `--force-unstable` adds
+`--variables <TOOL>_UNSTABLE_FORCE:1`. `--keep N` adds
+`--variables <TOOL>_UNSTABLE_KEEP:N`. All three need `glab`, logged in once
+with `glab auth login --hostname <host>` (it is not in the dev shell), and start a
+pipeline on origin's `main`. They tag and push nothing. You can also use
+"Run pipeline" on `main` with the variables, "Play" on the schedule, or
+`glab schedule run <schedule-id>`. To test without CI, run
+`contrib/publish-unstable --dry-run`, as on GitHub.
+
+**Branch and tag protection.** See "One-time GitLab setup", step d. The `unstable`
+tree has no CI config, so its pushes start no pipeline.
+
+## One-time GitLab setup
+
+`toolsmith new --forge gitlab` prints a checklist that points here. None of
+these steps is in the repository, because CI cannot do them for itself. Do
+them once per project, in this order: each step needs the one before it.
+`new` sets no remote, so the project must exist before anything else can
+run. In the steps, `<TOOL>` is the environment prefix: the tool name in
+upper case, with underscores for hyphens (`DOCKER_EXTRAS`).
+
+**a. The runner.**
+Use a Linux runner with the Docker executor. Every job sets `image:`. The
+`nixos/nix` image runs the Nix jobs, and the `upload` and `release` jobs use
+other images. A shell executor does not apply. Register it before the
+first push, or the first pipeline waits for a runner.
+
+**b. The project.**
+Create the project at `https://<module>`. Its path must equal the module,
+because the installer, the README and the Nix refs are built from it. Run
+`go mod vendor` in the new tool and commit `vendor/` first: `new` does not
+write it, and the `nix-build` job fails on the first push without it
+(`flake.nix` sets `vendorHash = null`). The commit needs a git identity: set
+one in the repository the way you normally do. Add the project as `origin`,
+and push `main`.
+
+**c. Project visibility.**
+Make the project public. The curl installer, both Nix tracks (`git+https`
+clones the repository), `promote-stable` and `publish-unstable` all fetch
+without credentials. On a private or internal project, `promote-stable`
+waits and fails, and `publish-unstable` fails closed and rolls back. If the
+instance restricts Public visibility (Admin, Settings, General, Visibility
+and access controls), ask an administrator first. Then check that CI/CD,
+Releases and Package registry are on (Settings, General, Visibility,
+project features, permissions): the release assets and the
+`<tool>-unstable` packages live in the Generic Package Registry.
+
+**d. Protected refs.**
+Keep `main` protected. GitLab protects the default branch when the first
+push creates it (an empty project has no protected branch until then), so
+confirm it after that push. The `unstable` job runs on `main` and needs
+the protected token from step f. Protect these as well:
+
+- tags `v*` and `bin-v*`: allowed to create, Maintainers;
+- branches `unstable` and `stable`: allowed to push, Maintainers; allowed
+  to merge, no one; force push off.
+
+Why this matters: GitLab keeps separate caches for protected and
+unprotected refs. A pipeline on a protected ref reads only a cache that a
+protected ref wrote. The pipeline sets `require-sigs = false` for the
+`.nix-cache/` store, so a poisoned cache would put unsigned paths into a
+build that publishes binaries. With `v*` tags and `main` protected, a
+branch pipeline cannot write the cache that a release-tag or `unstable`
+pipeline reads. (The GitHub overlay avoids the question: its publishing
+workflows take no cache.)
+
+**e. Pipeline variables: the minimum role.**
+Open Settings, CI/CD, Variables, and find "Minimum role to use pipeline
+variables". GitLab.com sets it to "No one allowed" for a new project in a
+new namespace since GitLab 17.7. A self-managed instance sets its own
+default: it was Developer on GitLab 19.5.3-ee. Read the value in the
+project (`ci_pipeline_variables_minimum_override_role` in the project
+API). A schedule's variables, a manual run's variables and
+`glab ci run --variables` are all pipeline variables. With "No one allowed", the
+schedule and `contrib/release --unstable` cannot set `<TOOL>_UNSTABLE`,
+and the track never runs. Set the role to Maintainer, unless it is already
+Developer or Maintainer.
+
+**f. The project access token.**
+Create a project access token: role Maintainer, scopes `write_repository`
+and `api`. Save it as the CI/CD variable `<TOOL>_UNSTABLE_TOKEN`, with
+"Mask variable" and "Protect variable" on. `publish-unstable` pushes
+`unstable`, rolls back and prunes with it. Uploads use the job token.
+Masking keeps it out of job logs. Protecting limits it to pipelines on
+protected refs, which step d arranged. The token expires (by default
+within 365 days; Maintainers get an email 7 days before). Note the date:
+after it, the `unstable` job fails at the push.
+
+**g. The schedule.**
+Add a pipeline schedule on `main`, for example daily at 06:00, with the
+variable `<TOOL>_UNSTABLE` set to `1`. To keep a number of builds other
+than 10, add `<TOOL>_UNSTABLE_KEEP`. A blank value means 10. For manual
+runs (`contrib/release --unstable`), install `glab` and run
+`glab auth login --hostname <host>` once. `glab` is not in the dev shell.
+
+**h. The first release.**
+Run `contrib/release v0.0.0`. The bump flags refuse until a release tag
+exists. Then watch `https://<host>/<path>/-/pipelines`. When the release
+exists, `promote-stable` creates `stable` and `bin-v0.0.0`.
+
+Two project settings remain, and the checklist does not list them:
+
+- **Auto-cancel redundant pipelines.** `interruptible: true` on the verify
+  and build jobs takes effect only when this is on (Settings, CI/CD,
+  General pipelines). With it on, a new push cancels the older pipeline on
+  the same branch. It mirrors the `cancel-in-progress` of the GitHub
+  workflow. The `upload`, `release` and `unstable` jobs are not interruptible.
+- **Network-isolated runners.** The Nix jobs fetch from `cache.nixos.org`, and
+  `pre-commit` clones its hook repositories from their git hosts. A runner with no
+  internet needs a mirror for each, or a warm pre-commit cache
+  (`.pre-commit-cache/`, keyed on `.pre-commit-config.yaml`).
+
+When the setup is complete, a push to a branch runs `check`, `nix-build`
+and `cross-compile`. A manual pipeline on `main` with `<TOOL>_UNSTABLE=1`
+runs only `unstable`.
+
+## Self-hosted GitLab
+
+Three things differ on a private or self-hosted instance.
+
+**`GOPRIVATE`.** The module path is the repository's host and path, for
+example `gitlab.example.com/team/tool`. Set `GOPRIVATE` only when a Go
+command must fetch a module from a host the public Go proxy cannot reach.
+That happens in two cases:
+
+- someone runs `go install gitlab.example.com/team/tool/cmd/tool@vX.Y.Z` or
+  `go get` for the tool itself;
+- the tool depends on another module on a private host, and you run
+  `go mod tidy`, `go get` or `go mod vendor` to add or update it.
+
+Set it to the host, for example
+`go env -w GOPRIVATE=gitlab.example.com`. It also skips the checksum
+database. A tool that no one installs with `go install` and that has no
+private dependency needs no `GOPRIVATE`. Builds do not fetch modules: the
+skeleton vendors its dependencies, `vendor/` is committed, and
+`flake.nix` sets `vendorHash = null`. Users install the tool with the curl
+installer or with the `stable` and `unstable` flakes, which fetch prebuilt
+binaries and run no `go` command.
+
+**Nix install refs.** The `github:` shorthand does not apply. Use the
+`git+https` form, with the same host and path as the module:
+
+```
+nix profile install 'git+https://<host>/<path>?ref=stable'
+nix profile install 'git+https://<host>/<path>?ref=refs/tags/bin-vX.Y.Z'
+nix profile install 'git+https://<host>/<path>?ref=unstable'
+```
+
+`stable` is the latest release, `refs/tags/bin-vX.Y.Z` pins one, and
+`unstable` is the newest unstable build. The generated flakes fetch the
+binaries from the registry, so the project must be public (step c of
+"One-time GitLab setup"). The GitLab README that `new` writes uses these refs, with
+`https://<module>` as the base.
+
+**A port in the URL.** A Go module path cannot carry a port, so
+`toolsmith new --forge gitlab` refuses `host:8443/group/project`. Use the
+host without the port as the module. Then do these steps:
+
+- edit the default of `<TOOL>_BASE_URL` in `scripts/install.sh`, and the
+  URLs in `README.md`, to include the port, for example
+  `https://gitlab.example.com:8443/group/project`;
+- leave `contrib/publish-unstable` as it is. It builds its URLs from
+  `CI_SERVER_FQDN` (GitLab 16.10 and later), which keeps the port, and
+  falls back to `CI_SERVER_HOST`, which drops it;
+- for `contrib/promote-stable`, an https origin with a port needs no
+  override: the script keeps the port, and drops any `user@` or
+  `user:token@` prefix. An ssh origin loses its port, because the ssh port
+  is not the web port, so set `<TOOL>_FORGE_HOST=<host>:<port>` when you
+  run it. If the host name does not start with `gitlab.`, also set
+  `<TOOL>_FORGE=gitlab`. Set them in the environment of `contrib/release`,
+  which runs `promote-stable`.
 
 ## CI never publishes
 
@@ -290,6 +609,16 @@ publishes, as the track above describes. It writes no `v` tag (it does create an
 prerelease) and no Latest release, and it publishes only from the default branch. One code
 path writes releases.
 
+On GitLab, `.gitlab-ci.yml` holds both CI and the release pipeline, so the
+rule becomes a rule about jobs. The verify jobs run through `nix develop
+… --command`. The `upload` and `release` jobs run only for a `vX.Y.Z` tag.
+The `unstable` job is the one exception, as `unstable.yml` is on GitHub: it
+runs only on the default branch, and it writes no `v` tag and no Latest
+release (C6.5, T42). Every `image:` is pinned by digest. Pin the digest
+and keep the tag beside it in the line, so a reader sees the intent.
+`toolsmith check` audits the framing and the digests. The publish-job rule is
+read, not checked.
+
 **Actions are SHA-pinned** (C6.5). A tag on a third-party action is a
 mutable pointer into someone else's repository, and it runs with your
 release token. Pin the SHA and keep the version in a trailing comment,
@@ -302,18 +631,55 @@ alone.
 
 ## Auditing an existing tool's release kit
 
-These are advisory backport items, not `toolsmith check` findings. Each
-tool adopts them through its own audit (T17). When you audit a tool, list
-the ones it lacks:
+These are advisory backport items, not `toolsmith check` findings, except
+where an item says `check` reports it. Each tool adopts them through its
+own audit (T17). When you audit a tool, list the ones it lacks:
 
 - no stable track and no `bin-` tags (no `contrib/promote-stable`);
 - the old stable kit: `contrib/stable-flake.nix.in` and no
   `contrib/lib/binary-flake.sh`. It lacks the forge overrides, the
   `--assets-dir` dry run, and the stale-branch refusal and tag cleanup in
   `contrib/release`;
-- no unstable track (`contrib/publish-unstable` and `unstable.yml`);
-- an unanchored cliff `tag_pattern` (the legacy `v[0-9]*`): `check` still
-  accepts it, but it lets `bin-` tags widen the release notes, silently;
+- no unstable track (`contrib/publish-unstable` and `unstable.yml`, or the
+  `unstable` job in `.gitlab-ci.yml`);
+- an unanchored cliff `tag_pattern` (the legacy `v[0-9]*`): it lets
+  `bin-` tags widen the release notes, silently. `check` reports it under
+  C6.2 when the repo has `bin-v*` tags, and still accepts it when the repo
+  has none. Fix it with the anchored pattern, as a TOML basic string with
+  doubled backslashes (the line the skeleton's `cliff.toml` uses):
+  `tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"`, or as a TOML literal
+  string: `tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'`;
+- a first release that is not explicit: `contrib/release --major`,
+  `--minor` or `--patch` with no release tag silently picks `v0.0.1` or
+  `v1.0.0`. The skeleton's driver refuses and names the explicit form
+  (`contrib/release v0.0.0`; `usage` says so too). A local, unpushed
+  `v0.0.0` baseline tag still works with `--patch`. Backport the
+  refusal, the usage text and the `CURRENT` lookup;
+- `git describe` without the strict pair: `--match 'v[0-9]*'` with
+  `--always`, in the Makefile, `contrib/release` or
+  `contrib/publish-unstable`. rc tags (`v1.2.3-rc1`) and two-part tags (`v1.2`) can then reach the
+  stamp, and an untagged build stamps a bare sha. Use
+  `--match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*'` and no
+  `--always` in every file that runs `git describe`, so the stamp is `dev`
+  when there is no tag. `check` accepts both forms (D11), and a Makefile
+  with the pair and `--always` too, so it reports nothing here;
+- no CI caches. On GitHub, `ci.yml` has no Nix-store cache
+  (`nix-community/cache-nix-action`) and no Go cache (`actions/cache`),
+  both SHA-pinned, both saved only by pushes to `main`. `release.yml` and
+  `unstable.yml` take no cache on purpose: they publish what they build,
+  and a restored cache is input nothing verifies. On GitLab,
+  `.gitlab-ci.yml` caches `.nix-cache/` keyed on `flake.lock` and
+  `.go-mod-cache/` keyed on `go.sum`, and its publishing jobs
+  (`cross-compile`, `unstable`) use them too. That is the one deliberate
+  exception to the no-cache rule: it is xy's design, and GitLab keeps
+  separate caches for protected refs (on by default), so tag and `main`
+  pipelines read only a cache that protected refs wrote, provided `v*`
+  tags and `main` are protected. Advisory only: on GitHub, a cache added
+  to a publishing workflow is the finding to watch for;
+- a GitHub `release.yml` tag filter of `v[0-9]*`: a hand-pushed
+  `v1.2.3-rc1` then publishes a release whose binaries stamp an earlier
+  version, because the Makefile's stamp excludes rc tags. Use
+  `tags: ['v[0-9]+.[0-9]+.[0-9]+']`;
 - installer steps without `diagnostic-endpoint: ""`: the installer's
   post-job diagnostics upload can time out and fail a job whose real
   work passed;
@@ -381,6 +747,15 @@ make release-notes TAG=v0.1.0    # read what the release will say
 git tag -a v0.1.0 -m "v0.1.0"
 git push origin v0.1.0
 ```
+
+`contrib/release` does the same and more (the local gate, the notes in the
+tag message, branch then tag). Its first release is explicit:
+`contrib/release v0.1.0`. `--major`, `--minor` and `--patch` refuse to run
+until a release tag exists, so a first release cannot land on an accidental
+version.
+
+On GitLab, run `contrib/release v0.0.0` (or any explicit `vX.Y.Z`) after
+the one-time setup above.
 
 Then run `contrib/promote-stable v0.1.0` once the release workflow has
 published the binaries, to create the `stable` branch and `bin-v0.1.0`. After that,

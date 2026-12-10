@@ -1,0 +1,2 @@
+C6.2: Makefile git describe lacks --match 'v[0-9]*' (or the pair --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*')
+exit=1

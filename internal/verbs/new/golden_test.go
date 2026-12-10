@@ -36,7 +36,7 @@ import (
 	// The go test cache can't see into TestMain's own `go build` of the
 	// toolsmith binary, so a change to a verb or to the embedded skeleton
 	// would otherwise leave a stale binary uncaught. assets, because
-	// expectedTree below reads assets/_skeleton straight off disk, which
+	// expectedTree below reads assets/_skeleton and assets/_forge/github straight off disk, which
 	// is a different link of the same asset chain instantiate.go's
 	// embedded fallback answers from — both must move together.
 	_ "github.com/procrastivity/toolsmith/assets"
@@ -272,6 +272,11 @@ func destPathModel(rel, name string) string {
 
 func substituteModel(data []byte, module, name, upper string) []byte {
 	out := bytes.ReplaceAll(data, []byte("github.com/procrastivity/toolname"), []byte(module))
+	_, repo, ok := strings.Cut(module, "/")
+	if !ok {
+		repo = module
+	}
+	out = bytes.ReplaceAll(out, []byte("procrastivity/toolname"), []byte(repo))
 	out = bytes.ReplaceAll(out, []byte("toolnameerr"), []byte(strings.ReplaceAll(name, "-", "")+"err"))
 	out = bytes.ReplaceAll(out, []byte("toolpkg"), []byte(strings.ReplaceAll(name, "-", "")))
 	out = bytes.ReplaceAll(out, []byte("toolname"), []byte(name))
@@ -279,14 +284,25 @@ func substituteModel(data []byte, module, name, upper string) []byte {
 }
 
 // expectedTree builds the model tree instantiating name (module module)
-// from skeletonDir ought to produce. The executable bit is read straight
-// off skeletonDir's own files, not reconstituted from a shebang, which is
-// what makes TestSkeletonHooksAreExecutable (instantiate_test.go)
-// load-bearing for this model too.
-func expectedTree(t *testing.T, skeletonDir, name, module string) map[string]treeEntry {
+// from skeletonDirs ought to produce. Later directories replace earlier
+// ones file by file, the way a forge overlay replaces the shared skeleton.
+func expectedTree(t *testing.T, skeletonDirs []string, name, module string) map[string]treeEntry {
+	t.Helper()
+	out := map[string]treeEntry{}
+	for _, dir := range skeletonDirs {
+		addModelTree(t, out, dir, name, module)
+	}
+	return out
+}
+
+// addModelTree adds (or replaces) the files skeletonDir contributes to the
+// model tree. The executable bit is read straight off skeletonDir's own
+// files, not reconstituted from a shebang, which is what makes
+// TestSkeletonHooksAreExecutable (instantiate_test.go) load-bearing for
+// this model too.
+func addModelTree(t *testing.T, out map[string]treeEntry, skeletonDir, name, module string) {
 	t.Helper()
 	upper := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
-	out := map[string]treeEntry{}
 	err := filepath.WalkDir(skeletonDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -325,7 +341,6 @@ func expectedTree(t *testing.T, skeletonDir, name, module string) map[string]tre
 	if err != nil {
 		t.Fatalf("walking skeleton %s: %v", skeletonDir, err)
 	}
-	return out
 }
 
 // compareTrees reports every difference between want and got exhaustively
@@ -442,6 +457,9 @@ type newCase struct {
 	args   []string
 	module string
 	doGit  bool
+	// forge is "" for the default (github), else the --forge value, which
+	// is already in args; it picks the overlay the model tree uses.
+	forge string
 }
 
 var newCases = []newCase{
@@ -477,6 +495,22 @@ var newCases = []newCase{
 		module: "github.com/procrastivity/docker-extras",
 		doGit:  false,
 	},
+	{
+		name:   "gitlab",
+		tool:   "acme",
+		args:   []string{"acme", "--dir", "acme", "--forge", "gitlab", "--module", "gitlab.example.com/grp/acme", "--no-git"},
+		module: "gitlab.example.com/grp/acme",
+		forge:  "gitlab",
+	},
+	{
+		// A hyphenated name in a subgroup: the repository path has three
+		// segments and the env prefix has an underscore.
+		name:   "gitlab-hyphenated",
+		tool:   "docker-extras",
+		args:   []string{"docker-extras", "--dir", "docker-extras", "--forge", "gitlab", "--module", "gitlab.example.com/grp/sub/docker-extras", "--no-git"},
+		module: "gitlab.example.com/grp/sub/docker-extras",
+		forge:  "gitlab",
+	},
 }
 
 // TestGoldenNew instantiates each case three times, into three fresh
@@ -488,6 +522,11 @@ func TestGoldenNew(t *testing.T) {
 
 	for _, tc := range newCases {
 		t.Run(tc.name, func(t *testing.T) {
+			forge := tc.forge
+			if forge == "" {
+				forge = "github"
+			}
+			forgeDir := filepath.Join(repoRootDir(), "assets", "_forge", forge)
 			var blobs []string
 			var trees []map[string]treeEntry
 			var envs [][]string
@@ -518,7 +557,7 @@ func TestGoldenNew(t *testing.T) {
 			}
 
 			goldenCompare(t, filepath.Join("new", tc.name+".stdout"), blobs[0])
-			compareTrees(t, expectedTree(t, skeletonDir, tc.tool, tc.module), trees[0])
+			compareTrees(t, expectedTree(t, []string{skeletonDir, forgeDir}, tc.tool, tc.module), trees[0])
 			assertAnchors(t, trees[0], tc.module)
 			lock, err := os.ReadFile(filepath.Join(skeletonDir, "flake.lock"))
 			if err != nil {
@@ -618,6 +657,28 @@ func TestGoldenNew(t *testing.T) {
 				}
 			}
 
+			if tc.forge == "gitlab" {
+				if _, ok := trees[0][".gitlab-ci.yml"]; !ok {
+					t.Error("gitlab tool has no .gitlab-ci.yml")
+				}
+				if _, ok := trees[0][".github/workflows/ci.yml"]; ok {
+					t.Error("gitlab tool still has the GitHub workflows")
+				}
+				installer := string(trees[0]["scripts/install.sh"].data)
+				// The overlay's comment names github.com on purpose (it explains the
+				// placeholder), so pin the default-URL line, not the whole file.
+				if !strings.Contains(installer, "_BASE_URL:-https://"+tc.module+"}") {
+					t.Errorf("gitlab installer base URL does not come from the module %s", tc.module)
+				}
+				for _, want := range []string{"GitLab setup", "playbook/release-and-hygiene.md", strings.ToUpper(strings.ReplaceAll(tc.tool, "-", "_")) + "_UNSTABLE_TOKEN", "https://" + tc.module + "/-/pipelines"} {
+					if !strings.Contains(blobs[0], want) {
+						t.Errorf("gitlab checklist lacks %q", want)
+					}
+				}
+			} else if strings.Contains(blobs[0], "GitLab") {
+				t.Error("a GitHub checklist mentions GitLab")
+			}
+
 			if tc.name == "custom-module" {
 				for p, e := range trees[0] {
 					if bytes.Contains(e.data, []byte("github.com/procrastivity/acme")) {
@@ -658,6 +719,45 @@ func TestGoldenNewCLI(t *testing.T) {
 			}
 			if stdout != "" {
 				t.Errorf("stdout = %q, want empty", stdout)
+			}
+		})
+	}
+	// D1 refusals: each exits 1 (validation.*), writes nothing and prints
+	// its code in the --json error shape (on stderr, like every error).
+	for _, c := range []struct {
+		name, code string
+		args       []string
+	}{
+		{"unknown forge", "validation.unknown-forge", []string{"--forge", "bitbucket"}},
+		{"gitlab without module", "validation.forge-module-required", []string{"--forge", "gitlab"}},
+		{"gitlab with a github module", "validation.forge-module-host", []string{"--forge", "gitlab", "--module", "github.com/grp/acme"}},
+		{"gitlab with a host-only module", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com"}},
+		{"gitlab with no namespace", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/acme"}},
+		{"gitlab with an empty segment", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/grp//acme"}},
+		{"gitlab with www.github.com", "validation.forge-module-host", []string{"--forge", "gitlab", "--module", "www.github.com/grp/acme"}},
+		{"gitlab with a port", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com:8443/grp/acme"}},
+		{"gitlab with a query", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/grp/acme?x"}},
+		{"gitlab with a space", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/grp/ac me"}},
+		{"gitlab with a .git suffix", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab.example.com/grp/acme.git"}},
+		{"gitlab with an undotted host", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "gitlab/grp/acme"}},
+		{"gitlab with an uppercase host", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "GitLab.example.com/grp/acme"}},
+		{"gitlab with a scheme", "validation.forge-module-path", []string{"--forge", "gitlab", "--module", "https://gitlab.example.com/grp/acme"}},
+	} {
+		t.Run("forge refusal: "+c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			env := hermeticEnv(t, nil)
+			stdout, stderr, exit := runBin(t, dir, env, append([]string{"new", "acme", "--json"}, c.args...)...)
+			if exit != 1 {
+				t.Errorf("exit = %d, want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			if !strings.HasPrefix(stderr, `{"error":{"code":"`+c.code+`"`) {
+				t.Errorf("stderr = %q, want an error with code %s", stderr, c.code)
+			}
+			if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+				t.Errorf("refusal left files behind: %v", entries)
 			}
 		})
 	}
@@ -739,7 +839,7 @@ func releaseInstallerAnchors(workflow string) (copyStep, publishedAsset bool) {
 }
 
 func TestReleaseInstallerWorkflowAnchors(t *testing.T) {
-	path := filepath.Join(repoRootDir(), "assets", "_skeleton", ".github", "workflows", "release.yml")
+	path := filepath.Join(repoRootDir(), "assets", "_forge", "github", ".github", "workflows", "release.yml")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -794,7 +894,7 @@ func unstableWorkflowMissing(workflow, upper string) []string {
 }
 
 func TestUnstableWorkflowAnchors(t *testing.T) {
-	path := filepath.Join(repoRootDir(), "assets", "_skeleton", ".github", "workflows", "unstable.yml")
+	path := filepath.Join(repoRootDir(), "assets", "_forge", "github", ".github", "workflows", "unstable.yml")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

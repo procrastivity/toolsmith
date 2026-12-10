@@ -1,0 +1,47 @@
+instantiated docker-extras at docker-extras (module gitlab.example.com/grp/sub/docker-extras)
+
+Checklist — the judgment steps the rename cannot do:
+  1. grep -rn 'TODO(docker-extras)' — fill every marker: root Short, README,
+     flake meta.description, the judgment and agent-guidance assets, the
+     skill description.
+  2. cd docker-extras && CGO_ENABLED=0 go build ./... && go test ./...
+     (should already pass; it did in the skeleton).
+  3. go mod vendor — commit vendor/ whenever a dependency changes;
+     flake.nix ships vendorHash = null, so there is no hash to paste.
+  4. make hooks — installs both pre-commit stages.
+  5. Decide the verb surface; register verbs in internal/cli/root.go,
+     one package each, every constructor ending in surface.Annotate.
+  6. For a migration (not a fresh tool): run toolsmith doc
+     playbook/migrate.md and follow it — port spec, parity gate, cutover.
+  7. Run toolsmith check docker-extras and clear any findings.
+  8. Add the tool to toolsmith's TOOLS.md.
+
+GitLab setup — once per project, in this order (toolsmith doc playbook/release-and-hygiene.md has detail):
+  a. Runner: a Linux runner with the Docker executor (every job sets image:).
+  b. Project: create it at its web URL (its path must equal the module),
+     https://gitlab.example.com/grp/sub/docker-extras.
+     Run go mod vendor and commit vendor/ (the first nix-build fails
+     without it); the commit needs a git identity. Add the project as
+     origin, and push main.
+  c. Project visibility: public. Installs, promote-stable and
+     publish-unstable fetch anonymously; a private project breaks both
+     tracks. Check that CI/CD, Releases and Package registry are on.
+  d. Protected refs: main is protected when the first push creates it
+     (confirm it); protect tags v* and bin-v*, and branches unstable and
+     stable (push: Maintainers, merge: no one, no force push).
+     Release-tag pipelines then use the protected cache, which matters
+     because .nix-cache sets require-sigs = false.
+  e. Pipeline variables: if CI/CD settings set the minimum role for
+     pipeline variables to "No one allowed" (the GitLab.com default for
+     new namespaces since 17.7), set it to Maintainer; otherwise the
+     schedule, manual runs and glab ci run --variables cannot set
+     DOCKER_EXTRAS_UNSTABLE.
+  f. Token: create a project access token (role Maintainer, scopes
+     write_repository and api). Save it as the CI/CD variable
+     DOCKER_EXTRAS_UNSTABLE_TOKEN, masked and protected.
+  g. Schedule: add a pipeline schedule on main that sets DOCKER_EXTRAS_UNSTABLE=1;
+     it drives the unstable track. For manual runs, install glab and run
+     glab auth login --hostname gitlab.example.com once.
+  h. First release: contrib/release v0.0.0, then watch
+     https://gitlab.example.com/grp/sub/docker-extras/-/pipelines.
+exit=0

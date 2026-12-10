@@ -98,8 +98,16 @@ Assets: <list; flag encumbered/large ones; greppable-at-runtime ones>
 Splice targets: <foreign files the install must edit, if any>
 Hooks: <lifecycle events needed, if any>
 Harnesses v1: <default claude-code>
+Forge: <github | gitlab, and for gitlab the --module value>
 Open questions: <what the owner has not yet answered>
 ```
+
+Before you instantiate, ask where the tool will live. The answer picks the
+forge: `toolsmith new --forge github` (the default) or
+`--forge gitlab --module <host>/<group>[/<subgroup>]/<project>`. Add the
+forge to the intake sheet. The two forges differ in CI, release and
+installer files, and the GitLab choice adds a one-time project setup
+(`toolsmith doc playbook/release-and-hygiene.md`).
 
 Then continue with playbook/migrate.md (existing tool) or
 playbook/bootstrap.md (nothing worth treating as an oracle).

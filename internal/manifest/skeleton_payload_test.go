@@ -25,6 +25,9 @@ func TestIsShippedAssetTable_SkeletonPayload(t *testing.T) {
 		{"_skeleton/assets/assets.go", true},
 
 		{"_skeleton/go.mod.tmpl", true},
+		{"_forge/github/.github/workflows/ci.yml", true},
+		{"_forge/github/scripts/install.sh", true},
+		{"_forge/github/scripts/release_install_test.go", true},
 		{"playbook/migrate.md", true},
 	}
 	for _, c := range cases {
@@ -64,6 +67,15 @@ func TestWalkEmbedded_ReachesSkeletonPayload(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("walking embedded fallback: %v", err)
+	}
+
+	// The forge overlays are part of the payload `new` writes, so each must
+	// reach the asset list too: a manifest that missed _forge/ would leave
+	// the CI, installer and release driver of every new tool unchecksummed.
+	for _, want := range []string{"_forge/github/.github/workflows/ci.yml", "_forge/github/scripts/install.sh", "_forge/github/contrib/release"} {
+		if _, ok := listed[want]; !ok {
+			t.Errorf("%s did not reach the asset list; the forge overlay `new` writes is unchecksummed", want)
+		}
 	}
 
 	if skeletonGo == 0 {
