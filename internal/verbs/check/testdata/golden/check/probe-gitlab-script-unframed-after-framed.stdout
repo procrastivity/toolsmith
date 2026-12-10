@@ -1,0 +1,2 @@
+C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make test && nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command true
+exit=1

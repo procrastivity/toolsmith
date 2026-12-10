@@ -1,0 +1,137 @@
+# GitLab CI (decisions.md D8), modelled on ste9. Branch and MR pipelines
+# verify and build; tag pipelines re-run the same gates (C6.4: a tag can
+# point at an unverified commit), then upload the binaries, SHA256SUMS
+# and the install script to the Generic Package Registry and create the
+# GitLab Release. No publish step can run outside a tag pipeline.
+#
+# contrib/release writes the git-cliff notes into the annotated tag
+# message; the release job reads them back from CI_COMMIT_TAG_MESSAGE,
+# so git-cliff never runs in CI and CHANGELOG.md is never committed
+# (C6.3).
+
+stages: [verify, build, release]
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+    - if: '$CI_COMMIT_TAG'
+      when: never
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+
+variables:
+  # Full clone: the Makefile's `git describe` version stamp needs tags.
+  GIT_DEPTH: "0"
+  # C6.4/C6.5: load-bearing for the static-binary and cross-compile
+  # promise, as in the Makefile and flake.nix.
+  CGO_ENABLED: "0"
+  GOMODCACHE: $CI_PROJECT_DIR/.go-mod-cache
+
+# Digest-pinned (T37): the tag documents intent, the digest is the
+# contract. Same pin as ste9.
+.nix:
+  image: nixos/nix:2.35.2@sha256:7a007c766426c1877758ddc5cb87a965ac131fc78c582ce0083d922d51ae945c
+  before_script:
+    - |
+      cat >> /etc/nix/nix.conf <<NIXCONF
+      experimental-features = nix-command flakes
+      extra-substituters = file://$CI_PROJECT_DIR/.nix-cache
+      require-sigs = false
+      NIXCONF
+  after_script:
+    - nix copy --to "file://$CI_PROJECT_DIR/.nix-cache" "$CI_PROJECT_DIR/.nix-profile" 2>/dev/null || true
+    - nix flake archive --to "file://$CI_PROJECT_DIR/.nix-cache" || true
+  cache:
+    - key: { files: [flake.lock] }
+      paths: [.nix-cache/]
+    - key: { files: [go.sum] }
+      paths: [.go-mod-cache/]
+
+# --- verify ---------------------------------------------------------------
+
+lint:
+  extends: .nix
+  stage: verify
+  script:
+    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make lint
+
+test:
+  extends: .nix
+  stage: verify
+  script:
+    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make test
+
+# --- build ----------------------------------------------------------------
+
+nix-build:
+  extends: .nix
+  stage: build
+  script:
+    - nix build --print-build-logs
+    - ./result/bin/gitlab version
+  after_script:
+    - nix copy --to "file://$CI_PROJECT_DIR/.nix-cache" ./result || true
+    - nix flake archive --to "file://$CI_PROJECT_DIR/.nix-cache" || true
+
+cross-compile:
+  extends: .nix
+  stage: build
+  script:
+    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make cross-compile
+    - cp scripts/install.sh dist/gitlab-install.sh
+    # Assets are named explicitly, never globbed (C6.4).
+    - (cd dist && sha256sum gitlab-darwin-arm64 gitlab-linux-amd64 > SHA256SUMS)
+  artifacts:
+    paths: [dist/]
+    expire_in: 1 week
+
+# --- release (tags only) --------------------------------------------------
+
+upload:
+  stage: release
+  image: golang:1.23@sha256:60deed95d3888cc5e4d9ff8a10c54e5edc008c6ae3fba6187be6fb592e19e8c0
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+  needs: [cross-compile, nix-build]
+  script:
+    - BASE="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/gitlab/${CI_COMMIT_TAG}"
+    - |
+      for f in gitlab-darwin-arm64 gitlab-linux-amd64 gitlab-install.sh SHA256SUMS; do
+        curl --fail --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file "dist/$f" "$BASE/$f"
+      done
+    - echo "GITLAB_VERSION=$CI_COMMIT_TAG" >> release.env
+  artifacts:
+    reports:
+      dotenv: release.env
+
+release:
+  stage: release
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+  needs: [upload]
+  image: registry.gitlab.com/gitlab-org/release-cli:latest@sha256:3f52d526f48e8d10625c722fa6d6423ee82aadeae1b1aa91f07b62551d96dacf
+  script:
+    - printf '%s\n' "$CI_COMMIT_TAG_MESSAGE" > RELEASE_NOTES.md
+    - test -s RELEASE_NOTES.md || echo "Release $CI_COMMIT_TAG" > RELEASE_NOTES.md
+  release:
+    tag_name: '$CI_COMMIT_TAG'
+    description: 'RELEASE_NOTES.md'
+    assets:
+      links:
+        # direct_asset_path is the stable tail of
+        #   <project>/-/releases/permalink/latest/downloads/<path>
+        # that scripts/install.sh fetches; keep the spelling fixed.
+        - name: 'gitlab-install.sh'
+          url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/gitlab/$GITLAB_VERSION/gitlab-install.sh'
+          direct_asset_path: '/gitlab-install.sh'
+        - name: 'gitlab-linux-amd64'
+          url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/gitlab/$GITLAB_VERSION/gitlab-linux-amd64'
+          direct_asset_path: '/gitlab-linux-amd64'
+        - name: 'gitlab-darwin-arm64'
+          url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/gitlab/$GITLAB_VERSION/gitlab-darwin-arm64'
+          direct_asset_path: '/gitlab-darwin-arm64'
+        - name: 'SHA256SUMS'
+          url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/gitlab/$GITLAB_VERSION/SHA256SUMS'
+          direct_asset_path: '/SHA256SUMS'

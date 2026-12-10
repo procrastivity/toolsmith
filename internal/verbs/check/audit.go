@@ -15,6 +15,7 @@ import (
 
 	toolsmith "github.com/procrastivity/toolsmith"
 	toolmanifest "github.com/procrastivity/toolsmith/internal/manifest"
+	"gopkg.in/yaml.v3"
 )
 
 // Finding is one reported condition: a clause tag ("C1.1", "C3.4", ...)
@@ -63,6 +64,9 @@ type auditor struct {
 	repo     string
 	findings []Finding
 	notes    []string
+
+	gitlabParsed bool
+	gitlabNode   *yaml.Node
 }
 
 func (a *auditor) find(clause, message string) {
@@ -158,7 +162,8 @@ var ciCGOPattern = regexp.MustCompile(`CGO_ENABLED(=|: *)["']?0\b`)
 
 // cgoEnabled reproduces the oracle's C1.1 Makefile/flake.nix checks (port
 // spec §4.1 step 2), then extends them to CI (step-37, CONTRACT.md C1.1's
-// widened marker). "CI" means .github/workflows/ci.yml: C6.5 names
+// widened marker). "CI" means .github/workflows/ci.yml or .gitlab-ci.yml
+// (T42): C6.5 names
 // ci.yml as CI and says CI never publishes, while release.yml is the
 // release workflow (C6.4) and builds through `make cross-compile`, which
 // the Makefile sub-check above already covers.
@@ -191,6 +196,32 @@ func (a *auditor) cgoEnabled() {
 			a.find("C1.1", "ci.yml does not set CGO_ENABLED=0")
 		}
 	}
+	// GitLab (T42): the same rule, the same pattern, over the one file
+	// that holds the whole pipeline. A tree with both forges gets both
+	// audits (D4).
+	if a.auditsGitLab() {
+		doc := a.gitlabDoc()
+		if !ciCGOPattern.Match(a.read(gitlabCI)) && (doc == nil || !gitlabSetsCGO(doc)) {
+			a.find("C1.1", ".gitlab-ci.yml does not set CGO_ENABLED=0")
+		}
+	}
+}
+
+// gitlabCI is the GitLab pipeline file (T42: CI and the release
+// pipeline in one file).
+const gitlabCI = ".gitlab-ci.yml"
+
+// auditsGitHub and auditsGitLab implement forge detection (D4, parity
+// divergence D10): audit each forge whose files exist. GitLab alone is
+// audited only when .github/workflows/ is absent and .gitlab-ci.yml is
+// present. A tree with neither falls through to the GitHub audit, so its
+// findings and wording stay what they were before GitLab support.
+func (a *auditor) auditsGitHub() bool {
+	return a.isDir(filepath.Join(".github", "workflows")) || !a.isFile(gitlabCI)
+}
+
+func (a *auditor) auditsGitLab() bool {
+	return a.isFile(gitlabCI)
 }
 
 // flakeAndEnvrc reproduces the oracle's C1.6 checks (port spec §4.1
@@ -407,6 +438,16 @@ var cliffTagPattern = regexp.MustCompile(
 		`|"\^v\[0-9\]\+\\\\\.\[0-9\]\+\\\\\.\[0-9\]\+\$"` +
 		`|'\^v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$')`)
 
+// cliffLegacyPattern is the one spelling cliffTagPattern accepts only
+// while the repo has no bin-v* tags (T42, D9 as amended).
+var cliffLegacyPattern = regexp.MustCompile(`(?m)^[ \t]*tag_pattern *= *"v\[0-9\]\*"`)
+
+// cliffLegacyFinding is the C6.2 message for the legacy pattern when the
+// repo has bin-v* tags. The pattern is a regex, so it matches inside
+// bin-v0.1.3 and git-cliff spans every earlier release in one set of
+// notes (the xmr release-notes bug, step-38).
+const cliffLegacyFinding = `cliff.toml tag_pattern "v[0-9]*" also matches this repo's bin-v tags, so release notes span every earlier release; use the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$`
+
 // cliffPatternFinding is the C6.2 message for a rejected tag_pattern.
 const cliffPatternFinding = `cliff.toml tag_pattern is neither "v[0-9]*" nor the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$`
 
@@ -438,9 +479,22 @@ func (a *auditor) tagNamespace() {
 		a.find("C6.2", "no cliff.toml (no tag_pattern for git describe --match to agree with)")
 		return
 	}
-	if !cliffTagPattern.Match(a.read("cliff.toml")) {
+	cliff := a.read("cliff.toml")
+	switch {
+	case !cliffTagPattern.Match(cliff):
 		a.find("C6.2", cliffPatternFinding)
+	case cliffLegacyPattern.Match(cliff) && a.hasBinTags():
+		a.find("C6.2", cliffLegacyFinding)
 	}
+}
+
+// hasBinTags reports whether the audited directory's git repo has any
+// bin-v* tag (T39's promote-stable tags). Not a git repo, no git binary,
+// or no tags all read as false: the D9 tolerance then holds, and no
+// finding or error comes out of it.
+func (a *auditor) hasBinTags() bool {
+	out, err := exec.Command("git", "-C", a.repo, "tag", "--list", "bin-v*").Output()
+	return err == nil && len(bytes.TrimSpace(out)) > 0
 }
 
 // changelogTracked reproduces the oracle's C6.3 CHANGELOG.md check (port
@@ -475,11 +529,22 @@ var usesLinePattern = regexp.MustCompile(`^\s*-? *uses:`)
 // checked against (port spec §4.1 step 8).
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// workflows reproduces the oracle's C6.5 workflow checks (port spec §4.1
-// step 8): `for wf in ci.yml release.yml`, in that order, each
+// workflows audits each forge whose files exist (D4, parity divergence
+// D10).
+func (a *auditor) workflows() {
+	if a.auditsGitHub() {
+		a.githubWorkflows()
+	}
+	if a.auditsGitLab() {
+		a.gitlabPipeline()
+	}
+}
+
+// githubWorkflows reproduces the oracle's C6.5 workflow checks (port spec
+// §4.1 step 8): `for wf in ci.yml release.yml`, in that order, each
 // independently checked for nix-develop framing and then walked
 // line-by-line for SHA-pinning.
-func (a *auditor) workflows() {
+func (a *auditor) githubWorkflows() {
 	for _, wf := range []string{"ci.yml", "release.yml"} {
 		rel := filepath.Join(".github", "workflows", wf)
 		if !a.isFile(rel) {
@@ -492,6 +557,218 @@ func (a *auditor) workflows() {
 		}
 		a.findings = append(a.findings, shaPinFindings(wf, data)...)
 	}
+}
+
+// gitlabMakeCmd finds `make` in command position: first on the line, or
+// right after a shell separator, subshell paren, or `then`/`do`/`else`
+// keyword. `nix develop … --command make x` does not match, because that
+// make follows `--command `, so a match means a make that nothing frames.
+var gitlabMakeCmd = regexp.MustCompile(`(?:^|[;&|(]\s*|\b(?:then|do|else)\s+)make(?:\s|$)`)
+
+// gitlabFramed finds `nix develop`, any flags (T42 allows `--profile
+// <path>`), then `--command`.
+var gitlabFramed = regexp.MustCompile(`\bnix develop\b[^#]*\s--command\b`)
+
+// gitlabFramedStart is the same framing, anchored at the start of a line.
+// A line that starts this way runs everything after it inside the dev
+// shell (`nix develop … --command bash -c '… && make x'`), so such a line
+// is accepted as a whole.
+var gitlabFramedStart = regexp.MustCompile(`^nix develop\b[^#]*\s--command\b`)
+
+// gitlabScriptKeys are the keys whose values are shell, in any job or
+// hidden template.
+var gitlabScriptKeys = map[string]bool{"script": true, "before_script": true, "after_script": true}
+
+// gitlabDoc parses .gitlab-ci.yml once. A nil result means the file is
+// not YAML.
+func (a *auditor) gitlabDoc() *yaml.Node {
+	if !a.gitlabParsed {
+		a.gitlabParsed = true
+		var doc yaml.Node
+		if err := yaml.Unmarshal(a.read(gitlabCI), &doc); err == nil {
+			a.gitlabNode = &doc
+		}
+	}
+	return a.gitlabNode
+}
+
+func resolveAlias(n *yaml.Node) *yaml.Node {
+	for n != nil && n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	return n
+}
+
+// gitlabPipeline audits .gitlab-ci.yml's C6.5 rules (T42). It reads the
+// YAML, so a script written as a scalar, a quoted item, a flow sequence,
+// an alias or a merge key is seen like any other. The framing test is per
+// shell line, not per job: the decoded `script`, `before_script` and
+// `after_script` values are split into lines (a `\` + newline continuation
+// is joined first), and every line that runs `make` must be a
+// `nix develop … --command` line. A line that starts with that framing is
+// accepted whole, since the rest of it runs in the dev shell. The file
+// must also frame at least one command. There is no job model (`extends`
+// and `!reference` stay unresolved, and `!reference` items are skipped).
+// The publish-job rule is read, not checked (C6.5), so nothing here looks
+// at rules. Invalid YAML gets one finding and nothing else.
+func (a *auditor) gitlabPipeline() {
+	doc := a.gitlabDoc()
+	if doc == nil {
+		a.find("C6.5", ".gitlab-ci.yml is not valid YAML; framing and image pins not checked")
+		return
+	}
+	seen := map[string]bool{}
+	report := func(msg string) {
+		if !seen[msg] {
+			seen[msg] = true
+			a.find("C6.5", msg)
+		}
+	}
+	framedAny := false
+	checkLines := func(s string) {
+		s = strings.ReplaceAll(s, "\\\r\n", " ")
+		s = strings.ReplaceAll(s, "\\\n", " ")
+		for _, line := range strings.Split(s, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if gitlabFramed.MatchString(line) {
+				framedAny = true
+			}
+			if gitlabFramedStart.MatchString(line) {
+				continue
+			}
+			if gitlabMakeCmd.MatchString(line) {
+				report(fmt.Sprintf(".gitlab-ci.yml: make not run through 'nix develop … --command': %s", line))
+			}
+		}
+	}
+	// visited bounds the alias walk: yaml.v3 accepts an anchor that
+	// contains its own alias, and a fan-out of aliases grows as 2^n. A node
+	// is read once, however many aliases reach it.
+	visited := map[*yaml.Node]bool{}
+	var scripts func(n *yaml.Node)
+	scripts = func(n *yaml.Node) {
+		n = resolveAlias(n)
+		if n == nil || visited[n] {
+			return
+		}
+		visited[n] = true
+		switch {
+		case n.Tag == "!reference":
+		case n.Kind == yaml.ScalarNode:
+			checkLines(n.Value)
+		case n.Kind == yaml.SequenceNode:
+			for _, c := range n.Content {
+				scripts(c)
+			}
+		}
+	}
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		switch n.Kind {
+		case yaml.DocumentNode, yaml.SequenceNode:
+			for _, c := range n.Content {
+				walk(c)
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k, v := n.Content[i], n.Content[i+1]
+				switch {
+				case gitlabScriptKeys[k.Value] && resolveAlias(v).Kind != yaml.MappingNode:
+					scripts(v)
+				case k.Value == "image":
+					a.imageFinding(v, report)
+				default:
+					walk(v)
+				}
+			}
+		}
+	}
+	walk(doc)
+	if !framedAny {
+		report(".gitlab-ci.yml does not run through 'nix develop … --command'")
+	}
+}
+
+// imageDigestPattern is a full sha256 digest after the image name.
+var imageDigestPattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}\b`)
+
+// imageFinding reports an `image:` value not pinned by digest (T42).
+// image: takes two shapes: a scalar, and a mapping whose name: is the
+// reference (`image: {name: …, entrypoint: …}`). Either may be an alias.
+func (a *auditor) imageFinding(v *yaml.Node, report func(string)) {
+	v = resolveAlias(v)
+	ref := ""
+	switch v.Kind {
+	case yaml.ScalarNode:
+		ref = v.Value
+	case yaml.MappingNode:
+		for j := 0; j+1 < len(v.Content); j += 2 {
+			if v.Content[j].Value == "name" {
+				if nv := resolveAlias(v.Content[j+1]); nv.Kind == yaml.ScalarNode {
+					ref = nv.Value
+				}
+			}
+		}
+	}
+	if !imageDigestPattern.MatchString(ref) {
+		if ref == "" {
+			ref = "(empty)"
+		}
+		report(fmt.Sprintf(".gitlab-ci.yml: image not pinned by @sha256: digest: %s", ref))
+	}
+}
+
+// gitlabSetsCGO reports CGO_ENABLED = 0 in a `variables:` mapping (the
+// top-level one or a job's), in the scalar form or the expanded
+// `{value: "0"}` form. The line pattern finds every other spelling.
+func gitlabSetsCGO(doc *yaml.Node) bool {
+	zero := func(v *yaml.Node) bool {
+		v = resolveAlias(v)
+		if v.Kind == yaml.MappingNode {
+			for j := 0; j+1 < len(v.Content); j += 2 {
+				if v.Content[j].Value == "value" {
+					v = resolveAlias(v.Content[j+1])
+					break
+				}
+			}
+		}
+		return v.Kind == yaml.ScalarNode && v.Value == "0"
+	}
+	visited := map[*yaml.Node]bool{} // see gitlabPipeline: aliases can cycle
+	var walk func(n *yaml.Node) bool
+	walk = func(n *yaml.Node) bool {
+		if visited[n] {
+			return false
+		}
+		visited[n] = true
+		switch n.Kind {
+		case yaml.DocumentNode, yaml.SequenceNode:
+			for _, c := range n.Content {
+				if walk(c) {
+					return true
+				}
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k, v := n.Content[i], resolveAlias(n.Content[i+1])
+				if k.Value == "variables" && v.Kind == yaml.MappingNode {
+					for j := 0; j+1 < len(v.Content); j += 2 {
+						if v.Content[j].Value == "CGO_ENABLED" && zero(v.Content[j+1]) {
+							return true
+						}
+					}
+				}
+				if walk(v) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(doc)
 }
 
 // shaPinFindings reproduces the oracle's per-line string surgery over

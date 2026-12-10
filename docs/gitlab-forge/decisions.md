@@ -400,3 +400,58 @@ the push, so a failed push prunes nothing.
   placeholder left, and its pipeline passes the v1.8 audits as Stage 5 will
   write them (`CGO_ENABLED`, `make` framing, image digests, tag-only
   publish jobs, named assets).
+
+## Stage 5: how `check` audits GitLab
+
+Stage 5 implements D4 and the step-38 audit in
+`internal/verbs/check/audit.go`.
+
+- **Forge detection.** The GitHub audit runs unless `.gitlab-ci.yml`
+  exists and `.github/workflows/` does not. The GitLab audit runs when
+  `.gitlab-ci.yml` exists. So a GitLab-only tree gets none of the "no
+  `.github/workflows/ci.yml`" findings, both files give both audits (GitHub
+  findings first), and a tree with neither keeps today's findings.
+- **C1.1.** `CGO_ENABLED=0` (or `CGO_ENABLED: "0"`) anywhere in
+  `.gitlab-ci.yml`, the same pattern as the GitHub CI file, or a
+  `variables:` mapping (top level or in a job) whose `CGO_ENABLED` is `0`
+  or `{value: "0"}`.
+- **C6.5 framing.** The YAML is parsed, and the test is per shell line,
+  not per job. The decoded values of `script`, `before_script` and
+  `after_script` (a scalar, or a sequence of scalars, in any mapping;
+  aliases followed, `!reference` items skipped, merge keys work because
+  the template mapping is walked where it is defined) are split into
+  lines after `\` + newline continuations are joined. Every line that
+  runs `make` in command position (first on the line, or after `;`, `&`,
+  `|`, `(`, `then`, `do` or `else`) must be a `nix develop … --command`
+  line, with any flags between `develop` and `--command`, so
+  `nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make lint`
+  passes. A line that starts with that framing is accepted whole: what
+  follows runs in the dev shell, so `nix develop --command bash -c 'cd x
+  && make y'` passes. The cost is that
+  `nix develop --command true && make y` also passes. The file must frame
+  at least one command this way. There is no job model: `extends` and
+  `!reference` stay unresolved. `nix build` lines are not framed (as on
+  GitHub). A reported line is the decoded line, without its `- `. xy and
+  xmr both pass.
+- **C6.5 images.** Every `image:` key is read, as a scalar or as a mapping
+  whose `name:` is the reference; either may be an alias. It must contain
+  `@sha256:` and 64 hex digits. `services:` images are not read.
+- **Invalid YAML.** The framing and image audits report one finding
+  (`.gitlab-ci.yml is not valid YAML; framing and image pins not
+  checked`) and nothing else. C1.1 falls back to the line pattern.
+- **Not audited.** The publish-job rule is read, not checked, so no
+  `rules:` text is inspected. xmr's bare `if: '$CI_COMMIT_TAG'` therefore
+  passes `check` (finding 3 stands). The corpus fixture `gitlab` uses xy's
+  tag rule instead.
+- **Tags for the C6.2 legacy-pattern audit.** `git -C <dir> tag --list
+  'bin-v*'`, run in the checked directory. A non-git directory, a missing
+  `git`, or no tags all read as "no `bin-v*` tags" and give no finding. The
+  tags are read from whatever git repo contains the directory, as the
+  C6.3 check already does. Only the exact legacy line `tag_pattern =
+  "v[0-9]*"` is reported; the finding says the pattern also matches the
+  repo's `bin-v` tags, that release notes then span every earlier release,
+  and names the fix. This is independent of the forge.
+- **Goldens.** The `gitlab` corpus fixture is a real tree (with `dot-`
+  names, as the others). The tag cases are probes that run `git init` and
+  tag at test time. The parity doc needs no change: D9 and D10 already
+  say what is built.
