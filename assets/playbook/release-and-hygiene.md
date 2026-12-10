@@ -693,9 +693,12 @@ own audit (T17). When you audit a tool, list the ones it lacks:
      `nix.conf`: it still says `true`.
   3. Change the key prefix to `nix-v2-` in `primary-key` and
      `restore-prefixes-first-match`.
-  4. Add a step after the cache that fails with an `::error::` when
-     `hit == 'true'` and `restored-key == ''`.
-  5. Delete the old `nix-*` entries with `gh cache delete`.
+  4. Give the cache step an `id`. Add a step after it that fails with an
+     `::error::` when `steps.<id>.outputs.hit == 'true'` and
+     `steps.<id>.outputs.restored-key == ''`.
+  5. List the old entries with `gh cache list --key nix-<os>-` (keys with
+     no `v2`). Delete each with `gh cache delete <key>`. Do not use
+     `--all`: it also deletes the Go caches.
 
   Advisory only;
 - a GitHub `release.yml` tag filter of `v[0-9]*`: a hand-pushed

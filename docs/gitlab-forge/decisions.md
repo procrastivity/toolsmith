@@ -677,7 +677,8 @@ For GitHub, `ci.yml` gets two caches, both SHA-pinned:
   only the shared toolchain paths; the rest it builds as before.)
   `gc-max-store-size-linux: 5G` trims only an overgrown store.
   `continue-on-error: true`, so a cache problem cannot fail a job whose
-  real work passed (the same reason as `diagnostic-endpoint: ""`).
+  real work passed (the same reason as `diagnostic-endpoint: ""`). A bad
+  restore still stops the job; see below.
 - **Go:** `actions/cache/restore` and `actions/cache/save` v6.1.0
   (`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`) for `~/.cache/go-build` and
   `~/go/pkg/mod`, keyed on `go.sum`, in the `check` job and each
@@ -733,9 +734,10 @@ exception: see the end of this section.
 - **The action hides the failure.** It catches the tar error, logs
   `Failed to restore` as a warning, and ends as a success. The `hit`
   output is `true` and `restored-key` is empty. `continue-on-error` is not
-  the reason the step stays green. On an exact key hit the action never
-  saves again, so a bad entry stays until `flake.nix` or `flake.lock`
-  changes.
+  the reason the step stays green. A bad entry stays until someone deletes
+  it. After a lock change, the new key falls back to it by prefix, the
+  restore fails, and the job stops. The job then skips the save, so
+  nothing replaces the entry.
 - **Fix.** Four parts, in `ci.yml` and the skeleton's `ci.yml`:
   - The installer gets `extra-conf: auto-optimise-store = false`. Nix
     reads it from `nix.custom.conf`, which `nix.conf` includes last.
@@ -746,8 +748,10 @@ exception: see the end of this section.
   - The key prefix is `nix-v2-`, so no entry from an optimised store can
     match.
   - A step after the cache action stops the job with an error when
-    `hit` is `true` and `restored-key` is empty. It names the key to
-    delete with `gh cache delete`. It does not try to recover: the Nix
+    `hit` is `true` and `restored-key` is empty. After an exact hit
+    (`hit-primary-key`), it names the key for `gh cache delete`. After a
+    prefix hit, it says to list `nix-v2-` entries with `gh cache list
+    --key` and delete the newest. It does not try to recover: the Nix
     binaries live in the store, so a bad restore cannot be undone
     in the job.
 - **Compatibility.** `cache-nix-action` lists

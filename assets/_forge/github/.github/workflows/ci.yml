@@ -53,13 +53,14 @@ jobs:
           if [ "$(nix config show auto-optimise-store)" = false ]; then
             echo "usable=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::auto-optimise-store is on; the Nix store cache is skipped."
+            echo "::warning::auto-optimise-store is not false; the Nix store cache is skipped."
             echo "usable=false" >> "$GITHUB_OUTPUT"
           fi
       - id: nix-cache
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         if: steps.nix-links.outputs.usable == 'true'
-        # A cache problem must never fail a job whose real work passed.
+        # A cache service error must not fail the job. The step below
+        # stops it on a bad restore.
         continue-on-error: true
         with:
           primary-key: nix-v2-${{ runner.os }}-check-${{ hashFiles('flake.nix', 'flake.lock') }}
@@ -71,7 +72,11 @@ jobs:
       # with a hit and no restored key. Stop: the store is half there.
       - if: steps.nix-cache.outputs.hit == 'true' && steps.nix-cache.outputs.restored-key == ''
         run: |
-          echo "::error::The Nix cache restore failed for key ${{ steps.nix-cache.outputs.primary-key }}. Delete the entry with: gh cache delete <key>"
+          if [ "${{ steps.nix-cache.outputs.hit-primary-key }}" = true ]; then
+            echo "::error::The Nix cache restore failed. Delete the entry: gh cache delete ${{ steps.nix-cache.outputs.primary-key }}"
+          else
+            echo "::error::The Nix cache restore failed. Run gh cache list --key nix-v2-${{ runner.os }}-check- and delete the newest entry it lists with gh cache delete <key>."
+          fi
           exit 1
       - id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -119,13 +124,14 @@ jobs:
           if [ "$(nix config show auto-optimise-store)" = false ]; then
             echo "usable=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::auto-optimise-store is on; the Nix store cache is skipped."
+            echo "::warning::auto-optimise-store is not false; the Nix store cache is skipped."
             echo "usable=false" >> "$GITHUB_OUTPUT"
           fi
       - id: nix-cache
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         if: steps.nix-links.outputs.usable == 'true'
-        # A cache problem must never fail a job whose real work passed.
+        # A cache service error must not fail the job. The step below
+        # stops it on a bad restore.
         continue-on-error: true
         with:
           # Restores the check job's entry and never saves: only `check`
@@ -138,7 +144,11 @@ jobs:
       # with a hit and no restored key. Stop: the store is half there.
       - if: steps.nix-cache.outputs.hit == 'true' && steps.nix-cache.outputs.restored-key == ''
         run: |
-          echo "::error::The Nix cache restore failed for key ${{ steps.nix-cache.outputs.primary-key }}. Delete the entry with: gh cache delete <key>"
+          if [ "${{ steps.nix-cache.outputs.hit-primary-key }}" = true ]; then
+            echo "::error::The Nix cache restore failed. Delete the entry: gh cache delete ${{ steps.nix-cache.outputs.primary-key }}"
+          else
+            echo "::error::The Nix cache restore failed. Run gh cache list --key nix-v2-${{ runner.os }}-check- and delete the newest entry it lists with gh cache delete <key>."
+          fi
           exit 1
       - run: nix build
 
@@ -173,13 +183,14 @@ jobs:
           if [ "$(nix config show auto-optimise-store)" = false ]; then
             echo "usable=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::auto-optimise-store is on; the Nix store cache is skipped."
+            echo "::warning::auto-optimise-store is not false; the Nix store cache is skipped."
             echo "usable=false" >> "$GITHUB_OUTPUT"
           fi
       - id: nix-cache
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         if: steps.nix-links.outputs.usable == 'true'
-        # A cache problem must never fail a job whose real work passed.
+        # A cache service error must not fail the job. The step below
+        # stops it on a bad restore.
         continue-on-error: true
         with:
           # Restores the check job's entry and never saves: only `check`
@@ -192,7 +203,11 @@ jobs:
       # with a hit and no restored key. Stop: the store is half there.
       - if: steps.nix-cache.outputs.hit == 'true' && steps.nix-cache.outputs.restored-key == ''
         run: |
-          echo "::error::The Nix cache restore failed for key ${{ steps.nix-cache.outputs.primary-key }}. Delete the entry with: gh cache delete <key>"
+          if [ "${{ steps.nix-cache.outputs.hit-primary-key }}" = true ]; then
+            echo "::error::The Nix cache restore failed. Delete the entry: gh cache delete ${{ steps.nix-cache.outputs.primary-key }}"
+          else
+            echo "::error::The Nix cache restore failed. Run gh cache list --key nix-v2-${{ runner.os }}-check- and delete the newest entry it lists with gh cache delete <key>."
+          fi
           exit 1
       - id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
