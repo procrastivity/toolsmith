@@ -120,7 +120,10 @@ func gitTestEnv(root string) []string {
 	// the cases see.
 	var base []string
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=") {
+		// CI_ and GITLAB_CI: a GitLab job exports the real CI_SERVER_FQDN, which
+		// the script prefers over the fixture's CI_SERVER_HOST.
+		if strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=") ||
+			strings.HasPrefix(kv, "CI_") || strings.HasPrefix(kv, "GITLAB_CI=") {
 			continue
 		}
 		base = append(base, kv)

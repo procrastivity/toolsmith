@@ -43,6 +43,9 @@ func TestResolveInPermissionErrors(t *testing.T) {
 		// even when CI runs this test suite as root; do not skip that case.
 		if os.Geteuid() == 0 {
 			cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
+			// A private temp parent (a CI job's nix-shell directory is 0700)
+			// would stop the unprivileged child before it runs.
+			allowTraversal(t, prefix)
 		}
 		out, err := cmd.CombinedOutput()
 		t.Logf("permission test: %s", out)
@@ -84,5 +87,26 @@ func TestResolveInRejectsFIFO(t *testing.T) {
 	}
 	if _, err := asset.ResolveIn(root, runtimeName); !errors.Is(err, fs.ErrInvalid) {
 		t.Fatalf("FIFO: %v, want invalid without attempting a blocking read", err)
+	}
+}
+
+// allowTraversal adds search permission for others on every parent of dir that
+// lacks it, so an unprivileged child can reach dir. It restores each mode on
+// cleanup.
+func allowTraversal(t *testing.T, dir string) {
+	t.Helper()
+	for p := filepath.Dir(dir); p != filepath.Dir(p); p = filepath.Dir(p) {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mode := info.Mode().Perm()
+		if mode&0o001 != 0 {
+			continue
+		}
+		if err := os.Chmod(p, mode|0o001); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(p, mode) })
 	}
 }
