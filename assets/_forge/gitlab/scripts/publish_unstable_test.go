@@ -277,11 +277,14 @@ fi
 case "$url" in
 */packages\?*)
 	ver=$(printf '%s' "$url" | sed -n 's/.*package_version=\([^&]*\).*/\1/p')
+	pp=$(printf '%s' "$url" | sed -n 's/.*per_page=\([0-9]*\).*/\1/p')
+	page=$(printf '%s' "$url" | sed -n 's/.*[?&]page=\([0-9]*\).*/\1/p')
 	up=$(cat "$REG/uploaded.log" 2>/dev/null || true)
-	jq -c --arg up "$up" --arg ver "$ver" '
+	jq -c --arg up "$up" --arg ver "$ver" --argjson pp "${pp:-100}" --argjson page "${page:-1}" '
 		([$up | split("\n")[] | select(length > 0) | split(" ") |
 			{id: 9000, name: .[0], version: .[1], created_at: "2099-01-01T00:00:00Z"}] | unique) + .
-		| [.[] | select($ver == "" or .version == $ver)]' "$REG/packages.json"
+		| [.[] | select($ver == "" or .version == $ver)]
+		| .[($page - 1) * $pp : $page * $pp]' "$REG/packages.json"
 	;;
 *) cp "dist/${url##*/}" "$out" ;;
 esac
@@ -408,7 +411,9 @@ func TestPublishUnstablePublishesAndPrunes(t *testing.T) {
 	// The branch is a fast-forward of nothing: a root commit whose SOURCE
 	// records the built commit (so the next run's gate stops) and whose flake
 	// and README point at this build in this project.
-	show := func(file string) string { return git(t, f.env, f.work, "--git-dir", f.origin, "show", "unstable:"+file) }
+	show := func(file string) string {
+		return git(t, f.env, f.work, "--git-dir", f.origin, "show", "unstable:"+file)
+	}
 	if source := show("SOURCE"); !strings.HasPrefix(source, "toolname "+f.rev+"\n") || !strings.Contains(source, "release "+version) {
 		t.Errorf("unstable SOURCE = %q, want it to record %s and %s", source, f.rev, version)
 	}
@@ -603,5 +608,117 @@ func TestPublishUnstableRejectsBadKeep(t *testing.T) {
 				t.Errorf("the registry was called before the keep check")
 			}
 		})
+	}
+}
+
+// The prune reads every page of the package list, so a registry with more
+// than one page of builds still ends at KEEP versions, and KEEP may be larger
+// than a page.
+func TestPublishUnstablePrunesAcrossPages(t *testing.T) {
+	var pkgs []string
+	// 105 old builds, newest first: ids 105..1.
+	for i := 105; i >= 1; i-- {
+		pkgs = append(pkgs, fmt.Sprintf(`{"id":%d,"name":"%s","version":"unstable-2026%04d0000-aaaaaaa","created_at":"2026-01-01T00:%02d:%02dZ"}`, i, fakePackage, i, i/60, i%60))
+	}
+	for _, tt := range []struct {
+		keep        string
+		wantDeleted int
+		wantOldest  string
+	}{
+		{"", 96, "1"},   // 106 versions with the new one, newest 10 stay
+		{"101", 5, "1"}, // KEEP beyond one page of 100
+		{"200", 0, ""},  // nothing to prune
+	} {
+		t.Run("keep="+tt.keep, func(t *testing.T) {
+			f := newPublishFixture(t, "["+strings.Join(pkgs, ",")+"]")
+			out, err := f.run(t, f.ciEnv("TOOLNAME_UNSTABLE_KEEP="+tt.keep))
+			if err != nil {
+				t.Fatalf("publish-unstable: %v\n%s", err, out)
+			}
+			deleted := f.lines(t, "deleted.log")
+			if len(deleted) != tt.wantDeleted {
+				t.Fatalf("deleted %d versions, want %d:\n%s", len(deleted), tt.wantDeleted, strings.Join(deleted, " "))
+			}
+			if tt.wantDeleted > 0 && deleted[len(deleted)-1] != tt.wantOldest {
+				t.Errorf("last deleted = %s, want the oldest, %s", deleted[len(deleted)-1], tt.wantOldest)
+			}
+			if !strings.Contains(strings.Join(f.lines(t, "curl.log"), "\n"), "&page=2") {
+				t.Errorf("the prune never asked for page 2")
+			}
+		})
+	}
+}
+
+// A server that keeps its port (CI_SERVER_FQDN is host:port) must keep it in
+// the push URL, the README's install ref and the project path.
+func TestPublishUnstableKeepsTheServerPort(t *testing.T) {
+	f := newPublishFixture(t, `[]`)
+	out, err := f.run(t, f.ciEnv("CI_SERVER_FQDN=gitlab.example.com:8443",
+		"GIT_CONFIG_VALUE_0=https://unstable:tok-secret@gitlab.example.com:8443/grp/sub/toolname.git"))
+	if err != nil {
+		t.Fatalf("publish-unstable: %v\n%s", err, out)
+	}
+	readme := git(t, f.env, f.work, "--git-dir", f.origin, "show", "unstable:README.md")
+	if !strings.Contains(readme, "'git+https://gitlab.example.com:8443/grp/sub/toolname?ref=unstable'") {
+		t.Errorf("unstable README lacks the ref with the port:\n%s", readme)
+	}
+}
+
+// A dry run reads an https origin's port, which is the web port, and drops an
+// ssh origin's, which is not.
+func TestPublishUnstableDryRunOriginPort(t *testing.T) {
+	for _, tt := range []struct{ origin, want string }{
+		{"https://deploy@gitlab.example.com:8443/grp/sub/toolname.git", "gitlab.example.com:8443/grp/sub/toolname"},
+		{"ssh://git@gitlab.example.com:2222/grp/sub/toolname.git", "gitlab.example.com/grp/sub/toolname"},
+		{"git@gitlab.example.com:grp/sub/toolname.git", "gitlab.example.com/grp/sub/toolname"},
+	} {
+		t.Run(tt.origin, func(t *testing.T) {
+			f := newPublishFixture(t, `[]`)
+			git(t, f.env, f.work, "remote", "set-url", "--push", "origin", tt.origin)
+			out, err := f.run(t, append(f.env,
+				"PATH="+f.fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"), "REG="+f.reg), "--dry-run")
+			if err != nil {
+				t.Fatalf("publish-unstable --dry-run: %v\n%s", err, out)
+			}
+			readme, err := os.ReadFile(filepath.Join(f.work, "dist", "unstable-flake", "README.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(readme), "'git+https://"+tt.want+"?ref=unstable'") {
+				t.Errorf("README lacks the ref for %s:\n%s", tt.want, readme)
+			}
+		})
+	}
+}
+
+// The push can land and its reply be lost. The branch then names the new
+// build, so the upload must stay: deleting it would break what `unstable`
+// installs. The fake git does the real push, then reports failure.
+func TestPublishUnstableLostReplyKeepsTheUpload(t *testing.T) {
+	f := newPublishFixture(t, `[]`)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeExecutable(t, filepath.Join(f.fakeBin, "git"), `#!/bin/sh
+if [ "$1" = push ]; then
+	`+realGit+` "$@" || exit $?
+	echo "fatal: the remote end hung up unexpectedly" >&2
+	exit 128
+fi
+exec `+realGit+` "$@"
+`)
+	out, err := f.run(t, f.ciEnv())
+	if err == nil {
+		t.Fatalf("publish-unstable succeeded though its push reported failure:\n%s", out)
+	}
+	if !f.unstableBranch(t) {
+		t.Errorf("the push did not land")
+	}
+	if !strings.Contains(out, "keeping the package version "+fakeVersion+f.rev[:7]) {
+		t.Errorf("output lacks the keep notice:\n%s", out)
+	}
+	if deleted := f.lines(t, "deleted.log"); len(deleted) != 0 {
+		t.Errorf("deleted %v though the branch names the build", deleted)
 	}
 }

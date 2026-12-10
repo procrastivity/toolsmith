@@ -141,8 +141,11 @@ fi
 # alias). A dry run needs it only for the README text, so it falls back to a
 # placeholder; publishing never gets here without the CI variables.
 REPO_PATH=""
-if [[ -n "${CI_SERVER_HOST:-}" && -n "${CI_PROJECT_PATH:-}" ]]; then
-	REPO_PATH=${CI_SERVER_HOST}/${CI_PROJECT_PATH}
+# CI_SERVER_FQDN (GitLab 16.10 and later) keeps a non-default port; the host
+# alone would drop it from every URL below.
+SERVER=${CI_SERVER_FQDN:-${CI_SERVER_HOST:-}}
+if [[ -n "$SERVER" && -n "${CI_PROJECT_PATH:-}" ]]; then
+	REPO_PATH=${SERVER}/${CI_PROJECT_PATH}
 else
 	ORIGIN_URL=$(git remote get-url --push origin 2>/dev/null || true)
 	ORIGIN_HOST=""
@@ -151,7 +154,8 @@ else
 		ORIGIN_HOST=${BASH_REMATCH[2]}
 		ORIGIN_PATH=${BASH_REMATCH[4]}
 	elif [[ "$ORIGIN_URL" =~ ^https://([^/@]+@)?([^/:]+)(:[0-9]+)?/(.+)$ ]]; then
-		ORIGIN_HOST=${BASH_REMATCH[2]}
+		# An https port is the web port and stays; an ssh port (above) does not.
+		ORIGIN_HOST=${BASH_REMATCH[2]}${BASH_REMATCH[3]}
 		ORIGIN_PATH=${BASH_REMATCH[4]}
 	elif [[ "$ORIGIN_URL" =~ ^([^/@:]+@)?([^/:]+):([^/].*)$ ]]; then
 		ORIGIN_HOST=${BASH_REMATCH[2]}
@@ -366,7 +370,7 @@ COMMIT=$(bf_commit_tree "$WORK/flake" "$PARENT" \
 # A plain push: it succeeds only as a fast-forward. The runner's own checkout
 # token cannot push, so this uses the project access token. GitLab redacts a
 # masked variable from the job log.
-PUSH_URL="https://${BRANCH}:${TOOLNAME_UNSTABLE_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+PUSH_URL="https://${BRANCH}:${TOOLNAME_UNSTABLE_TOKEN}@${SERVER}/${CI_PROJECT_PATH}.git"
 git push --no-follow-tags "$PUSH_URL" "${COMMIT}:refs/heads/${BRANCH}"
 PUSHED=1
 echo "${BRANCH} now installs ${PROJECT} ${STAMP} (${COMMIT:0:7})"
@@ -374,13 +378,20 @@ echo "${BRANCH} now installs ${PROJECT} ${STAMP} (${COMMIT:0:7})"
 # --- 7. Prune ---
 
 prune() {
-	local ids id
-	# Newest first; the first page of 100 is every version a run can have
-	# above KEEP, because each run prunes down to KEEP.
-	ids=$(curl -fsS --header "PRIVATE-TOKEN: ${TOOLNAME_UNSTABLE_TOKEN}" \
-		"${API}/packages?package_type=generic&package_name=${PACKAGE}&order_by=created_at&sort=desc&per_page=100" |
-		jq -r --arg name "$PACKAGE" --arg prefix "$TAG_PREFIX" --argjson keep "$KEEP" \
-			'[.[] | select(.name == $name and (.version | startswith($prefix)))] | .[$keep:] | .[].id') || return 1
+	local ids id all="" chunk n page=1 per_page=100
+	# The API answers newest first across pages. Read every page (a short
+	# page is the last), so KEEP has no upper limit. The page cap only stops
+	# a server that ignores page= from looping for ever.
+	while ((page <= 100)); do
+		chunk=$(curl -fsS --header "PRIVATE-TOKEN: ${TOOLNAME_UNSTABLE_TOKEN}" \
+			"${API}/packages?package_type=generic&package_name=${PACKAGE}&order_by=created_at&sort=desc&per_page=${per_page}&page=${page}") || return 1
+		n=$(jq length <<<"$chunk") || return 1
+		all+=$(jq -r --arg name "$PACKAGE" --arg prefix "$TAG_PREFIX" \
+			'.[] | select(.name == $name and (.version | startswith($prefix))) | .id' <<<"$chunk")$'\n' || return 1
+		((n >= per_page)) || break
+		page=$((page + 1))
+	done
+	ids=$(awk -v keep="$KEEP" 'NF && ++seen > keep' <<<"$all")
 	for id in $ids; do
 		echo "Deleting old ${PACKAGE} package ${id}"
 		curl -fsS -X DELETE --header "PRIVATE-TOKEN: ${TOOLNAME_UNSTABLE_TOKEN}" "${API}/packages/${id}" >/dev/null || return 1
