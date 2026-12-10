@@ -224,3 +224,47 @@ Stages 2–8 (skeleton split, GitLab overlay, `new --forge`, `check` for
 GitLab, reverse backports from xy, docs and playbook, dogfood on the
 self-hosted instance) live in the wip Matter, not here. Each Stage adds
 a section to this file when it forces a choice the contract does not say.
+
+## Stage 5 — how `check` audits GitLab
+
+Stage 5 implements D4 and the step-38 audit in
+`internal/verbs/check/audit.go`.
+
+- **Forge detection.** The GitHub audit runs unless `.gitlab-ci.yml`
+  exists and `.github/workflows/` does not. The GitLab audit runs when
+  `.gitlab-ci.yml` exists. So a GitLab-only tree gets none of the "no
+  `.github/workflows/ci.yml`" findings, both files give both audits (GitHub
+  findings first), and a tree with neither keeps today's findings.
+- **C1.1.** `CGO_ENABLED=0` (or `CGO_ENABLED: "0"`) anywhere in
+  `.gitlab-ci.yml`, the same pattern as the GitHub CI file.
+- **C6.5 framing.** The test is per line, not per job. Every non-comment
+  line that runs `make` in command position (first on the line, or after
+  `;`, `&`, `|` or `(`) must be a `nix develop … --command` line, with any
+  flags between `develop` and `--command`, so
+  `nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make lint`
+  passes. The file must also frame at least one command this way. A job
+  model (`extends`, anchors, `!reference`) would add code for no gain: all
+  script lines stay visible as lines. Two limits: `make` inside
+  `bash -c '…'` is not seen, and `nix build` lines are not framed (as on
+  GitHub). xy and xmr both pass.
+- **C6.5 images.** The YAML is parsed (`gopkg.in/yaml.v3` is already a
+  dependency) and every `image:` key is read, as a scalar or as a mapping
+  whose `name:` is the reference. It must contain `@sha256:` and 64 hex
+  digits. A file that is not valid YAML gets one finding instead of a
+  silent pass. `services:` images are not read.
+- **Not audited.** The publish-job rule is read, not checked, so no
+  `rules:` text is inspected. xmr's bare `if: '$CI_COMMIT_TAG'` therefore
+  passes `check` (finding 3 stands). The corpus fixture `gitlab` uses xy's
+  tag rule instead.
+- **Tags for the C6.2 legacy-pattern audit.** `git -C <dir> tag --list
+  'bin-v*'`, run in the checked directory. A non-git directory, a missing
+  `git`, or no tags all read as "no `bin-v*` tags" and give no finding. The
+  tags are read from whatever git repo contains the directory, as the
+  C6.3 check already does. Only the exact legacy line `tag_pattern =
+  "v[0-9]*"` is reported; the finding says the pattern also matches the
+  repo's `bin-v` tags, that release notes then span every earlier release,
+  and names the fix. This is independent of the forge.
+- **Goldens.** The `gitlab` corpus fixture is a real tree (with `dot-`
+  names, as the others). The tag cases are probes that run `git init` and
+  tag at test time. The parity doc needs no change: D9 and D10 already
+  say what is built.

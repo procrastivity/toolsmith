@@ -1,0 +1,2 @@
+C6.2: cliff.toml tag_pattern "v[0-9]*" also matches this repo's bin-v tags, so release notes span every earlier release; use the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$
+exit=1

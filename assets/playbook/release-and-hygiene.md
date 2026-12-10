@@ -312,8 +312,10 @@ the ones it lacks:
   `--assets-dir` dry run, and the stale-branch refusal and tag cleanup in
   `contrib/release`;
 - no unstable track (`contrib/publish-unstable` and `unstable.yml`);
-- an unanchored cliff `tag_pattern` (the legacy `v[0-9]*`): `check` still
-  accepts it, but it lets `bin-` tags widen the release notes, silently;
+- an unanchored cliff `tag_pattern` (the legacy `v[0-9]*`): it lets
+  `bin-` tags widen the release notes, silently. `check` reports it under
+  C6.2 when the repo has `bin-v*` tags, and still accepts it when the repo
+  has none. Fix it with `^v[0-9]+\.[0-9]+\.[0-9]+$`;
 - installer steps without `diagnostic-endpoint: ""`: the installer's
   post-job diagnostics upload can time out and fail a job whose real
   work passed;

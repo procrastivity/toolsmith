@@ -1,0 +1,2 @@
+C1.1: .gitlab-ci.yml does not set CGO_ENABLED=0
+exit=1

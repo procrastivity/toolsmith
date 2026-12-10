@@ -15,6 +15,7 @@ import (
 
 	toolsmith "github.com/procrastivity/toolsmith"
 	toolmanifest "github.com/procrastivity/toolsmith/internal/manifest"
+	"gopkg.in/yaml.v3"
 )
 
 // Finding is one reported condition: a clause tag ("C1.1", "C3.4", ...)
@@ -191,6 +192,31 @@ func (a *auditor) cgoEnabled() {
 			a.find("C1.1", "ci.yml does not set CGO_ENABLED=0")
 		}
 	}
+	// GitLab (T42): the same rule, the same pattern, over the one file
+	// that holds the whole pipeline. A tree with both forges gets both
+	// audits (D4).
+	if a.auditsGitLab() {
+		if !ciCGOPattern.Match(a.read(gitlabCI)) {
+			a.find("C1.1", ".gitlab-ci.yml does not set CGO_ENABLED=0")
+		}
+	}
+}
+
+// gitlabCI is the GitLab pipeline file (T42: CI and the release
+// pipeline in one file).
+const gitlabCI = ".gitlab-ci.yml"
+
+// auditsGitHub and auditsGitLab implement forge detection (D4, parity
+// divergence D10): audit each forge whose files exist. GitLab alone is
+// audited only when .github/workflows/ is absent and .gitlab-ci.yml is
+// present. A tree with neither falls through to the GitHub audit, so its
+// findings and wording stay what they were before GitLab support.
+func (a *auditor) auditsGitHub() bool {
+	return a.isDir(filepath.Join(".github", "workflows")) || !a.isFile(gitlabCI)
+}
+
+func (a *auditor) auditsGitLab() bool {
+	return a.isFile(gitlabCI)
 }
 
 // flakeAndEnvrc reproduces the oracle's C1.6 checks (port spec §4.1
@@ -407,6 +433,16 @@ var cliffTagPattern = regexp.MustCompile(
 		`|"\^v\[0-9\]\+\\\\\.\[0-9\]\+\\\\\.\[0-9\]\+\$"` +
 		`|'\^v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$')`)
 
+// cliffLegacyPattern is the one spelling cliffTagPattern accepts only
+// while the repo has no bin-v* tags (T42, D9 as amended).
+var cliffLegacyPattern = regexp.MustCompile(`tag_pattern *= *"v\[0-9\]\*"`)
+
+// cliffLegacyFinding is the C6.2 message for the legacy pattern when the
+// repo has bin-v* tags. The pattern is a regex, so it matches inside
+// bin-v0.1.3 and git-cliff spans every earlier release in one set of
+// notes (the xmr release-notes bug, step-38).
+const cliffLegacyFinding = `cliff.toml tag_pattern "v[0-9]*" also matches this repo's bin-v tags, so release notes span every earlier release; use the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$`
+
 // cliffPatternFinding is the C6.2 message for a rejected tag_pattern.
 const cliffPatternFinding = `cliff.toml tag_pattern is neither "v[0-9]*" nor the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$`
 
@@ -438,9 +474,22 @@ func (a *auditor) tagNamespace() {
 		a.find("C6.2", "no cliff.toml (no tag_pattern for git describe --match to agree with)")
 		return
 	}
-	if !cliffTagPattern.Match(a.read("cliff.toml")) {
+	cliff := a.read("cliff.toml")
+	switch {
+	case !cliffTagPattern.Match(cliff):
 		a.find("C6.2", cliffPatternFinding)
+	case cliffLegacyPattern.Match(cliff) && a.hasBinTags():
+		a.find("C6.2", cliffLegacyFinding)
 	}
+}
+
+// hasBinTags reports whether the audited directory's git repo has any
+// bin-v* tag (T39's promote-stable tags). Not a git repo, no git binary,
+// or no tags all read as false: the D9 tolerance then holds, and no
+// finding or error comes out of it.
+func (a *auditor) hasBinTags() bool {
+	out, err := exec.Command("git", "-C", a.repo, "tag", "--list", "bin-v*").Output()
+	return err == nil && len(bytes.TrimSpace(out)) > 0
 }
 
 // changelogTracked reproduces the oracle's C6.3 CHANGELOG.md check (port
@@ -480,6 +529,15 @@ var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // independently checked for nix-develop framing and then walked
 // line-by-line for SHA-pinning.
 func (a *auditor) workflows() {
+	if a.auditsGitHub() {
+		a.githubWorkflows()
+	}
+	if a.auditsGitLab() {
+		a.gitlabPipeline()
+	}
+}
+
+func (a *auditor) githubWorkflows() {
 	for _, wf := range []string{"ci.yml", "release.yml"} {
 		rel := filepath.Join(".github", "workflows", wf)
 		if !a.isFile(rel) {
@@ -492,6 +550,94 @@ func (a *auditor) workflows() {
 		}
 		a.findings = append(a.findings, shaPinFindings(wf, data)...)
 	}
+}
+
+// gitlabMakeCmd finds `make` in command position: first on the line, or
+// right after a shell separator or subshell paren. `nix develop … --command
+// make x` does not match, because that make follows `--command `, so a
+// match means a make that nothing frames.
+var gitlabMakeCmd = regexp.MustCompile(`(?:^|[;&|(]\s*)make(?:\s|$)`)
+
+// gitlabFramed finds `nix develop`, any flags (T42 allows `--profile
+// <path>`), then `--command`.
+var gitlabFramed = regexp.MustCompile(`\bnix develop\b[^#]*\s--command\b`)
+
+// gitlabPipeline audits .gitlab-ci.yml's C6.5 rules (T42). The framing
+// test is per line, not per job: every non-comment line that runs `make`
+// must run it through `nix develop … --command`, and the file must frame
+// at least one command that way. Per line is robust without a job model
+// (extends, anchors and !reference all leave script lines intact) and is
+// the same grain as the GitHub audit's per-line SHA test. The publish-job
+// rule is read, not checked (C6.5), so nothing here looks at rules.
+func (a *auditor) gitlabPipeline() {
+	data := a.read(gitlabCI)
+	scanner := bufio.NewScanner(bytes.NewReader(data))
+	framedAny := false
+	for scanner.Scan() {
+		trimmed := strings.TrimSpace(scanner.Text())
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		cmd := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
+		if gitlabFramed.MatchString(cmd) {
+			framedAny = true
+		}
+		if gitlabMakeCmd.MatchString(cmd) {
+			a.find("C6.5", fmt.Sprintf(".gitlab-ci.yml: make not run through 'nix develop … --command': %s", trimmed))
+		}
+	}
+	if !framedAny {
+		a.find("C6.5", ".gitlab-ci.yml does not run through 'nix develop … --command'")
+	}
+	a.imageDigestFindings(data)
+}
+
+// imageDigestPattern is a full sha256 digest after the image name.
+var imageDigestPattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}\b`)
+
+// imageDigestFindings reports every `image:` not pinned by digest (T42).
+// It reads the YAML, not lines, because image: takes two shapes: a scalar,
+// and a mapping whose name: is the reference (`image: {name: …,
+// entrypoint: …}`). A file that is not YAML cannot be checked, which is
+// itself a finding rather than a silent pass.
+func (a *auditor) imageDigestFindings(data []byte) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		a.find("C6.5", ".gitlab-ci.yml is not valid YAML; image pins not checked")
+		return
+	}
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		switch n.Kind {
+		case yaml.DocumentNode, yaml.SequenceNode:
+			for _, c := range n.Content {
+				walk(c)
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k, v := n.Content[i], n.Content[i+1]
+				if k.Value != "image" {
+					walk(v)
+					continue
+				}
+				ref := ""
+				switch v.Kind {
+				case yaml.ScalarNode:
+					ref = v.Value
+				case yaml.MappingNode:
+					for j := 0; j+1 < len(v.Content); j += 2 {
+						if v.Content[j].Value == "name" {
+							ref = v.Content[j+1].Value
+						}
+					}
+				}
+				if !imageDigestPattern.MatchString(ref) {
+					a.find("C6.5", fmt.Sprintf(".gitlab-ci.yml: image not pinned by @sha256: digest: %s", ref))
+				}
+			}
+		}
+	}
+	walk(&doc)
 }
 
 // shaPinFindings reproduces the oracle's per-line string surgery over

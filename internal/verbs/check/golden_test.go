@@ -325,7 +325,7 @@ func checkCases(t *testing.T) []checkCase {
 	t.Helper()
 	var cases []checkCase
 
-	for _, name := range []string{"wip", "duo", "ste9", "toolsmith"} {
+	for _, name := range []string{"wip", "duo", "ste9", "toolsmith", "gitlab"} {
 		exitStr := strings.TrimSpace(readCorpusFile(t, name, "manifest.exit"))
 		exit, err := strconv.Atoi(exitStr)
 		if err != nil {
@@ -427,7 +427,116 @@ func checkCases(t *testing.T) []checkCase {
 		},
 	})
 
+	// Stage 5 of gitlab-forge (T42, parity divergence D10 and D9 as
+	// amended): the GitLab audits, forge detection, and the legacy
+	// tag_pattern audit. Each probe starts from the conformant corpus
+	// fixture and breaks one thing.
+	gitlabProbe := func(name string, setup func(t *testing.T, dir string), invariant func(t *testing.T, stdout string)) {
+		cases = append(cases, checkCase{
+			name:           name,
+			setup:          func(t *testing.T, dir string) { copyGitlabFixture(t, dir); setup(t, dir) },
+			tool:           "gitlab",
+			manifestStdout: manifestJSONLiteral,
+			manifestExit:   0,
+			invariant:      invariant,
+		})
+	}
+	wantLines := func(want ...string) func(t *testing.T, stdout string) {
+		return func(t *testing.T, stdout string) {
+			t.Helper()
+			var got []string
+			for _, l := range strings.Split(stdout, "\n") {
+				if findingLine.MatchString(l) {
+					got = append(got, l)
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("findings = %q, want %q", got, want)
+			}
+		}
+	}
+	gitlabProbe("probe-gitlab-cgo", func(t *testing.T, dir string) {
+		replaceInFile(t, dir, ".gitlab-ci.yml", "  CGO_ENABLED: \"0\"\n", "")
+	}, wantLines("C1.1: .gitlab-ci.yml does not set CGO_ENABLED=0"))
+	gitlabProbe("probe-gitlab-framing", func(t *testing.T, dir string) {
+		replaceInFile(t, dir, ".gitlab-ci.yml",
+			`    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make test`, "    - make test")
+	}, wantLines("C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': - make test"))
+	gitlabProbe("probe-gitlab-image", func(t *testing.T, dir string) {
+		replaceInFile(t, dir, ".gitlab-ci.yml", "image: golang:1.23@sha256:60deed95d3888cc5e4d9ff8a10c54e5edc008c6ae3fba6187be6fb592e19e8c0",
+			"image: golang:1.23")
+		replaceInFile(t, dir, ".gitlab-ci.yml", "image: registry.gitlab.com/gitlab-org/release-cli:latest@sha256:3f52d526f48e8d10625c722fa6d6423ee82aadeae1b1aa91f07b62551d96dacf",
+			"image:\n    name: registry.gitlab.com/gitlab-org/release-cli:latest\n    entrypoint: [\"\"]")
+	}, wantLines(
+		"C6.5: .gitlab-ci.yml: image not pinned by @sha256: digest: golang:1.23",
+		"C6.5: .gitlab-ci.yml: image not pinned by @sha256: digest: registry.gitlab.com/gitlab-org/release-cli:latest"))
+	gitlabProbe("probe-gitlab-legacy-bin-tags", func(t *testing.T, dir string) {
+		legacyCliff(t, dir)
+		gitTags(t, dir, "v0.1.0", "bin-v0.1.0")
+	}, wantLines(`C6.2: cliff.toml tag_pattern "v[0-9]*" also matches this repo's bin-v tags, so release notes span every earlier release; use the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$`))
+	gitlabProbe("probe-gitlab-legacy-no-bin-tags", func(t *testing.T, dir string) {
+		legacyCliff(t, dir)
+		gitTags(t, dir, "v0.1.0")
+	}, wantLines())
+	gitlabProbe("probe-gitlab-legacy-not-git", legacyCliff, wantLines())
+	gitlabProbe("probe-both-forges", func(t *testing.T, dir string) {
+		// A GitHub ci.yml that is wrong in its own way, beside the
+		// conformant .gitlab-ci.yml: D4 audits each forge whose files
+		// exist, so the GitHub findings appear and the GitLab file adds none.
+		mustWriteFile(t, dir, ".github/workflows/ci.yml", "name: ci\njobs:\n  build:\n    steps:\n      - uses: actions/checkout@v4\n")
+	}, wantLines(
+		"C1.1: ci.yml does not set CGO_ENABLED=0",
+		"C6.5: ci.yml does not run through 'nix develop --command'",
+		"C6.5: ci.yml: action not SHA-pinned: - uses: actions/checkout@v4",
+		"C6.5: no .github/workflows/release.yml"))
+	gitlabProbe("probe-both-forges-gitlab-wrong", func(t *testing.T, dir string) {
+		// The mirror image: both forges present, GitHub clean, GitLab
+		// broken. The GitLab findings come after the GitHub ones.
+		mustWriteFile(t, dir, ".github/workflows/ci.yml", "name: ci\njobs:\n  build:\n    steps:\n      - run: CGO_ENABLED=0 nix develop --command true\n      - uses: actions/checkout@"+probeSHA+"\n")
+		mustWriteFile(t, dir, ".github/workflows/release.yml", "name: release\njobs:\n  build:\n    steps:\n      - run: nix develop --command true\n")
+		replaceInFile(t, dir, ".gitlab-ci.yml", "  CGO_ENABLED: \"0\"\n", "")
+	}, wantLines("C1.1: .gitlab-ci.yml does not set CGO_ENABLED=0"))
+
 	return cases
+}
+
+// copyGitlabFixture materializes the conformant GitLab corpus tree.
+func copyGitlabFixture(t *testing.T, dir string) {
+	t.Helper()
+	copyFixture(t, filepath.Join(repoRootDir(), "internal", "verbs", "check", "testdata", "corpus", "gitlab", "repo"), dir)
+}
+
+func replaceInFile(t *testing.T, dir, rel, old, repl string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), old) {
+		t.Fatalf("%s does not contain %q", rel, old)
+	}
+	mustWriteFile(t, dir, rel, strings.Replace(string(data), old, repl, 1))
+}
+
+// legacyCliff swaps the fixture's anchored tag_pattern for the legacy
+// unanchored one (D9).
+func legacyCliff(t *testing.T, dir string) {
+	t.Helper()
+	replaceInFile(t, dir, "cliff.toml", `tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"`, `tag_pattern = "v[0-9]*"`)
+}
+
+// gitTags makes dir a git repo with one commit and the given lightweight
+// tags, so the C6.2 audit has a clone's tags to read. Tags are created at
+// test time: a fixture cannot carry .git.
+func gitTags(t *testing.T, dir string, tags ...string) {
+	t.Helper()
+	env := hermeticEnv(t, nil)
+	runGit(t, dir, env, "init", "-q")
+	runGit(t, dir, env, "add", "-A")
+	runGit(t, dir, env, "commit", "-q", "-m", "fixture", "--no-gpg-sign")
+	for _, tag := range tags {
+		runGit(t, dir, env, "tag", tag)
+	}
 }
 
 // manifestJSONLiteral is a compact, contract-conformant manifest document:
