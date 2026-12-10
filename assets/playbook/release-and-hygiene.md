@@ -724,9 +724,10 @@ own audit (T17). When you audit a tool, list the ones it lacks:
   calls `contrib/promote-stable --wait 1800` at once, so a failed
   `release.yml` or tag pipeline shows only when the 30-minute asset poll
   times out; `--unstable` starts the run and exits. Backport the run
-  lookup (with the id floor taken before the push), the run block, the watch (`gh run watch --exit-status`, or the
-  `glab ci get` poll on GitLab), the `--no-watch` flag, the Ctrl-C message
-  and the short `--wait` after a run that passed. Keep the fallback to the
+  lookup (with the id floor taken before the push), the run block, the
+  watch (`gh run watch --exit-status`, or the `glab ci get` poll on
+  GitLab), the `--no-watch` flag, the Ctrl-C message and the short `--wait`
+  after a run that passed. Keep the fallback to the
   asset poll when `gh` or `glab` is missing or not logged in;
 - a `contrib/promote-stable` readiness probe that uses HEAD (`curl -fsILo`,
   or `curl -fsSLI` in the older inline kit), or asset downloads with no

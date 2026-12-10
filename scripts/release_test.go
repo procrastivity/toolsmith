@@ -65,7 +65,7 @@ func newReleaseRepo(t *testing.T) *releaseRepo {
 		writeExecutable(t, filepath.Join(bin, cli), cliShim)
 	}
 	r.env = append(gitTestEnv(root), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"SHIM_STATE="+r.state, "RELEASE_LOOKUP_TRIES=3", "RELEASE_LOOKUP_DELAY=0", "RELEASE_WATCH_INTERVAL=0")
+		"SHIM_STATE="+r.state, "SHIM_ORIGIN="+r.origin, "RELEASE_LOOKUP_TRIES=3", "RELEASE_LOOKUP_DELAY=0", "RELEASE_WATCH_INTERVAL=0")
 	git(t, r.env, root, "init", "-q", "--bare", "-b", "main", r.origin)
 	git(t, r.env, root, "init", "-q", "-b", "main", r.work)
 	git(t, r.env, r.work, "remote", "add", "origin", r.origin)
@@ -296,11 +296,13 @@ func TestReleaseExplicitTagMustBePlain(t *testing.T) {
 // so the script's own filter runs against real-shaped JSON. It then exits
 // with KEY.rc (default 0). A key with no files and no .rc exits 1, like a
 // CLI that is not logged in. KEY.sleep makes the call wait first, so a test
-// can interrupt it.
+// can interrupt it. Each call also records the tags origin has at that
+// moment in $SHIM_STATE/origin-tags, to show what came before the push.
 const cliShim = `#!/bin/sh
 d="$SHIM_STATE"
 key="$1-$2"
 echo "$(basename "$0") $*" >> "$d/calls"
+echo "$key $(git --git-dir="$SHIM_ORIGIN" tag --list | tr '\n' ' ')" >> "$d/origin-tags"
 n=$(cat "$d/$key.count" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$d/$key.count"
@@ -352,6 +354,19 @@ func (r *releaseRepo) shimSleep(key, secs string) { r.t.Helper(); r.shimFile(key
 func (r *releaseRepo) calls() string {
 	b, _ := os.ReadFile(filepath.Join(r.state, "calls"))
 	return string(b)
+}
+
+// originTagsAtCalls returns, for each shim call of key, the tags origin had
+// when it was made.
+func (r *releaseRepo) originTagsAtCalls(key string) []string {
+	b, _ := os.ReadFile(filepath.Join(r.state, "origin-tags"))
+	var out []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(l, key+" "); ok {
+			out = append(out, strings.TrimSpace(rest))
+		}
+	}
+	return out
 }
 
 func (r *releaseRepo) promoteLog() string {
@@ -524,9 +539,34 @@ func TestReleaseWatchSuccess(t *testing.T) {
 	if f.cli == "gh" {
 		wantContains(t, calls, "run watch 4242 --exit-status --compact --interval 15")
 	}
-	// The floor query comes first, before the lookup.
-	if n := strings.Count(calls, f.cli+" "+strings.SplitN(f.listKey, "-", 2)[0]+" list"); n < 2 {
-		t.Errorf("want a floor query and a lookup, got %d list calls:\n%s", n, calls)
+	// The floor query comes first, before the tag exists on origin; the
+	// lookup comes after the push.
+	at := r.originTagsAtCalls(f.listKey)
+	if len(at) < 2 {
+		t.Fatalf("want a floor query and a lookup, got %d list calls:\n%s", len(at), calls)
+	}
+	if at[0] != "" {
+		t.Errorf("the floor was taken after the tag push (origin had %q)", at[0])
+	}
+	if at[len(at)-1] != "v0.0.1" {
+		t.Errorf("the lookup ran before the tag push (origin had %q)", at[len(at)-1])
+	}
+}
+
+// With no earlier run (the first release of a new tool) the floor query
+// prints nothing, the floor is 0, and the first run is found.
+func TestReleaseWatchWithNoEarlierRun(t *testing.T) {
+	f := currentForge(t)
+	r := stableRepo(t, f)
+	r.shim(f.listKey, "[]\n", f.runs(4242))
+	f.watchPass(r)
+	out, code := r.release("--patch")
+	if code != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", code, out)
+	}
+	wantContains(t, out, f.blockTitle+"v0.0.1)", "4242")
+	if got := r.promoteLog(); got != "--wait 120 v0.0.1" {
+		t.Errorf("promote-stable ran as %q, want %q", got, "--wait 120 v0.0.1")
 	}
 }
 
@@ -871,9 +911,27 @@ func TestReleaseUnstableLookupFlags(t *testing.T) {
 		t.Fatalf("exit %d, want 0:\n%s", code, out)
 	}
 	if f.cli == "gh" {
-		wantContains(t, r.calls(), "run list --workflow unstable.yml --event workflow_dispatch --branch main")
+		wantContains(t, r.calls(), "run list --workflow unstable.yml --limit 1", "run list --workflow unstable.yml --event workflow_dispatch --branch main")
 	} else {
-		wantContains(t, r.calls(), "ci list --ref main")
+		wantContains(t, r.calls(), "ci list --per-page 1", "ci list --ref main")
+	}
+}
+
+// Ctrl-C during the floor query, before the run is started, must not say a
+// run keeps going: nothing has started.
+func TestReleaseUnstableInterruptBeforeDispatch(t *testing.T) {
+	f := currentForge(t)
+	needJQ(t)
+	r := newReleaseRepo(t)
+	r.shim(f.dispatchKey, f.dispatchOut)
+	r.shim(f.listKey, f.runs(4100))
+	r.shimSleep(f.listKey, "30")
+	out, _ := r.interrupt(func(string) bool {
+		return strings.Contains(r.calls(), " list ")
+	}, "--unstable")
+	wantAbsent(t, out, "keeps going", "Stopped watching")
+	if strings.Contains(r.calls(), f.cli+" "+strings.ReplaceAll(f.dispatchKey, "-", " ")) {
+		t.Errorf("the run was started after Ctrl-C:\n%s", r.calls())
 	}
 }
 

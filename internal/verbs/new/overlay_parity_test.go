@@ -181,6 +181,15 @@ func TestReleaseSharedRegions(t *testing.T) {
 	}
 }
 
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 // copyTree copies the files under src into dst, keeping each file's mode.
 func copyTree(t *testing.T, src, dst string) {
 	t.Helper()
@@ -230,7 +239,11 @@ func TestGitLabOverlayScriptsRun(t *testing.T) {
 	copyTree(t, assetPath(skeletonPrefix, "scripts"), filepath.Join(root, "scripts"))
 	copyTree(t, assetPath(forgePrefix, "gitlab", "contrib"), filepath.Join(root, "contrib"))
 	copyTree(t, assetPath(forgePrefix, "gitlab", "scripts"), filepath.Join(root, "scripts"))
-	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module gitlaboverlay\n\ngo 1.22\n"), 0o644); err != nil {
+	goMod := regexp.MustCompile(`(?m)^go [0-9.]+$`).FindString(readFile(t, filepath.Join("..", "..", "..", "go.mod")))
+	if goMod == "" {
+		t.Fatal("the repo's go.mod has no go directive")
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module gitlaboverlay\n\n"+goMod+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(goBin, "test", "-count=1", "./scripts/")
