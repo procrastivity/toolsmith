@@ -118,7 +118,7 @@ func TestCheck_FindingsPath(t *testing.T) {
 		"C1.6: no .envrc\n" +
 		"C2.1: no .golangci.yml\n" +
 		"C3.1: cannot run the manifest verb (need go, go.mod, and cmd/<tool>)\n" +
-		"C6.2: Makefile git describe lacks --match 'v[0-9]*'\n" +
+		"C6.2: Makefile git describe lacks --match 'v[0-9]*' (or the pair --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*')\n" +
 		"C6.2: no cliff.toml (no tag_pattern for git describe --match to agree with)\n" +
 		"C6.5: no .github/workflows/ci.yml\n" +
 		"C6.5: no .github/workflows/release.yml\n" +

@@ -71,7 +71,7 @@ func TestAudit_MultipleCmdEntries(t *testing.T) {
 // Makefile" under C1.1.
 func TestAudit_TagNamespace(t *testing.T) {
 	noCliff := Finding{"C6.2", "no cliff.toml (no tag_pattern for git describe --match to agree with)"}
-	badMakefile := Finding{"C6.2", "Makefile git describe lacks --match 'v[0-9]*'"}
+	badMakefile := Finding{"C6.2", describeFinding}
 	badCliff := Finding{"C6.2", cliffPatternFinding}
 
 	tests := []struct {
@@ -129,6 +129,50 @@ func TestAudit_TagNamespace(t *testing.T) {
 			makefile:  strPtr("\tgit describe --match 'v[0-9]*'\n"),
 			cliffToml: strPtr(`tag_pattern = "v[0-9]*"` + "\n"),
 			want:      nil,
+		},
+		{
+			name:      "strict pair: no findings",
+			makefile:  strPtr("\tgit describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --dirty\n"),
+			cliffToml: strPtr(`tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"` + "\n"),
+			want:      nil,
+		},
+		{
+			name:      "strict pair, exclude first: no findings",
+			makefile:  strPtr("\tgit describe --exclude 'v*[!0-9.]*' --match 'v[0-9]*.[0-9]*.[0-9]*'\n"),
+			cliffToml: strPtr(`tag_pattern = "v[0-9]*"` + "\n"),
+			want:      nil,
+		},
+		{
+			// --always only changes the untagged stamp (sha, not dev); the
+			// namespace is what C6.2 guards (D11).
+			name:      "strict pair with --always: no findings",
+			makefile:  strPtr("\tgit describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --always\n"),
+			cliffToml: strPtr(`tag_pattern = "v[0-9]*"` + "\n"),
+			want:      nil,
+		},
+		{
+			name:      "strict glob without its exclude: finding (rc tags would match)",
+			makefile:  strPtr("\tgit describe --match 'v[0-9]*.[0-9]*.[0-9]*'\n"),
+			cliffToml: strPtr(`tag_pattern = "v[0-9]*"` + "\n"),
+			want:      []Finding{badMakefile},
+		},
+		{
+			name:      "exclude without the strict glob: finding",
+			makefile:  strPtr("\tgit describe --exclude 'v*[!0-9.]*'\n"),
+			cliffToml: strPtr(`tag_pattern = "v[0-9]*"` + "\n"),
+			want:      []Finding{badMakefile},
+		},
+		{
+			name:      "malformed pair (exclude drops the dot): finding",
+			makefile:  strPtr("\tgit describe --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9]*'\n"),
+			cliffToml: strPtr(`tag_pattern = "v[0-9]*"` + "\n"),
+			want:      []Finding{badMakefile},
+		},
+		{
+			name:      "malformed pair (glob lacks a segment): finding",
+			makefile:  strPtr("\tgit describe --match 'v[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*'\n"),
+			cliffToml: strPtr(`tag_pattern = "v[0-9]*"` + "\n"),
+			want:      []Finding{badMakefile},
 		},
 		{
 			name:      "both present, neither conformant: two findings, Makefile then cliff.toml",
