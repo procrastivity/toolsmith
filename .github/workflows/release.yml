@@ -27,6 +27,10 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      # No Nix-store or Go cache here, by choice:
+      # these binaries are what users run, and a restored cache is
+      # input nothing verifies (cache-nix-action restores store paths without
+      # a signature check). A cold release costs a few minutes, once per tag.
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
           # An empty endpoint turns off the installer's diagnostics upload.
