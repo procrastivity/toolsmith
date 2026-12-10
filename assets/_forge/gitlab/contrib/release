@@ -91,13 +91,33 @@ PROMOTE_WAIT_AFTER_CI=${RELEASE_PROMOTE_WAIT:-120}
 RUN_ID=""
 RUN_URL=""
 INTERRUPT_HINT=""
+# The id of the newest run that existed before this script started its own;
+# a lookup accepts only a run with a greater id, so it never picks up an
+# older run of the same commit (a re-cut tag) or the same workflow. An id
+# does not depend on the clocks of this machine and the forge.
+FLOOR=""
+
+# take_floor COMMAND [ARG...] — set FLOOR from COMMAND, which prints the id
+# of the newest run, or nothing when there is none. Leaves FLOOR empty (so
+# lookup_run finds nothing) when COMMAND fails or prints anything else.
+take_floor() {
+	local out
+	FLOOR=""
+	out=$("$@" 2>/dev/null) || return 1
+	[[ -n "$out" ]] || out=0
+	[[ "$out" =~ ^[0-9]+$ ]] || return 1
+	FLOOR="$out"
+}
 
 # lookup_run COMMAND [ARG...] — run COMMAND, which prints "ID URL" for the
 # run or nothing, until it prints a run. A COMMAND that fails (not logged in,
 # no network) ends the lookup at once; an empty answer is retried, because a
-# run appears a few seconds after the push. Sets RUN_ID and RUN_URL.
+# run appears a few seconds after the push. Without a FLOOR there is nothing
+# to tell this script's run from an older one, so it finds nothing. Sets
+# RUN_ID and RUN_URL.
 lookup_run() {
 	local tries=1 out
+	[[ -n "$FLOOR" ]] || return 1
 	while :; do
 		out=$("$@" 2>/dev/null) || return 1
 		if [[ "$out" =~ ^([0-9]+)[[:space:]]+(https?://[^[:space:]]+)$ ]]; then
@@ -127,11 +147,11 @@ on_interrupt() {
 	exit 130
 }
 
-# watch_run ID — forge_watch with the Ctrl-C message. Returns 0 when the run
-# passed, 1 when it failed, 2 when the watch could not tell.
+# watch_run ID — forge_watch. Returns 0 when the run passed, 1 when it
+# failed, 2 when the watch could not tell. Callers arm the Ctrl-C message
+# (trap on_interrupt INT) before the run lookup, which can take a minute.
 watch_run() {
 	local rc=0
-	trap on_interrupt INT
 	forge_watch "$1" || rc=$?
 	trap - INT
 	return "$rc"
@@ -142,30 +162,44 @@ watch_run() {
 CLI=glab
 RELEASE_RUN="the release-tag pipeline"
 WATCH_INTERVAL=${RELEASE_WATCH_INTERVAL:-10}
+WATCH_TIMEOUT=${RELEASE_WATCH_TIMEOUT:-7200}
 
 # release_block_title TAG — the heading of the release run's block.
 release_block_title() {
 	echo "Release pipeline (tag pipeline on $1)"
 }
 
-# forge_lookup_tag SHA TAG — the pipeline the tag push started.
-forge_lookup_tag() {
-	glab ci list --sha "$1" --ref "$2" --per-page 1 -F json \
-		--jq '.[0] | select(. != null) | "\(.id) \(.web_url)"'
+# forge_newest_tag_run, forge_newest_unstable_run — the id of the newest
+# pipeline in the project now, or nothing (see take_floor). Pipeline ids
+# grow with time and glab ci list sorts the newest first.
+forge_newest_tag_run() {
+	glab ci list --per-page 1 -F json --jq '.[0].id // empty'
 }
 
-# forge_lookup_unstable START — the newest pipeline on main created at or
-# after START (UTC, to the second), for when glab ci run printed no id.
+forge_newest_unstable_run() {
+	glab ci list --per-page 1 -F json --jq '.[0].id // empty'
+}
+
+# forge_lookup_tag SHA TAG — the pipeline the tag push started: on the tag's
+# commit and ref, newer than FLOOR.
+forge_lookup_tag() {
+	glab ci list --sha "$1" --ref "$2" --per-page 5 -F json \
+		--jq "[.[] | select(.id > ${FLOOR})] | .[0] | select(. != null) | \"\\(.id) \\(.web_url)\""
+}
+
+# forge_lookup_unstable — the newest pipeline on main that is newer than
+# FLOOR, for when glab ci run printed no id.
 forge_lookup_unstable() {
 	glab ci list --ref main --per-page 5 -F json \
-		--jq "[.[] | select(.created_at[0:19] >= \"$1\")] | .[0] | select(. != null) | \"\\(.id) \\(.web_url)\""
+		--jq "[.[] | select(.id > ${FLOOR})] | .[0] | select(. != null) | \"\\(.id) \\(.web_url)\""
 }
 
 # forge_watch ID — wait for the pipeline. glab has no watch by id (glab ci
 # status --live takes a ref and follows the newest pipeline on it), so poll
 # the pipeline and print one line per change of status. Returns 0 when it
 # passed, 1 when it failed or was stopped, 2 when the watch could not tell
-# (glab keeps failing, or the pipeline waits for a person).
+# (glab keeps failing, the pipeline waits for a person, or it runs longer
+# than RELEASE_WATCH_TIMEOUT seconds).
 forge_watch() {
 	local status prev="" begin=$SECONDS failures=0
 	while :; do
@@ -183,11 +217,21 @@ forge_watch() {
 			case "$status" in
 			success) return 0 ;;
 			failed | canceled | skipped) return 1 ;;
-			manual) return 2 ;;
+			manual)
+				echo "note: the pipeline waits for a person (manual); not watching it" >&2
+				return 2
+				;;
 			esac
 		else
 			failures=$((failures + 1))
-			((failures < 3)) || return 2
+			if ((failures >= 3)); then
+				echo "note: glab failed three times in a row; not watching the pipeline" >&2
+				return 2
+			fi
+		fi
+		if ((SECONDS - begin >= WATCH_TIMEOUT)); then
+			echo "note: the pipeline was still ${prev:-unknown} after ${WATCH_TIMEOUT}s; not watching it any longer" >&2
+			return 2
 		fi
 		sleep "$WATCH_INTERVAL"
 	done
@@ -205,7 +249,7 @@ print_run_block() {
 # print_run_failure — the lines that follow a failed pipeline's error message.
 print_run_failure() {
 	echo "  web: ${RUN_URL}" >&2
-	echo "  log: ${CLI} ci get --pipeline-id ${RUN_ID} --status failed --with-job-details" >&2
+	echo "  jobs: ${CLI} ci get --pipeline-id ${RUN_ID} --status failed --with-job-details" >&2
 }
 
 # --- The unstable track: start its CI job, watch it, and stop ---
@@ -256,21 +300,29 @@ case "${1:-}" in
 	RUN_ARGS=(-b main --variables TOOLNAME_UNSTABLE:1)
 	[[ "$MODE" != --force-unstable ]] || RUN_ARGS+=(--variables TOOLNAME_UNSTABLE_FORCE:1)
 	[[ -z "$KEEP" ]] || RUN_ARGS+=(--variables "TOOLNAME_UNSTABLE_KEEP:${KEEP}")
-	START=$(date -u +%Y-%m-%dT%H:%M:%S)
-	# glab prints "Created pipeline (id: N), status: ..., ref: ..., weburl: URL".
-	DISPATCH_OUT=$(glab ci run "${RUN_ARGS[@]}")
 	# Display text only: turn origin into a web URL, or print a generic hint.
 	WEB_URL=$(web_url "$(git remote get-url origin 2>/dev/null || true)")
+	if [[ -n "$WEB_URL" ]]; then
+		INTERRUPT_HINT="  ${WEB_URL}/-/pipelines"
+	else
+		INTERRUPT_HINT="  (the Pipelines page of origin's project on GitLab)"
+	fi
+	if ((WATCH)); then
+		trap on_interrupt INT
+		take_floor forge_newest_unstable_run || true
+	fi
+	# glab prints "Created pipeline (id: N), status: ..., ref: ..., weburl: URL".
+	DISPATCH_OUT=$(glab ci run "${RUN_ARGS[@]}")
 	UNSTABLE_SHA=$(git rev-parse --short=7 refs/remotes/origin/main)
 	if ((WATCH)); then
-		if [[ "$DISPATCH_OUT" =~ Created\ pipeline\ \(id:\ ([0-9]+)\) ]]; then
+		if [[ "$DISPATCH_OUT" =~ [Cc]reated\ pipeline\ \(id:\ ([0-9]+)\) ]]; then
 			RUN_ID="${BASH_REMATCH[1]}"
 			RUN_URL="${WEB_URL:+${WEB_URL}/-/pipelines/${RUN_ID}}"
-			if [[ "$DISPATCH_OUT" =~ weburl:\ (https?://[^[:space:]]+) ]]; then
+			if [[ "$DISPATCH_OUT" =~ [Ww]eb[Uu][Rr][Ll]:\ (https?://[^[:space:]]+) ]]; then
 				RUN_URL="${BASH_REMATCH[1]}"
 			fi
 		else
-			lookup_run forge_lookup_unstable "$START" || RUN_ID=""
+			lookup_run forge_lookup_unstable || RUN_ID=""
 		fi
 		if [[ -n "$RUN_ID" && -n "$RUN_URL" ]]; then
 			echo "Started the unstable job for origin/main (${UNSTABLE_SHA})."
@@ -476,6 +528,10 @@ git push --no-follow-tags origin "$BRANCH" || {
 	exit 1
 }
 BRANCH_PUSHED=1
+# The newest run before the tag push is the floor for the run lookup below.
+if ((WATCH)) && command -v "$CLI" >/dev/null; then
+	take_floor forge_newest_tag_run || true
+fi
 git push --no-follow-tags origin "$TAG" || {
 	undo_tag
 	exit 1
@@ -497,14 +553,23 @@ EOF
 
 # --- Watch the release run, then promote (shared with the other forge's copy) ---
 #
-# Find the run the tag push started and wait for it, so a failed release.yml
-# stops the script now and not when the asset poll below times out. Without gh
-# (or when it cannot find or watch the run) the asset poll alone decides, as
-# it did before the script watched.
+# Find the run the tag push started and wait for it, so a failed run stops
+# the script now and not when the asset poll below times out. Without the
+# CLI (or when it cannot find or watch the run) the asset poll alone decides,
+# as it did before the script watched. Only a release from main can resume
+# with promote-stable: it refuses a tag that is not on main.
 PROMOTE_WAIT=1800
-RESUME="contrib/promote-stable --wait ${PROMOTE_WAIT} ${TAG}"
+RESUME=""
+if [[ "$BRANCH" == "main" ]]; then
+	RESUME="contrib/promote-stable --wait ${PROMOTE_WAIT} ${TAG}"
+	INTERRUPT_HINT="Resume once the run passes:
+  ${RESUME}"
+else
+	INTERRUPT_HINT="Stable does not move for a release from '${BRANCH}'."
+fi
 WATCHED=0
 if ((WATCH)); then
+	trap on_interrupt INT
 	if ! command -v "$CLI" >/dev/null; then
 		echo "note: '${CLI}' not found on PATH; not watching the release run" >&2
 	elif lookup_run forge_lookup_tag "$(git rev-parse "${TAG}^{commit}")" "$TAG"; then
@@ -527,8 +592,6 @@ echo "  ${RELEASE_URL}"
 if ((WATCHED)); then
 	echo
 	echo "Watching the release run. Ctrl-C stops the watch, not the run."
-	INTERRUPT_HINT="Resume once the run passes:
-  ${RESUME}"
 	WATCH_RC=0
 	watch_run "$RUN_ID" || WATCH_RC=$?
 	case "$WATCH_RC" in
@@ -536,13 +599,18 @@ if ((WATCHED)); then
 	1)
 		echo "error: ${RELEASE_RUN} failed for ${TAG}; stable was not moved." >&2
 		print_run_failure
-		echo "  The tag ${TAG} is pushed. Once the run passes, resume with:" >&2
-		echo "  ${RESUME}" >&2
+		if [[ -n "$RESUME" ]]; then
+			echo "  The tag ${TAG} is pushed. Once the run passes, resume with:" >&2
+			echo "  ${RESUME}" >&2
+		else
+			echo "  The tag ${TAG} is pushed. Stable does not move for a release from '${BRANCH}'." >&2
+		fi
 		exit 1
 		;;
 	*) echo "note: ${CLI} could not tell how the run ended; polling the release assets instead" >&2 ;;
 	esac
 fi
+trap - INT
 
 # --- Point stable at the release binaries ---
 #
