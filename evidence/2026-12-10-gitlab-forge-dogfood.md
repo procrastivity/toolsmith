@@ -118,8 +118,9 @@ commit `861ce00` unless marked open.
   has no protected branch until the first push creates `main`.
 - Step e said a self-managed instance defaults to Maintainer. This instance
   defaults to Developer.
-- Open: the checklist printed by `new` (item d) still says "keep main
-  protected (GitLab's default)" and does not mention `vendor/`.
+- Fixed in `97075c9`: the checklist printed by `new` (items b and d, both
+  goldens) now says to commit `vendor/` and that `main` is protected when
+  the first push creates it.
 - Open: `glab api ... -f 'scopes[]=api' -f 'scopes[]=write_repository'`
   returned a bare HTTP 400 for the token request. A JSON body with
   `--input -` worked. The docs do not say how to create the token; the
@@ -127,7 +128,8 @@ commit `861ce00` unless marked open.
 - Open: `contrib/release` prints no result for the tag pipeline, and the
   promote-stable wait gives no hint that it is waiting on that pipeline.
   About 5.5 minutes of "not downloadable yet" lines looked like a hang.
-- Not covered by any doc: the first commit needs a git identity.
+- Fixed in `97075c9`: the git identity for the first commit is now named in
+  step b of the playbook and in checklist item b.
 
 ## Left in place
 
