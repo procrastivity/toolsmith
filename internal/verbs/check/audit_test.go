@@ -452,3 +452,143 @@ func writeFile(t *testing.T, repo, rel, content string) {
 		t.Fatal(err)
 	}
 }
+
+const testDigest = "@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// TestGitlabServiceImages covers the T43 services: audit: scalar and
+// mapping entries, job level, top level and default:, and aliases.
+func TestGitlabServiceImages(t *testing.T) {
+	const script = "  script:\n    - nix develop --command true\n"
+	unpinned := func(label, ref string) Finding {
+		return Finding{"C6.5", ".gitlab-ci.yml: " + label + " not pinned by @sha256: digest: " + ref}
+	}
+	tests := []struct {
+		name string
+		yml  string
+		want []Finding
+	}{
+		{"scalar pinned", "job:\n" + script + "  services:\n    - postgres:16" + testDigest + "\n", nil},
+		{"scalar unpinned", "job:\n" + script + "  services:\n    - postgres:16\n",
+			[]Finding{unpinned("service image", "postgres:16")}},
+		{"mapping pinned", "job:\n" + script + "  services:\n    - name: postgres:16" + testDigest + "\n      alias: db\n", nil},
+		{"mapping unpinned", "job:\n" + script + "  services:\n    - name: postgres:16\n      alias: db\n      command: [\"-c\", \"x\"]\n",
+			[]Finding{unpinned("service image", "postgres:16")}},
+		{"mapping without name", "job:\n" + script + "  services:\n    - alias: db\n",
+			[]Finding{unpinned("service image", "(empty)")}},
+		{"mixed entries report only the unpinned one",
+			"job:\n" + script + "  services:\n    - postgres:16" + testDigest + "\n    - redis:7\n",
+			[]Finding{unpinned("service image", "redis:7")}},
+		{"variable reference is unpinned", "job:\n" + script + "  services:\n    - $DB_IMAGE\n",
+			[]Finding{unpinned("service image", "$DB_IMAGE")}},
+		{"variable reference with a digest is pinned", "job:\n" + script + "  services:\n    - $REGISTRY/db" + testDigest + "\n", nil},
+		{"top level services", "services:\n  - redis:7\njob:\n" + script,
+			[]Finding{unpinned("service image", "redis:7")}},
+		{"default services", "default:\n  services:\n    - name: redis:7\njob:\n" + script,
+			[]Finding{unpinned("service image", "redis:7")}},
+		{"hidden job services", ".tpl:\n  services:\n    - redis:7\njob:\n" + script,
+			[]Finding{unpinned("service image", "redis:7")}},
+		{"list alias, pinned", ".s: &svc\n  - postgres:16" + testDigest + "\njob:\n" + script + "  services: *svc\n", nil},
+		{"list alias, unpinned, reported once",
+			"x:\n  services: &svc\n    - postgres:16\njob:\n" + script + "  services: *svc\n",
+			[]Finding{unpinned("service image", "postgres:16")}},
+		{"entry alias", "job:\n" + script + "  services:\n    - &pg postgres:16\n    - *pg\n",
+			[]Finding{unpinned("service image", "postgres:16")}},
+		{"merge key reaches the anchor definition",
+			".base: &base\n  services:\n    - redis:7\njob:\n  <<: *base\n" + script,
+			[]Finding{unpinned("service image", "redis:7")}},
+		{"a job named services is not a services list", "services:\n" + script, nil},
+		{"image and services together",
+			"job:\n" + script + "  image: golang:1.23\n  services:\n    - redis:7\n",
+			[]Finding{unpinned("image", "golang:1.23"), unpinned("service image", "redis:7")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := t.TempDir()
+			writeFile(t, repo, ".gitlab-ci.yml", tt.yml)
+			a := &auditor{repo: repo}
+			a.gitlabPipeline()
+			if !reflect.DeepEqual(a.findings, tt.want) {
+				t.Fatalf("findings = %v, want %v", a.findings, tt.want)
+			}
+		})
+	}
+}
+
+// TestGithubImageFindings covers the T43 container:, services: and
+// uses: docker:// audit of a workflow file.
+func TestGithubImageFindings(t *testing.T) {
+	unpinned := func(label, ref string) Finding {
+		return Finding{"C6.5", "wf.yml: " + label + " not pinned by @sha256: digest: " + ref}
+	}
+	tests := []struct {
+		name string
+		yml  string
+		want []Finding
+	}{
+		{"container scalar pinned", "jobs:\n  a:\n    container: alpine:3" + testDigest + "\n", nil},
+		{"container scalar unpinned", "jobs:\n  a:\n    container: alpine:3\n",
+			[]Finding{unpinned("container image", "alpine:3")}},
+		{"container mapping pinned", "jobs:\n  a:\n    container:\n      image: alpine:3" + testDigest + "\n      options: --user 1\n", nil},
+		{"container mapping unpinned", "jobs:\n  a:\n    container:\n      image: alpine:3\n      env:\n        A: b\n",
+			[]Finding{unpinned("container image", "alpine:3")}},
+		{"container mapping without image", "jobs:\n  a:\n    container:\n      options: --user 1\n",
+			[]Finding{unpinned("container image", "(empty)")}},
+		{"service pinned", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:16" + testDigest + "\n", nil},
+		{"service unpinned", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:16\n        ports: [\"5432:5432\"]\n",
+			[]Finding{unpinned("service image", "postgres:16")}},
+		{"two services, one unpinned",
+			"jobs:\n  a:\n    services:\n      db:\n        image: postgres:16" + testDigest + "\n      cache:\n        image: redis:7\n",
+			[]Finding{unpinned("service image", "redis:7")}},
+		{"docker uses pinned", "jobs:\n  a:\n    steps:\n      - uses: docker://alpine:3" + testDigest + "\n", nil},
+		{"docker uses unpinned", "jobs:\n  a:\n    steps:\n      - uses: docker://alpine:3\n",
+			[]Finding{unpinned("docker:// reference", "docker://alpine:3")}},
+		{"docker uses quoted", "jobs:\n  a:\n    steps:\n      - uses: \"docker://alpine:3\"\n",
+			[]Finding{unpinned("docker:// reference", "docker://alpine:3")}},
+		{"action uses is not an image", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n", nil},
+		{"expression container is unpinned", "jobs:\n  a:\n    container: ${{ matrix.image }}\n",
+			[]Finding{unpinned("container image", "${{ matrix.image }}")}},
+		{"expression service image is unpinned", "jobs:\n  a:\n    services:\n      db:\n        image: ${{ matrix.db }}\n",
+			[]Finding{unpinned("service image", "${{ matrix.db }}")}},
+		{"alias to the image", "x:\n  img: &img alpine:3\njobs:\n  a:\n    container: *img\n",
+			[]Finding{unpinned("container image", "alpine:3")}},
+		{"no jobs", "name: ci\n", nil},
+		{"invalid YAML", "jobs: [\n",
+			[]Finding{{"C6.5", "wf.yml: not valid YAML; container and service image pins not checked"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := githubImageFindings("wf.yml", []byte(tt.yml))
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("findings = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestShaPinFindings_DockerUses: the line audit leaves docker:// to the
+// image audit, so a docker:// reference is reported once, by it (T43).
+func TestShaPinFindings_DockerUses(t *testing.T) {
+	for _, data := range []string{
+		"      - uses: docker://alpine:3" + testDigest + "\n",
+		"      - uses: docker://alpine:3\n",
+		"      - uses: 'docker://alpine:3'\n",
+	} {
+		if got := shaPinFindings("wf.yml", []byte(data)); got != nil {
+			t.Errorf("shaPinFindings(%q) = %v, want none", data, got)
+		}
+	}
+}
+
+// TestAudit_GithubImagesAllWorkflows: the image audit reads every
+// workflow file, and the finding names the file.
+func TestAudit_GithubImagesAllWorkflows(t *testing.T) {
+	repo := t.TempDir()
+	writeFile(t, repo, ".github/workflows/extra.yaml", "jobs:\n  a:\n    container: alpine:3\n")
+	writeFile(t, repo, ".github/workflows/notes.txt", "container: alpine:3\n")
+	a := &auditor{repo: repo}
+	a.githubImages()
+	want := []Finding{{"C6.5", "extra.yaml: container image not pinned by @sha256: digest: alpine:3"}}
+	if !reflect.DeepEqual(a.findings, want) {
+		t.Fatalf("findings = %v, want %v", a.findings, want)
+	}
+}

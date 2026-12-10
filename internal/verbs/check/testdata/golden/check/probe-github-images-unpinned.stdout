@@ -1,0 +1,4 @@
+C6.5: ci.yml: docker:// reference not pinned by @sha256: digest: docker://alpine:3
+C6.5: ci.yml: container image not pinned by @sha256: digest: alpine:3
+C6.5: ci.yml: service image not pinned by @sha256: digest: postgres:16
+exit=1
