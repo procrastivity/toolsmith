@@ -94,6 +94,13 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 				return err
 			}
 
+			if skel.overrideShadowsForge {
+				// Stderr, never stdout: stdout is the verb's own (C2.1).
+				if _, err := fmt.Fprintf(streams.Err, "toolsmith: new: note: a _skeleton override is in use; copies of .github/, scripts/install.sh, contrib/release, contrib/publish-unstable and the two scripts tests in it are replaced by the shipped forge overlay; move them to %s/_forge/%s/ to customize them\n", "$XDG_CONFIG_HOME/toolsmith", defaultForge); err != nil {
+					return err
+				}
+			}
+
 			// Render every file before the first write or `git init`, so a
 			// file that fails to format leaves nothing on disk.
 			files, err := renderTree(p, skel)

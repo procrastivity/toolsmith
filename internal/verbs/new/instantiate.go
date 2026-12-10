@@ -224,7 +224,7 @@ func renderTree(p params, skel *skeleton) ([]renderedFile, error) {
 		if err != nil {
 			return nil, internalErr("reading skeleton file %q: %v", rel, err)
 		}
-		mode, err := destMode(e.src, rel, data, skel.embedded)
+		mode, err := destMode(e.src, rel, data, e.embedded)
 		if err != nil {
 			return nil, err
 		}
@@ -483,11 +483,10 @@ func internalErr(format string, args ...any) error {
 // have to be read from the layer that owns it.
 type skeleton struct {
 	entries []skeletonEntry
-	// embedded reports whether either layer came from the embedded
-	// fallback. destMode then rebuilds the executable bit from the shebang
-	// for every file, which is also right for a disk file here: a disk
-	// executable has one (TestSkeletonHooksAreExecutable).
-	embedded bool
+	// overrideShadowsForge is true when _skeleton came from a user override
+	// and the forge overlay did not: the override may carry copies of files
+	// that moved into the overlay, which the shipped overlay now wins over.
+	overrideShadowsForge bool
 }
 
 // skeletonEntry is one path of the merged tree and the layer that owns it.
@@ -495,11 +494,14 @@ type skeletonEntry struct {
 	rel   string
 	isDir bool
 	src   fs.FS
+	// embedded is per layer, not per tree: only a layer read from embed.FS
+	// has lost its modes, and destMode must trust the disk modes of the
+	// other (an override of one layer beside an embedded other).
+	embedded bool
 }
 
 // skeletonTree resolves the shared skeleton and the overlay for forge
-// through the asset chain, merges them, and reports whether an embedded
-// fallback answered. The oracle's equivalent
+// through the asset chain and merges them. The oracle's equivalent
 // is a single `[[ -d "$repo/assets/_skeleton" ]]` against the repository it
 // lives in (port spec §2.2); a binary has no repository, so the chain is
 // what stands in for it (C5.1, D6 in docs/binary/parity-divergences.md).
@@ -530,7 +532,11 @@ func skeletonTree(forge string) (*skeleton, error) {
 	}
 
 	byPath := map[string]skeletonEntry{}
-	for _, layer := range []fs.FS{base, over} {
+	for _, l := range []struct {
+		fs       fs.FS
+		embedded bool
+	}{{base, baseSource == asset.SourceEmbedded}, {over, overSource == asset.SourceEmbedded}} {
+		layer := l.fs
 		err := fs.WalkDir(layer, ".", func(rel string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -541,7 +547,7 @@ func skeletonTree(forge string) (*skeleton, error) {
 			if prev, ok := byPath[rel]; ok && prev.isDir != d.IsDir() {
 				return internalErr("skeleton path %q is a file in one layer and a directory in the other", rel)
 			}
-			byPath[rel] = skeletonEntry{rel: rel, isDir: d.IsDir(), src: layer}
+			byPath[rel] = skeletonEntry{rel: rel, isDir: d.IsDir(), src: layer, embedded: l.embedded}
 			return nil
 		})
 		if err != nil {
@@ -558,7 +564,7 @@ func skeletonTree(forge string) (*skeleton, error) {
 	}
 	slices.SortFunc(entries, func(a, b skeletonEntry) int { return strings.Compare(a.rel, b.rel) })
 	return &skeleton{
-		entries:  entries,
-		embedded: baseSource == asset.SourceEmbedded || overSource == asset.SourceEmbedded,
+		entries:              entries,
+		overrideShadowsForge: baseSource == asset.SourceOverride && overSource != asset.SourceOverride,
 	}, nil
 }

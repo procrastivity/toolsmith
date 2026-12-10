@@ -187,6 +187,7 @@ self-hosted names, as with D1: T39 needs override variables
    not contain the module placeholder, so `--module` never reaches it. A
    tool made with `--module example.com/x/acme` still points its
    installer at `github.com/procrastivity/acme`. Stage 2 fixes it.
+   (corrected in part: see Stage 2 below)
 8. **xmr has a release-notes bug (found after the plan was written).**
    xmr's `cliff.toml` had the legacy unanchored `tag_pattern = "v[0-9]*"`.
    It is a regex, so it also matches the `bin-vX.Y.Z` tags that
@@ -239,8 +240,11 @@ a section to this file when it forces a choice the contract does not say.
   byte-identical.
 - `contrib/promote-stable` stays shared because it already detects the
   forge (T39). `contrib/lib/binary-flake.sh`, `binary_flake_test.go`, the
-  Makefile, the flake and the README stay shared. Stage 3 revisits the
-  README and flake only if the GitLab text forces a difference.
+  Makefile, the flake and the README stay shared. README.md lines 12-25
+  (curl URLs `https://github.com/OWNER/...` and `github:OWNER/...` flake
+  refs) need a GitLab overlay in Stage 3. README.md is a `preserveInPlace`
+  file, so an overlay copy follows the same in-place rule. The GitHub
+  comments in `flake.nix` and the Makefile are cosmetic.
 - The API is `skeletonTree(forge)`. It rejects an unknown forge with
   `validation.unknown-forge` before it reads any asset. Stage 4 passes the
   flag value where `new.go` now passes `defaultForge`.
@@ -262,3 +266,20 @@ a section to this file when it forces a choice the contract does not say.
   without its host. The default module gives the same text as before. The
   header comment still says "GitHub release"; the GitLab overlay (Stage 3)
   owns that wording.
+- Contract between the layers: every overlay must supply the paths the
+  shared Makefile's `SHELLCHECK_FILES` names (`contrib/publish-unstable`,
+  `contrib/release`, `scripts/install.sh`) and must define
+  `writeExecutable` in its `scripts/release_install_test.go`, which the
+  shared `scripts/binary_flake_test.go` calls. Stage 3's parity test will
+  assert it.
+- Modes are read per layer. Only a layer read from the embedded fallback
+  rebuilds the executable bit from the shebang; an overridden layer keeps
+  its disk modes.
+- `toolsmith manifest`'s asset list moves eight paths from `_skeleton/...`
+  to `_forge/github/...`, and `manifest_digest` changes.
+- Upgrade note: an override of `_skeleton/` made before Stage 2 that
+  customizes `.github/`, `scripts/install.sh`, `contrib/release`,
+  `contrib/publish-unstable` or the two scripts tests must move those files
+  to `$XDG_CONFIG_HOME/toolsmith/_forge/github/`. Otherwise the shipped
+  overlay wins. When `_skeleton` resolves from an override and the overlay
+  does not, `new` prints a one-line note to stderr that names the move.

@@ -29,6 +29,10 @@ clauses the conformance checker and tool code comments cite.
 ## Optional project-local runtime assets
 
 The default asset chain remains XDG override → shipped share → embedded.
+An override of `_skeleton/` does not cover the forge overlay: copies of
+`.github/`, `scripts/install.sh`, `contrib/release`, `contrib/publish-unstable`
+and the two scripts tests must live in `_forge/github/` of the override
+directory, or the shipped overlay wins.
 For an opted-in runtime read, `--project-root PATH` selects one exact
 project root; it is never inferred from Git, the current directory, or an
 environment variable. For example, toolsmith can serve a local version of
@@ -117,7 +121,8 @@ Only the newest 10 unstable builds stay downloadable, so pin `stable` or a
 | [TOOLS.md](TOOLS.md) | Fleet register: every tool, its contract version, its status. |
 | [assets/playbook/](assets/playbook/) | Intake, migrate, bootstrap, port-spec, parity-gate, new-harness-target, release-and-hygiene. |
 | [assets/handoff-kit/](assets/handoff-kit/) | Templates for running a conversion as its own planning sidecar (HANDOFF, seed cards, workplans) — the wip-reboot process, productized. |
-| [assets/_skeleton/](assets/_skeleton/) | A compiling Go module with `toolname` placeholders: the chassis, manifest, one worked harness target, release tooling, CI, hygiene. |
+| [assets/_skeleton/](assets/_skeleton/) | A compiling Go module with `toolname` placeholders: the shared files (chassis, manifest, one worked harness target, hygiene). |
+| [assets/_forge/](assets/_forge/) | Whole-file forge overlays laid over the skeleton by `new` (`github/`: CI workflows, installer, release and unstable drivers, their tests). |
 | [cmd/toolsmith](cmd/toolsmith) | The binary: its `new` verb instantiates the skeleton, its `check` verb audits a repo against the contract's mechanical clauses. |
 | [backport/](backport/) | Punch lists of fixes flowing back into existing tools (wip first). |
 | [feedback/](feedback/) | The other direction: gaps a tool found in the contract, skeleton, playbook or checker, pending a fix or a decision here. |
