@@ -614,15 +614,19 @@ rule becomes a rule about jobs. The verify jobs run through `nix develop
 … --command`. The `upload` and `release` jobs run only for a `vX.Y.Z` tag.
 The `unstable` job is the one exception, as `unstable.yml` is on GitHub: it
 runs only on the default branch, and it writes no `v` tag and no Latest
-release (C6.5, T42). Every `image:` is pinned by digest. Pin the digest
-and keep the tag beside it in the line, so a reader sees the intent.
-`toolsmith check` audits the framing and the digests. The publish-job rule is
+release (C6.5, T42). Every `image:` and every `services:` entry is pinned by
+digest (T43). Pin the digest and keep the tag beside it in the line, so a
+reader sees the intent. `toolsmith check` audits the framing and the
+digests. The publish-job rule is
 read, not checked.
 
 **Actions are SHA-pinned** (C6.5). A tag on a third-party action is a
 mutable pointer into someone else's repository, and it runs with your
 release token. Pin the SHA and keep the version in a trailing comment,
-which is what Dependabot expects to update.
+which is what Dependabot expects to update. Container images are pinned
+the same way (T43): the `container:` and `services:` images of a job and
+every `uses: docker://` step need an `@sha256:` digest. `check` reads
+`ci.yml` and `release.yml` for them.
 
 Workflows are **copied per tool, not shared by reference** (T17).
 Cross-repo workflow coupling cuts against the whole copy-the-contract

@@ -378,14 +378,24 @@ were not checked for a digest. The `uses:` line audit also reported every
   The walk resolves aliases, as the `image:` walk does. Finding:
   `.gitlab-ci.yml: service image not pinned by @sha256: digest: <ref>`.
 - GitHub: `jobs.<id>.container` (scalar or mapping with `image:`),
-  `jobs.<id>.services.<name>.image` and `uses: docker://` in a step. The
-  audit reads every `.yml` and `.yaml` file in `.github/workflows/` as
-  YAML. Findings: `<file>: container image not pinned by @sha256: digest:
-  <ref>`, the same with `service image` and `docker:// reference`. A file
-  that is not YAML gets one finding.
-- A reference that holds a variable or an expression (`$IMAGE`,
-  `${{ matrix.image }}`) names no digest in the file, so it is a finding.
-  This is how GitLab `image: $IMAGE` was already treated.
+  `jobs.<id>.services.<name>` (a mapping with `image:`, or a scalar, as
+  the GitHub schema allows; a `services:` value that is one scalar
+  expression is one finding) and `uses: docker://` in a step. The audit
+  reads `ci.yml` and `release.yml` as YAML, the two files the `uses:`
+  audit reads. It does not read other workflow files, so C6.5 keeps its
+  GitHub scope. Identical findings print once. Findings: `<file>: container image not pinned by @sha256: digest:
+  <ref>`, the same with `service image` and `docker:// reference`. One of
+  those two files that is not YAML gets one finding. A service with an
+  empty or absent `image:` does not start on GitHub, so it is skipped.
+- A reference with no literal `@sha256:` digest is a finding, even when a
+  variable or an expression would supply one (`$IMAGE`,
+  `${{ matrix.image }}`). GitLab `image: $IMAGE` was already treated so.
+  `$REGISTRY/db@sha256:<64 hex>` has the digest, so it passes.
+- A `<<` merge key inside an image or service mapping is followed. A
+  `!reference` value or entry is skipped, as the script walker skips it
+  (`image: !reference [...]` included).
+- The GitLab walk matches `services:` and `image:` at any depth, for
+  example inside `parallel: matrix:`. This over-matches by design.
 - The `uses:` line audit skips `docker://` values. The image audit owns
   them, so a `docker://` step is reported once, and a pinned one is no
   false finding.
