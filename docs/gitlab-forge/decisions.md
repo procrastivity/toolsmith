@@ -6,10 +6,10 @@ with no hand port. `toolsmith check` audits a GitLab tool as fully as a
 GitHub tool. The GitHub path does not change. Toolsmith's own repo stays
 on GitHub.
 
-**Status: design ratified at Stage 1. The owner accepted D1–D4 on
-2026-12-09.** The contract text (CONTRACT.md v1.8) and decision T42
-(DECISIONS.md) carry the approved design. Later Stages implement it and
-add their own sections here.
+**Status: D1–D4 accepted 2026-12-09; the v1.8 contract text awaits owner
+approval (step-37).** The contract text (CONTRACT.md v1.8) and decision
+T42 (DECISIONS.md) carry the design. Later Stages implement it and add
+their own sections here.
 
 ## Sources
 
@@ -28,15 +28,18 @@ add their own sections here.
     R1 sets the module path to the repository host path. R7 follows
     xmr's `bin-vX.Y.Z` tag plus `stable` branch. R8 forbids a GitHub
     mirror or fan-out.
-  - `9d41d5a`: the stricter `git describe` pair, and the anchored
-    `tag_pattern` in `cliff.toml`.
-- **xmr** (`gitlab.xes-mad.com/bsimensen/xmr`, HEAD `524f500` on main).
-  It is the secondary source: the reference project that xy ported from.
+  - `9d41d5a`: the stricter `git describe` pair in the Makefile
+    (`contrib/release` had it from `09be7b2`). The anchored
+    `tag_pattern` dates from `3588b23`.
+- **xmr** (`gitlab.xes-mad.com/bsimensen/xmr`, HEAD `524f500` on main,
+  the comparison snapshot; it predates the cliff fix below). It is the
+  secondary source: the reference project that xy ported from.
   - `2de354f`: replaced the GitHub workflows with `.gitlab-ci.yml`.
   - `46c9e36` (the `stable` branch) and `26e7d05` (the `bin-vX.Y.Z`
     tags).
-  - `9875f59` (branch `fix/cliff-tag-pattern-anchor`, MR !19, not yet
-    merged): anchors `tag_pattern`. See finding 8.
+  - `9875f59`, merged by MR !19 as `805c911` and first released in
+    v0.1.8, whose body has one section: anchors `tag_pattern`. See
+    finding 8.
 
 ## Decisions
 
@@ -77,17 +80,27 @@ exception in finding 8. The v1.8 text is in CONTRACT.md. In short:
 
 - C1.1: "CI" means `.github/workflows/ci.yml` or `.gitlab-ci.yml`.
 - C6.4: the release pipeline is `release.yml` or the release-tag jobs in
-  `.gitlab-ci.yml`. The notes come from CI or from the annotated tag.
-- C6.5: on GitLab, verify jobs run through `nix develop … --command`, no
-  publish job runs outside a release-tag pipeline (the unstable job is
-  the one exception, as `unstable.yml` is under T41), and every `image:`
-  is pinned by digest.
+  `.gitlab-ci.yml`. On GitHub, CI generates the notes. On GitLab, they
+  come from the annotated tag.
+- C6.5: on GitLab, `.gitlab-ci.yml` holds CI and the release pipeline.
+  Verify jobs run through `nix develop … --command` (checked), no
+  publish job runs outside a release-tag pipeline (read, not checked;
+  the unstable job is the one exception, as `unstable.yml` is under
+  T41), and every `image:` is pinned by digest (checked).
 - C6.2: the stricter describe pair is accepted, and an anchored
   `tag_pattern` is required when the repo has `bin-v*` tags.
 
-The `check` change is parity divergence D10. A second divergence, D11,
+Forge detection (D4) is parity divergence D10. A second divergence, D11,
 is reserved for the describe pair. Stage 6 adds D11, when it implements
 the pair.
+
+On GitLab, a tag pushed by hand gets its own message as the release
+body, because the `release` job reads `CI_COMMIT_TAG_MESSAGE` (xy's job
+falls back to `Release <tag>` when it is empty). xy's pipeline comment
+records that git-cliff never runs in CI and CHANGELOG.md is never
+committed: the job runs `release-cli`, not the Nix shell. No other reason
+for accepting the trade-off is on record. On GitHub, CI generates the
+notes, as T33 requires.
 
 **Rejected: a separate set of GitLab clauses.** The existing clauses say
 what is needed once "CI" and "release pipeline" name both forges.
@@ -95,8 +108,9 @@ what is needed once "CI" and "release pipeline" name both forges.
 **Rejected: no contract change (register-only, as T37 and T41 were).**
 C6.4 says the release workflow "generates the changelog and notes". The
 GitLab release job reads them from the tag instead. C6.5 names the
-literal `nix develop --command`. Without a clause change, a conformant
-GitLab tool would read as a violation.
+literal `nix develop --command`. More basic: C6.5 names `ci.yml`, which
+"never publishes", but `.gitlab-ci.yml` holds the publish jobs. Without a
+clause change, a conformant GitLab tool would read as a violation.
 
 ### D4 — How `check` picks the forge
 
@@ -112,7 +126,9 @@ This is parity divergence D10.
 
 **Rejected: read the forge from the `origin` URL.** A repo can have no
 remote, or a mirror, and `check` would then audit files that do not
-exist. The files are the evidence.
+exist. The files are the evidence. A host heuristic also fails for
+self-hosted names, as with D1: T39 needs override variables
+(`TOOLNAME_FORGE`, `TOOLNAME_FORGE_HOST`) for that case.
 
 ## What the comparison found
 
@@ -140,7 +156,13 @@ exist. The files are the evidence.
    - The pipeline caches the Nix store and the Go module cache.
    - `workflow: rules` start no pipeline for `bin-v*` tags. This is
      GitLab only, because GitHub's tag trigger already skips them. Stage
-     3 keeps it.
+     3 keeps it. xmr does not have it: its `workflow: rules` start a
+     pipeline for every tag (`if: '$CI_COMMIT_TAG'`), and its `upload`
+     and `release` jobs use the same bare `if: '$CI_COMMIT_TAG'`. So a
+     `bin-v*` tag starts a pipeline with publish jobs there. Under the
+     C6.5 publish-job rule xmr does not plainly conform. The Stage 5
+     fixture "built from xmr's shape" must use xy's tag rule,
+     `^v\d+\.\d+\.\d+$`, instead.
 4. **The real GitLab delta, per file:**
 
    | File | GitLab delta |
@@ -171,10 +193,11 @@ exist. The files are the evidence.
    `promote-stable` creates. Every xmr release body from v0.1.1 to v0.1.7
    spanned every earlier release: the tag message of v0.1.N has N+1
    release sections.
-   - The fix is xmr MR !19 (branch `fix/cliff-tag-pattern-anchor`, commit
-     `9875f59`). It is not yet merged.
+   - The fix is xmr commit `9875f59` (branch
+     `fix/cliff-tag-pattern-anchor`), merged by MR !19 as `805c911`. It
+     was first released in v0.1.8, whose tag message has one section.
    - The owner decided not to repair the published release bodies.
-   - xy already has the anchored pattern (`9d41d5a`).
+   - xy has had the anchored pattern since `3588b23`.
    - T39 noted the mechanism when it added the `bin-` tags. Parity
      divergence D9 kept the legacy pattern as accepted, and the playbook
      flagged it as an advisory item only. That was not enough to catch

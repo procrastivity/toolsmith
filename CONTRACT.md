@@ -39,8 +39,7 @@ marked **[check]** are mechanically verifiable.
   "CI" means `.github/workflows/ci.yml` or `.gitlab-ci.yml` (T42).
   **[check]** covers all three: the Makefile, the CI file of each forge
   the repo carries, and `flake.nix`, each for the setting anywhere in
-  the file, not at
-  every build it governs. This is load-bearing, not a default:
+  the file, not at every build it governs. This is load-bearing, not a default:
   it is what makes the single-binary/cross-compile promise hold
   regardless of later dependency choices. If the tool needs SQLite, this
   constrains the driver to a pure-Go implementation (modernc.org/sqlite),
@@ -358,15 +357,18 @@ marked **[check]** are mechanically verifiable.
 
 - **C6.1** Pushing an annotated `vX.Y.Z` tag is the only human action
   in a release. Everything else derives from it.
-- **C6.2** **[check]** Version comes from `git describe --tags` with a
-  `--match`; the `--match` is load-bearing (keeps milestone tags out of
-  the stamp) and must agree with cliff.toml's `tag_pattern`. Two forms
-  are accepted: `--match 'v[0-9]*'`, and the stricter pair
+- **C6.2** **[check]** (the Makefile's `--match` form, and cliff.toml's
+  `tag_pattern` spelling, read against the clone's `bin-v*` tags)
+  Version comes from `git describe --tags` with a `--match`; the
+  `--match` is load-bearing (keeps milestone tags out of the stamp) and
+  must agree with cliff.toml's `tag_pattern`. Two forms are accepted:
+  `--match 'v[0-9]*'`, and the stricter pair
   `--match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*'`, which also
   drops pre-release tags (T42). When the repo has `bin-v*` tags (T39),
-  `tag_pattern` must be anchored so that it cannot match them. The
-  unanchored `v[0-9]*` is a regex that matches inside `bin-v0.1.3`, and
-  the release notes then span every earlier release.
+  `tag_pattern` must be the anchored `^v[0-9]+\.[0-9]+\.[0-9]+$` (as a
+  TOML basic or literal string), not `v[0-9]*`. The unanchored
+  `v[0-9]*` is a regex that matches inside `bin-v0.1.3`, and the
+  release notes then span every earlier release.
 - **C6.3** **[check]** (that CHANGELOG.md is not in the git index)
   CHANGELOG.md is generated per release by git-cliff and **never
   committed** — nothing in the repo can disagree with the tag it was
@@ -374,26 +376,29 @@ marked **[check]** are mechanically verifiable.
   probes whether the ref exists to pick `--current` vs `--unreleased`)
   are the two targets.
 - **C6.4** The release pipeline triggers on the tag push, re-gates on
-  `nix develop --command make check` (a tag can sit on a commit that
+  `nix develop … --command make check` (a tag can sit on a commit that
   never went through CI), cross-compiles, writes SHA256SUMS, and
   publishes with assets **named explicitly, never globbed**
   (RELEASE_NOTES.md is the body, not an asset). On GitHub the pipeline
   is `release.yml`. On GitLab (T42) it is the release-tag jobs in
-  `.gitlab-ci.yml`. The notes come from CI, which generates the
-  changelog and notes, or from the annotated tag. The GitLab `release`
-  job reads them from `CI_COMMIT_TAG_MESSAGE`, which `contrib/release`
-  wrote with `make release-notes`.
+  `.gitlab-ci.yml`. On GitHub, CI generates the changelog and notes.
+  On GitLab, the `release` job reads them from `CI_COMMIT_TAG_MESSAGE`,
+  which `contrib/release` wrote with `make release-notes`. A GitLab tag
+  pushed by hand has no such notes, so its own message is the body.
 - **C6.5** ci.yml runs lint, test, `nix build`, and a cross-compile
   matrix, each through `nix develop --command`. CI never publishes.
   GitHub Actions are **SHA-pinned** (from duo main, T16) — **[check]**.
   Workflows are copied per tool, not shared by reference (T17).
-  On GitLab (T42), "ci.yml" is `.gitlab-ci.yml`, and three further
-  rules hold — **[check]**:
+  On GitLab (T42), "ci.yml" is `.gitlab-ci.yml`. It holds both CI and
+  the release pipeline, so "CI never publishes" means the publish-job
+  rule below. Three further rules hold:
   - Verify jobs run through `nix develop … --command`. A
     `--profile <path>` between `develop` and `--command` is allowed.
+    **[check]**
   - No publish job runs outside a release-tag pipeline. The unstable
-    job is the one exception, as `unstable.yml` is under T41.
-  - Every `image:` is pinned by `@sha256:` digest.
+    job is the one exception, as `unstable.yml` is under T41. This rule
+    is read, not checked.
+  - Every `image:` is pinned by `@sha256:` digest. **[check]**
 - **C6.6** **[check]** (that `contrib/check-commit-msg` exists, that
   `.pre-commit-config.yaml` names `commit-msg`, and, when the Makefile
   has a `hooks:` target, that it passes `--hook-type commit-msg`)
@@ -532,7 +537,7 @@ would be invention.
 | v1.5 | C3.10 (T25) | The manifest records the minor its latest human reconciliation read, and the checker reports missing, invalid, future, or stale readings with every intervening version and its added clauses. This is process currency, not semantic conformance. |
 | v1.6 | C5.5 (T38) | Optional, explicitly selected project-local reads for known shipped runtime assets, ahead of the unchanged default chain. Existing tools need not implement the capability; declarations, schema, and administrative/install behavior do not change. |
 | v1.7 | C4.2, C4.4, C4.6–C4.9 (T40) | Optional explicit shared-file and mixed-component ownership, private versioned receipts, scoped force/retirement, verified uninstall and recoverable serialized mutation. Existing tree-only targets retain behavior and stamp layout; no automatic fleet migration. |
-| v1.8 | C1.1, C6.2, C6.4, C6.5 (T42) | GitLab is a second forge. "CI" is `ci.yml` or `.gitlab-ci.yml`; the release pipeline is `release.yml` or the release-tag jobs in `.gitlab-ci.yml`, with notes from CI or from the annotated tag; GitLab verify jobs run through `nix develop … --command`, publish only in release-tag pipelines (the unstable job excepted) and pin every `image:` by digest. C6.2 accepts the stricter describe pair beside `--match 'v[0-9]*'`, and requires an anchored `tag_pattern` when the repo has `bin-v*` tags. Existing tools conform with no change, except a tool that has `bin-v*` tags and the unanchored `tag_pattern = "v[0-9]*"`: it carries the xmr release-notes bug, and `check` now reports it under C6.2. The fix is the anchored pattern. |
+| v1.8 | C1.1, C6.2, C6.4, C6.5 (T42) | GitLab is a second forge. "CI" is `ci.yml` or `.gitlab-ci.yml`; the release pipeline is `release.yml` or the release-tag jobs in `.gitlab-ci.yml`, with notes generated in CI on GitHub and read from the annotated tag on GitLab; GitLab verify jobs run through `nix develop … --command`, publish only in release-tag pipelines (the unstable job excepted) and pin every `image:` by digest. C6.2 accepts the stricter describe pair beside `--match 'v[0-9]*'`, and requires the anchored `tag_pattern` when the repo has `bin-v*` tags. On GitLab, a tag pushed by hand gets its own message as the release body. Existing tools conform with no change, except a tool that has `bin-v*` tags and the unanchored `tag_pattern = "v[0-9]*"`: it carries the xmr release-notes bug, and `check` now reports it under C6.2. The fix is the anchored pattern. |
 
 A tool's declared string does not move with this table (T24) — see
 **Versioning** above.

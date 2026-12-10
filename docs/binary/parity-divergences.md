@@ -299,7 +299,7 @@ the `gitlab-forge` Matter implements the change.
 Added by T42 (`gitlab-forge`, Stage 1; Stage 5 implements it). No oracle
 exists, so no gate carries it.
 
-**Before.** The C1.1 and C6.5 audits read only `.github/workflows/`. A
+**Before.** The C1.1 CI audit and the C6.5 audits read only `.github/workflows/`. A
 repo with no such directory reports `C6.5: no .github/workflows/<file>`
 for each workflow file.
 
@@ -309,12 +309,13 @@ for each workflow file.
   audit only, with today's findings and wording.
 - `.gitlab-ci.yml` present and `.github/workflows/` absent: the GitLab
   audit only (C1.1 `CGO_ENABLED`; C6.5 `nix develop … --command` framing,
-  with `--profile` allowed; every `image:` pinned by `@sha256:`).
+  with `--profile` allowed; every `image:` pinned by `@sha256:`). The
+  publish-job rule is read, not checked.
 - Both present: both audits.
 - Neither present: today's findings and wording, so the goldens hold.
 
 **Why.** A GitLab tool has no `.github/workflows/`, so the old audit
-reported a false C6.5 finding against a conformant tree (T42, D4 in
+reported a false C6.5 finding against a tree that v1.8 makes conformant (T42, D4 in
 `docs/gitlab-forge/decisions.md`). The rule is the one in §1: diverge
 from an accident that misreports conformance.
 
