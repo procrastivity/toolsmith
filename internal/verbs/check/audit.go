@@ -64,6 +64,9 @@ type auditor struct {
 	repo     string
 	findings []Finding
 	notes    []string
+
+	gitlabParsed bool
+	gitlabNode   *yaml.Node
 }
 
 func (a *auditor) find(clause, message string) {
@@ -159,7 +162,8 @@ var ciCGOPattern = regexp.MustCompile(`CGO_ENABLED(=|: *)["']?0\b`)
 
 // cgoEnabled reproduces the oracle's C1.1 Makefile/flake.nix checks (port
 // spec §4.1 step 2), then extends them to CI (step-37, CONTRACT.md C1.1's
-// widened marker). "CI" means .github/workflows/ci.yml: C6.5 names
+// widened marker). "CI" means .github/workflows/ci.yml or .gitlab-ci.yml
+// (T42): C6.5 names
 // ci.yml as CI and says CI never publishes, while release.yml is the
 // release workflow (C6.4) and builds through `make cross-compile`, which
 // the Makefile sub-check above already covers.
@@ -196,7 +200,8 @@ func (a *auditor) cgoEnabled() {
 	// that holds the whole pipeline. A tree with both forges gets both
 	// audits (D4).
 	if a.auditsGitLab() {
-		if !ciCGOPattern.Match(a.read(gitlabCI)) {
+		doc := a.gitlabDoc()
+		if !ciCGOPattern.Match(a.read(gitlabCI)) && (doc == nil || !gitlabSetsCGO(doc)) {
 			a.find("C1.1", ".gitlab-ci.yml does not set CGO_ENABLED=0")
 		}
 	}
@@ -435,7 +440,7 @@ var cliffTagPattern = regexp.MustCompile(
 
 // cliffLegacyPattern is the one spelling cliffTagPattern accepts only
 // while the repo has no bin-v* tags (T42, D9 as amended).
-var cliffLegacyPattern = regexp.MustCompile(`tag_pattern *= *"v\[0-9\]\*"`)
+var cliffLegacyPattern = regexp.MustCompile(`(?m)^[ \t]*tag_pattern *= *"v\[0-9\]\*"`)
 
 // cliffLegacyFinding is the C6.2 message for the legacy pattern when the
 // repo has bin-v* tags. The pattern is a regex, so it matches inside
@@ -524,10 +529,8 @@ var usesLinePattern = regexp.MustCompile(`^\s*-? *uses:`)
 // checked against (port spec §4.1 step 8).
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// workflows reproduces the oracle's C6.5 workflow checks (port spec §4.1
-// step 8): `for wf in ci.yml release.yml`, in that order, each
-// independently checked for nix-develop framing and then walked
-// line-by-line for SHA-pinning.
+// workflows audits each forge whose files exist (D4, parity divergence
+// D10).
 func (a *auditor) workflows() {
 	if a.auditsGitHub() {
 		a.githubWorkflows()
@@ -537,6 +540,10 @@ func (a *auditor) workflows() {
 	}
 }
 
+// githubWorkflows reproduces the oracle's C6.5 workflow checks (port spec
+// §4.1 step 8): `for wf in ci.yml release.yml`, in that order, each
+// independently checked for nix-develop framing and then walked
+// line-by-line for SHA-pinning.
 func (a *auditor) githubWorkflows() {
 	for _, wf := range []string{"ci.yml", "release.yml"} {
 		rel := filepath.Join(".github", "workflows", wf)
@@ -553,58 +560,102 @@ func (a *auditor) githubWorkflows() {
 }
 
 // gitlabMakeCmd finds `make` in command position: first on the line, or
-// right after a shell separator or subshell paren. `nix develop … --command
-// make x` does not match, because that make follows `--command `, so a
-// match means a make that nothing frames.
-var gitlabMakeCmd = regexp.MustCompile(`(?:^|[;&|(]\s*)make(?:\s|$)`)
+// right after a shell separator, subshell paren, or `then`/`do`/`else`
+// keyword. `nix develop … --command make x` does not match, because that
+// make follows `--command `, so a match means a make that nothing frames.
+var gitlabMakeCmd = regexp.MustCompile(`(?:^|[;&|(]\s*|\b(?:then|do|else)\s+)make(?:\s|$)`)
 
 // gitlabFramed finds `nix develop`, any flags (T42 allows `--profile
 // <path>`), then `--command`.
 var gitlabFramed = regexp.MustCompile(`\bnix develop\b[^#]*\s--command\b`)
 
-// gitlabPipeline audits .gitlab-ci.yml's C6.5 rules (T42). The framing
-// test is per line, not per job: every non-comment line that runs `make`
-// must run it through `nix develop … --command`, and the file must frame
-// at least one command that way. Per line is robust without a job model
-// (extends, anchors and !reference all leave script lines intact) and is
-// the same grain as the GitHub audit's per-line SHA test. The publish-job
-// rule is read, not checked (C6.5), so nothing here looks at rules.
-func (a *auditor) gitlabPipeline() {
-	data := a.read(gitlabCI)
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	framedAny := false
-	for scanner.Scan() {
-		trimmed := strings.TrimSpace(scanner.Text())
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		cmd := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
-		if gitlabFramed.MatchString(cmd) {
-			framedAny = true
-		}
-		if gitlabMakeCmd.MatchString(cmd) {
-			a.find("C6.5", fmt.Sprintf(".gitlab-ci.yml: make not run through 'nix develop … --command': %s", trimmed))
+// gitlabFramedStart is the same framing, anchored at the start of a line.
+// A line that starts this way runs everything after it inside the dev
+// shell (`nix develop … --command bash -c '… && make x'`), so such a line
+// is accepted as a whole.
+var gitlabFramedStart = regexp.MustCompile(`^nix develop\b[^#]*\s--command\b`)
+
+// gitlabScriptKeys are the keys whose values are shell, in any job or
+// hidden template.
+var gitlabScriptKeys = map[string]bool{"script": true, "before_script": true, "after_script": true}
+
+// gitlabDoc parses .gitlab-ci.yml once. A nil result means the file is
+// not YAML.
+func (a *auditor) gitlabDoc() *yaml.Node {
+	if !a.gitlabParsed {
+		a.gitlabParsed = true
+		var doc yaml.Node
+		if err := yaml.Unmarshal(a.read(gitlabCI), &doc); err == nil {
+			a.gitlabNode = &doc
 		}
 	}
-	if !framedAny {
-		a.find("C6.5", ".gitlab-ci.yml does not run through 'nix develop … --command'")
-	}
-	a.imageDigestFindings(data)
+	return a.gitlabNode
 }
 
-// imageDigestPattern is a full sha256 digest after the image name.
-var imageDigestPattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}\b`)
+func resolveAlias(n *yaml.Node) *yaml.Node {
+	for n != nil && n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	return n
+}
 
-// imageDigestFindings reports every `image:` not pinned by digest (T42).
-// It reads the YAML, not lines, because image: takes two shapes: a scalar,
-// and a mapping whose name: is the reference (`image: {name: …,
-// entrypoint: …}`). A file that is not YAML cannot be checked, which is
-// itself a finding rather than a silent pass.
-func (a *auditor) imageDigestFindings(data []byte) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		a.find("C6.5", ".gitlab-ci.yml is not valid YAML; image pins not checked")
+// gitlabPipeline audits .gitlab-ci.yml's C6.5 rules (T42). It reads the
+// YAML, so a script written as a scalar, a quoted item, a flow sequence,
+// an alias or a merge key is seen like any other. The framing test is per
+// shell line, not per job: the decoded `script`, `before_script` and
+// `after_script` values are split into lines (a `\` + newline continuation
+// is joined first), and every line that runs `make` must be a
+// `nix develop … --command` line. A line that starts with that framing is
+// accepted whole, since the rest of it runs in the dev shell. The file
+// must also frame at least one command. There is no job model (`extends`
+// and `!reference` stay unresolved, and `!reference` items are skipped).
+// The publish-job rule is read, not checked (C6.5), so nothing here looks
+// at rules. Invalid YAML gets one finding and nothing else.
+func (a *auditor) gitlabPipeline() {
+	doc := a.gitlabDoc()
+	if doc == nil {
+		a.find("C6.5", ".gitlab-ci.yml is not valid YAML; framing and image pins not checked")
 		return
+	}
+	seen := map[string]bool{}
+	report := func(msg string) {
+		if !seen[msg] {
+			seen[msg] = true
+			a.find("C6.5", msg)
+		}
+	}
+	framedAny := false
+	checkLines := func(s string) {
+		s = strings.ReplaceAll(s, "\\\r\n", " ")
+		s = strings.ReplaceAll(s, "\\\n", " ")
+		for _, line := range strings.Split(s, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if gitlabFramed.MatchString(line) {
+				framedAny = true
+			}
+			if gitlabFramedStart.MatchString(line) {
+				continue
+			}
+			if gitlabMakeCmd.MatchString(line) {
+				report(fmt.Sprintf(".gitlab-ci.yml: make not run through 'nix develop … --command': %s", line))
+			}
+		}
+	}
+	var scripts func(n *yaml.Node)
+	scripts = func(n *yaml.Node) {
+		n = resolveAlias(n)
+		switch {
+		case n == nil, n.Tag == "!reference":
+		case n.Kind == yaml.ScalarNode:
+			checkLines(n.Value)
+		case n.Kind == yaml.SequenceNode:
+			for _, c := range n.Content {
+				scripts(c)
+			}
+		}
 	}
 	var walk func(n *yaml.Node)
 	walk = func(n *yaml.Node) {
@@ -616,28 +667,92 @@ func (a *auditor) imageDigestFindings(data []byte) {
 		case yaml.MappingNode:
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				k, v := n.Content[i], n.Content[i+1]
-				if k.Value != "image" {
+				switch {
+				case gitlabScriptKeys[k.Value] && resolveAlias(v).Kind != yaml.MappingNode:
+					scripts(v)
+				case k.Value == "image":
+					a.imageFinding(v, report)
+				default:
 					walk(v)
-					continue
-				}
-				ref := ""
-				switch v.Kind {
-				case yaml.ScalarNode:
-					ref = v.Value
-				case yaml.MappingNode:
-					for j := 0; j+1 < len(v.Content); j += 2 {
-						if v.Content[j].Value == "name" {
-							ref = v.Content[j+1].Value
-						}
-					}
-				}
-				if !imageDigestPattern.MatchString(ref) {
-					a.find("C6.5", fmt.Sprintf(".gitlab-ci.yml: image not pinned by @sha256: digest: %s", ref))
 				}
 			}
 		}
 	}
-	walk(&doc)
+	walk(doc)
+	if !framedAny {
+		report(".gitlab-ci.yml does not run through 'nix develop … --command'")
+	}
+}
+
+// imageDigestPattern is a full sha256 digest after the image name.
+var imageDigestPattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}\b`)
+
+// imageFinding reports an `image:` value not pinned by digest (T42).
+// image: takes two shapes: a scalar, and a mapping whose name: is the
+// reference (`image: {name: …, entrypoint: …}`). Either may be an alias.
+func (a *auditor) imageFinding(v *yaml.Node, report func(string)) {
+	v = resolveAlias(v)
+	ref := ""
+	switch v.Kind {
+	case yaml.ScalarNode:
+		ref = v.Value
+	case yaml.MappingNode:
+		for j := 0; j+1 < len(v.Content); j += 2 {
+			if v.Content[j].Value == "name" {
+				if nv := resolveAlias(v.Content[j+1]); nv.Kind == yaml.ScalarNode {
+					ref = nv.Value
+				}
+			}
+		}
+	}
+	if !imageDigestPattern.MatchString(ref) {
+		report(fmt.Sprintf(".gitlab-ci.yml: image not pinned by @sha256: digest: %s", ref))
+	}
+}
+
+// gitlabSetsCGO reports CGO_ENABLED = 0 in a `variables:` mapping (the
+// top-level one or a job's), in the scalar form or the expanded
+// `{value: "0"}` form. The line pattern finds every other spelling.
+func gitlabSetsCGO(doc *yaml.Node) bool {
+	zero := func(v *yaml.Node) bool {
+		v = resolveAlias(v)
+		if v.Kind == yaml.MappingNode {
+			for j := 0; j+1 < len(v.Content); j += 2 {
+				if v.Content[j].Value == "value" {
+					v = resolveAlias(v.Content[j+1])
+					break
+				}
+			}
+		}
+		return v.Kind == yaml.ScalarNode && v.Value == "0"
+	}
+	var walk func(n *yaml.Node) bool
+	walk = func(n *yaml.Node) bool {
+		switch n.Kind {
+		case yaml.DocumentNode, yaml.SequenceNode:
+			for _, c := range n.Content {
+				if walk(c) {
+					return true
+				}
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k, v := n.Content[i], resolveAlias(n.Content[i+1])
+				if k.Value == "variables" && v.Kind == yaml.MappingNode {
+					for j := 0; j+1 < len(v.Content); j += 2 {
+						if v.Content[j].Value == "CGO_ENABLED" && zero(v.Content[j+1]) {
+							return true
+						}
+					}
+				}
+				if walk(v) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(doc)
 }
 
 // shaPinFindings reproduces the oracle's per-line string surgery over

@@ -461,7 +461,7 @@ func checkCases(t *testing.T) []checkCase {
 	gitlabProbe("probe-gitlab-framing", func(t *testing.T, dir string) {
 		replaceInFile(t, dir, ".gitlab-ci.yml",
 			`    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make test`, "    - make test")
-	}, wantLines("C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': - make test"))
+	}, wantLines("C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make test"))
 	gitlabProbe("probe-gitlab-image", func(t *testing.T, dir string) {
 		replaceInFile(t, dir, ".gitlab-ci.yml", "image: golang:1.23@sha256:60deed95d3888cc5e4d9ff8a10c54e5edc008c6ae3fba6187be6fb592e19e8c0",
 			"image: golang:1.23")
@@ -497,6 +497,61 @@ func checkCases(t *testing.T) []checkCase {
 		replaceInFile(t, dir, ".gitlab-ci.yml", "  CGO_ENABLED: \"0\"\n", "")
 	}, wantLines("C1.1: .gitlab-ci.yml does not set CGO_ENABLED=0"))
 
+	// Review fixes: the script is read from the YAML, not from raw lines.
+	testJob := "  script:\n" + `    - nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make test`
+	framedPrefix := `nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command `
+	unframedTest := func(name, script string, want ...string) {
+		gitlabProbe(name, func(t *testing.T, dir string) {
+			replaceInFile(t, dir, ".gitlab-ci.yml", testJob, script)
+		}, wantLines(want...))
+	}
+	const makeTestFinding = "C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make test"
+	unframedTest("probe-gitlab-script-scalar", "  script: make test", makeTestFinding)
+	unframedTest("probe-gitlab-script-quoted", "  script:\n    - \"make test\"", makeTestFinding)
+	unframedTest("probe-gitlab-script-flow", `  script: ["make lint", "make test"]`,
+		"C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make lint", makeTestFinding)
+	unframedTest("probe-gitlab-script-if-then", "  script:\n    - |\n      if true; then make test; fi",
+		"C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': if true; then make test; fi")
+	unframedTest("probe-gitlab-script-continuation", "  script:\n    - |\n      "+framedPrefix+"\\\n        make test")
+	unframedTest("probe-gitlab-script-bash-c", "  script:\n    - "+`nix develop --command bash -c 'cd . && make test'`)
+	unframedTest("probe-gitlab-script-unframed-after-framed", "  script:\n    - make test && "+framedPrefix+"true",
+		"C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make test && "+framedPrefix+"true")
+	gitlabProbe("probe-gitlab-needs-make", func(t *testing.T, dir string) {
+		appendToFile(t, dir, ".gitlab-ci.yml", "\nextra:\n  stage: release\n  needs: [make]\n  script:\n    - "+framedPrefix+"true\n")
+	}, wantLines())
+	gitlabProbe("probe-gitlab-image-alias", func(t *testing.T, dir string) {
+		replaceInFile(t, dir, ".gitlab-ci.yml", "image: nixos/nix", "image: &nixpin nixos/nix")
+		replaceInFile(t, dir, ".gitlab-ci.yml", "image: golang:1.23@sha256:60deed95d3888cc5e4d9ff8a10c54e5edc008c6ae3fba6187be6fb592e19e8c0", "image: *nixpin")
+	}, wantLines())
+	gitlabProbe("probe-gitlab-cgo-expanded", func(t *testing.T, dir string) {
+		replaceInFile(t, dir, ".gitlab-ci.yml", "  CGO_ENABLED: \"0\"\n", "  CGO_ENABLED:\n    value: \"0\"\n    description: static builds\n")
+	}, wantLines())
+	gitlabProbe("probe-gitlab-no-framing", func(t *testing.T, dir string) {
+		data, err := os.ReadFile(filepath.Join(dir, ".gitlab-ci.yml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustWriteFile(t, dir, ".gitlab-ci.yml", strings.ReplaceAll(string(data), framedPrefix, ""))
+	}, wantLines(
+		"C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make lint",
+		"C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make test",
+		"C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make cross-compile",
+		"C6.5: .gitlab-ci.yml does not run through 'nix develop … --command'"))
+	gitlabProbe("probe-gitlab-invalid-yaml", func(t *testing.T, dir string) {
+		appendToFile(t, dir, ".gitlab-ci.yml", "x: [\n")
+	}, wantLines("C6.5: .gitlab-ci.yml is not valid YAML; framing and image pins not checked"))
+	gitlabProbe("probe-gitlab-dot-github-no-workflows", func(t *testing.T, dir string) {
+		mustWriteFile(t, dir, ".github/dependabot.yml", "version: 2\n")
+	}, wantLines())
+	gitlabProbe("probe-gitlab-legacy-comment", func(t *testing.T, dir string) {
+		data, err := os.ReadFile(filepath.Join(dir, "cliff.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustWriteFile(t, dir, "cliff.toml", "# was: tag_pattern = \"v[0-9]*\"\n"+string(data))
+		gitTags(t, dir, "v0.1.0", "bin-v0.1.0")
+	}, wantLines())
+
 	return cases
 }
 
@@ -504,6 +559,15 @@ func checkCases(t *testing.T) []checkCase {
 func copyGitlabFixture(t *testing.T, dir string) {
 	t.Helper()
 	copyFixture(t, filepath.Join(repoRootDir(), "internal", "verbs", "check", "testdata", "corpus", "gitlab", "repo"), dir)
+}
+
+func appendToFile(t *testing.T, dir, rel, extra string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustWriteFile(t, dir, rel, string(data)+extra)
 }
 
 func replaceInFile(t *testing.T, dir, rel, old, repl string) {

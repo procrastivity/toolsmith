@@ -237,21 +237,32 @@ Stage 5 implements D4 and the step-38 audit in
   findings first), and a tree with neither keeps today's findings.
 - **C1.1.** `CGO_ENABLED=0` (or `CGO_ENABLED: "0"`) anywhere in
   `.gitlab-ci.yml`, the same pattern as the GitHub CI file.
-- **C6.5 framing.** The test is per line, not per job. Every non-comment
-  line that runs `make` in command position (first on the line, or after
-  `;`, `&`, `|` or `(`) must be a `nix develop … --command` line, with any
-  flags between `develop` and `--command`, so
+- **C6.5 framing.** The YAML is parsed, and the test is per shell line,
+  not per job. The decoded values of `script`, `before_script` and
+  `after_script` (a scalar, or a sequence of scalars, in any mapping;
+  aliases followed, `!reference` items skipped, merge keys work because
+  the template mapping is walked where it is defined) are split into
+  lines after `\` + newline continuations are joined. Every line that
+  runs `make` in command position (first on the line, or after `;`, `&`,
+  `|`, `(`, `then`, `do` or `else`) must be a `nix develop … --command`
+  line, with any flags between `develop` and `--command`, so
   `nix develop --profile "$CI_PROJECT_DIR/.nix-profile" --command make lint`
-  passes. The file must also frame at least one command this way. A job
-  model (`extends`, anchors, `!reference`) would add code for no gain: all
-  script lines stay visible as lines. Two limits: `make` inside
-  `bash -c '…'` is not seen, and `nix build` lines are not framed (as on
-  GitHub). xy and xmr both pass.
-- **C6.5 images.** The YAML is parsed (`gopkg.in/yaml.v3` is already a
-  dependency) and every `image:` key is read, as a scalar or as a mapping
-  whose `name:` is the reference. It must contain `@sha256:` and 64 hex
-  digits. A file that is not valid YAML gets one finding instead of a
-  silent pass. `services:` images are not read.
+  passes. A line that starts with that framing is accepted whole: what
+  follows runs in the dev shell, so `nix develop --command bash -c 'cd x
+  && make y'` passes. The cost is that
+  `nix develop --command true && make y` also passes. The file must frame
+  at least one command this way. There is no job model: `extends` and
+  `!reference` stay unresolved. `nix build` lines are not framed (as on
+  GitHub). A reported line is the decoded line, without its `- `. xy and
+  xmr both pass.
+- **C6.5 images.** Every `image:` key is read, as a scalar or as a mapping
+  whose `name:` is the reference; either may be an alias. It must contain
+  `@sha256:` and 64 hex digits. `services:` images are not read.
+- **Invalid YAML.** The framing and image audits report one finding
+  (`.gitlab-ci.yml is not valid YAML; framing and image pins not
+  checked`) and nothing else. C1.1 falls back to the line pattern.
+- **C1.1 on GitLab.** The line pattern, or a `variables:` mapping (top
+  level or in a job) whose `CGO_ENABLED` is `0` or `{value: "0"}`.
 - **Not audited.** The publish-job rule is read, not checked, so no
   `rules:` text is inspected. xmr's bare `if: '$CI_COMMIT_TAG'` therefore
   passes `check` (finding 3 stands). The corpus fixture `gitlab` uses xy's

@@ -302,9 +302,9 @@ alone.
 
 ## Auditing an existing tool's release kit
 
-These are advisory backport items, not `toolsmith check` findings. Each
-tool adopts them through its own audit (T17). When you audit a tool, list
-the ones it lacks:
+These are advisory backport items, not `toolsmith check` findings, except
+where an item says `check` reports it. Each tool adopts them through its
+own audit (T17). When you audit a tool, list the ones it lacks:
 
 - no stable track and no `bin-` tags (no `contrib/promote-stable`);
 - the old stable kit: `contrib/stable-flake.nix.in` and no
@@ -315,7 +315,10 @@ the ones it lacks:
 - an unanchored cliff `tag_pattern` (the legacy `v[0-9]*`): it lets
   `bin-` tags widen the release notes, silently. `check` reports it under
   C6.2 when the repo has `bin-v*` tags, and still accepts it when the repo
-  has none. Fix it with `^v[0-9]+\.[0-9]+\.[0-9]+$`;
+  has none. Fix it with the anchored pattern, as a TOML basic string with
+  doubled backslashes (the line the skeleton's `cliff.toml` uses):
+  `tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"`, or as a TOML literal
+  string: `tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'`;
 - installer steps without `diagnostic-endpoint: ""`: the installer's
   post-job diagnostics upload can time out and fail a job whose real
   work passed;

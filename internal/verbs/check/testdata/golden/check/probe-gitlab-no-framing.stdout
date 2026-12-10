@@ -1,0 +1,5 @@
+C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make lint
+C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make test
+C6.5: .gitlab-ci.yml: make not run through 'nix develop … --command': make cross-compile
+C6.5: .gitlab-ci.yml does not run through 'nix develop … --command'
+exit=1
