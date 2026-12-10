@@ -65,7 +65,7 @@ match `bin-v*` tags (a glob matches the whole name), but it would match an
 rc tag such as `v0.2.0-rc1`. xmr has none. The skeleton uses
 `--match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*'` and no `--always`
 in the Makefile, `contrib/release` and `contrib/publish-unstable`.
-`toolsmith check` accepts both forms (D11), so xmr reports nothing here.
+`toolsmith check` accepts both forms (toolsmith `docs/binary/parity-divergences.md`, D11), so xmr reports nothing here.
 The change has one visible effect: a build from an untagged repo stamps
 `dev`, not a bare sha. Optional.
 
@@ -111,7 +111,7 @@ workflow:
 ```
 
 with `$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/` on `upload` and `release` as
-well (skeleton lines 25-32, 127 and 143). Do this one first.
+well (skeleton lines 25-33, 128 and 144). Do this one first.
 
 **5. The `release` job's fallback never fires.**
 xmr (lines 114-115) has the same two lines as xy: `printf '%s\n'` writes
@@ -159,7 +159,7 @@ builds of `main` between releases. To add it:
   playbook lists this under "Auditing an existing tool's release kit"
   (`toolsmith doc playbook/release-and-hygiene.md`);
 - add the `unstable` job and the `$XMR_UNSTABLE == "1"` rule on `.nix`
-  (skeleton lines 70-71 and 182-198);
+  (skeleton lines 70-72 and 182-198);
 - add the tests, `assets/_forge/gitlab/scripts/publish_unstable_test.go`;
 - do the project setup in "One-time GitLab setup" in the same playbook
   page: the token `XMR_UNSTABLE_TOKEN`, the protected `unstable` branch,

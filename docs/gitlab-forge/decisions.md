@@ -754,8 +754,8 @@ What the docs now cover:
   (refs that start a pipeline, the jobs, the release driver, the release
   pipeline, the notes from the tag, the stable track, `release-cli`);
   "Unstable track on GitLab" (replaces the old "GitHub only, port by hand"
-  paragraph); "One-time GitLab setup" (steps a to g, the same as the `new`
-  checklist, plus auto-cancel and network-isolated runners); "Self-hosted
+  paragraph); "One-time GitLab setup" (steps a to h, the same as the `new`
+  checklist in the same order, plus auto-cancel and network-isolated runners); "Self-hosted
   GitLab" (`GOPRIVATE`, the `git+https` Nix refs, a port in the URL). The
   notes, installer, Nix and "CI never publishes" sections name the GitLab
   difference. The first-release section and the audit list name it too.
@@ -772,19 +772,34 @@ What the docs now cover:
 
 Choices and corrections:
 
-- `main` is on the protected-refs list in the playbook, beside the tags and
-  the `unstable` and `stable` branches. The `new` checklist item b names
-  only the tags and the two branches. The protected `<TOOL>_UNSTABLE_TOKEN`
-  reaches only protected refs, and the `unstable` job runs on `main`, so
-  `main` must be protected. A new project protects it by default.
-- `promote-stable` on a non-default port needs both `<TOOL>_FORGE_HOST`
-  (`host:port`) and `<TOOL>_REPO_PATH`. Stage 4 said only the host
-  override. The origin regex for an https URL with a port does not match,
-  and the fallback regex then reads `https` as the host and puts
-  `//host:port/path` in the path. Checked by running the origin parse on
-  `https://gitlab.example.com:8443/g/p.git`. An ssh origin with a port
-  parses, but its URLs lose the web port, so the host override is still
-  needed.
+- Review fixes after Stage 7 (the Opus review). The setup is now in
+  dependency order: runner, project (created at `https://<module>`, added
+  as `origin`, `main` pushed), visibility, protected refs, the pipeline
+  variables role, the token, the schedule, the first release. `new` sets no
+  remote, so the project step was missing. The checklist letters moved from
+  a to g to a to h, and the Stage 4 text above that says "item g" is
+  history.
+- Visibility is "public", not "public releases or a registry that lets
+  anyone pull". Every Nix install clones the repository through
+  `git+https`, and `promote-stable` and `publish-unstable` fetch without a
+  token, so a private or internal project makes `promote-stable` wait and
+  fail and `publish-unstable` fail closed. Step c also says to check that
+  CI/CD, Releases and Package registry are on.
+- The checklist and the playbook name `main` in the protected-refs step: the
+  protected `<TOOL>_UNSTABLE_TOKEN` reaches only protected refs, and the
+  `unstable` job runs on `main`.
+- A manual unstable run needs `glab` and one `glab auth login --hostname
+  <host>`. `glab` is not in the dev shell. The schedule step says so.
+- `promote-stable` misparsed an https origin with a port or with userinfo:
+  the https branch read `https` as the host. Stage 7 fixes the regex in the
+  shared skeleton script and the root copy
+  (`^https://([^/@]+@)?([^/:]+)(:[0-9]+)?/(.+)$`): the port stays, the
+  userinfo goes. `TestPromoteStableOriginParse`
+  (`scripts/binary_flake_test.go`, shared) runs the parse block for https,
+  https with a port, `user@`, `oauth2:tok@`, ssh and scp origins. An ssh
+  origin with a port still loses the port, because the ssh port is not the
+  web port, so it needs `<TOOL>_FORGE_HOST=<host>:<port>`. This corrects the
+  Stage 7 first draft, which asked for both overrides.
 - `GOPRIVATE` matters only for a `go install` or `go get` of the tool, and
   for adding or updating a dependency on another private module. Builds use
   the committed `vendor/` (`flake.nix` has `vendorHash = null`), and installs
@@ -801,7 +816,8 @@ Deliberately left out:
   decision).
 - No GitLab text about a `CHANGELOG.md` asset: the GitLab release attaches
   none (Stage 3).
-- The exact wording of the GitLab UI settings ("Minimum role to use
-  pipeline variables", "Auto-cancel redundant pipelines") is from memory
-  of the GitLab documentation and is not checked against the instance.
-  Stage 8 should confirm both names.
+- The GitLab UI labels were checked against docs.gitlab.com: "Minimum
+  role to use pipeline variables" is under Settings, CI/CD, Variables, and
+  "Auto-cancel redundant pipelines" is under Settings, CI/CD, General
+  pipelines. The self-managed default for the first is Maintainer. Stage 8
+  still confirms both on the instance.

@@ -140,9 +140,10 @@ else
 	if [[ "$ORIGIN_URL" =~ ^ssh://([^/@]+@)?([^/:]+)(:[0-9]+)?/(.+)$ ]]; then
 		HOST=${BASH_REMATCH[2]}
 		REPO_PATH=${BASH_REMATCH[4]}
-	elif [[ "$ORIGIN_URL" =~ ^https://([^/:]+)/(.+)$ ]]; then
-		HOST=${BASH_REMATCH[1]}
-		REPO_PATH=${BASH_REMATCH[2]}
+	elif [[ "$ORIGIN_URL" =~ ^https://([^/@]+@)?([^/:]+)(:[0-9]+)?/(.+)$ ]]; then
+		# Userinfo is dropped; an https port is the web port and stays.
+		HOST=${BASH_REMATCH[2]}${BASH_REMATCH[3]}
+		REPO_PATH=${BASH_REMATCH[4]}
 	elif [[ "$ORIGIN_URL" =~ ^([^/@:]+@)?([^/:]+):(.+)$ ]]; then
 		HOST=${BASH_REMATCH[2]}
 		REPO_PATH=${BASH_REMATCH[3]}

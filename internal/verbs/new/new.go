@@ -28,6 +28,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -251,26 +252,30 @@ Checklist — the judgment steps the rename cannot do:
 // line points to; this block only names the steps.
 func gitlabChecklist(p params) string {
 	return fmt.Sprintf(`
-GitLab setup — once per project (toolsmith doc playbook/release-and-hygiene.md has detail):
-  a. Project visibility: anonymous curl installs need public releases;
-     anonymous unstable Nix installs need a public project, or a package
-     registry that lets anyone pull.
-  b. Protected refs: tags v* and bin-v*; branches unstable and stable
-     (push: Maintainers, merge: no one, no force push). Release-tag
-     pipelines then use the protected cache, which matters because
-     .nix-cache sets require-sigs = false.
-  c. Pipeline variables: if CI/CD settings set the minimum role for
+GitLab setup — once per project, in this order (toolsmith doc playbook/release-and-hygiene.md has detail):
+  a. Runner: a Linux runner with the Docker executor (every job sets image:).
+  b. Project: create it at its web URL (its path must equal the module),
+     https://%[4]s; add it as origin, and push main.
+  c. Project visibility: public. Installs, promote-stable and
+     publish-unstable fetch anonymously; a private project breaks both
+     tracks. Check that CI/CD, Releases and Package registry are on.
+  d. Protected refs: keep main protected (GitLab's default); protect tags
+     v* and bin-v*, and branches unstable and stable (push: Maintainers,
+     merge: no one, no force push). Release-tag pipelines then use the
+     protected cache, which matters because .nix-cache sets
+     require-sigs = false.
+  e. Pipeline variables: if CI/CD settings set the minimum role for
      pipeline variables to "No one allowed" (the GitLab.com default for
      new namespaces since 17.7), set it to Maintainer; otherwise the
      schedule, manual runs and glab ci run --variables cannot set
-     %s_UNSTABLE.
-  d. Token: create a project access token (role Maintainer, scopes
+     %[1]s_UNSTABLE.
+  f. Token: create a project access token (role Maintainer, scopes
      write_repository and api). Save it as the CI/CD variable
-     %s_UNSTABLE_TOKEN, masked and protected.
-  e. Schedule: add a pipeline schedule on main that sets %s_UNSTABLE=1;
-     it drives the unstable track.
-  f. First release: contrib/release v0.0.0, then watch
-     https://%s/-/pipelines.
-  g. Runner: a Linux runner with the Docker executor (every job sets image:).
-`, p.upperName, p.upperName, p.upperName, p.module)
+     %[2]s_UNSTABLE_TOKEN, masked and protected.
+  g. Schedule: add a pipeline schedule on main that sets %[3]s_UNSTABLE=1;
+     it drives the unstable track. For manual runs, install glab and run
+     glab auth login --hostname %[5]s once.
+  h. First release: contrib/release v0.0.0, then watch
+     https://%[4]s/-/pipelines.
+`, p.upperName, p.upperName, p.upperName, p.module, strings.SplitN(p.module, "/", 2)[0])
 }

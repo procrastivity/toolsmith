@@ -53,8 +53,9 @@ xy's script runs `make check` (line 156). The skeleton runs
 `pre-commit run --all-files`, `make check` and `make race` (lines
 240-242). For xy, `make check` is `lint test build`, and `lint` already
 runs pre-commit on every tracked and unignored file, so the pre-commit
-line adds little. The real gap is `make race`: xy's CI never runs it
-either (item 14), and only `make upgrade-ky` does. Add `make race` after
+line adds little. The real gap is `make race`: xy's verify jobs and release-tag
+pipeline never run it. Only the `unstable` job (`publish-unstable`, line
+189) and `make upgrade-ky` (Makefile, line 36) do. Add `make race` after
 `make check`. Add the pre-commit line only if you want the script to match
 the skeleton.
 
@@ -86,7 +87,7 @@ build `WEB_URL` with it.
 
 **7. `--unstable` has no `--keep N`.**
 The skeleton accepts `--keep N` with `--unstable` and `--force-unstable`
-(lines 71-90) and passes `--variables XY_UNSTABLE_KEEP:N`. Its usage text
+(lines 78-121) and passes `--variables XY_UNSTABLE_KEEP:N`. Its usage text
 names it. It also warns when local `main` is ahead of `origin/main`, and
 fetches `origin/main` first. xy has the warning but not `--keep`. Optional.
 
@@ -219,8 +220,9 @@ skeleton playbook does (`toolsmith doc playbook/release-and-hygiene.md`,
 - the project's "Minimum role to use pipeline variables" setting
   (GitLab.com sets "No one allowed" for a new namespace since 17.7), which
   blocks the schedule and `glab ci run --variables`;
-- project visibility, or a registry that lets anyone pull, for anonymous
-  installs;
+- project visibility: public. Installs, `promote-stable` and
+  `publish-unstable` fetch anonymously (`git+https` clones the repository),
+  so a private project breaks both tracks;
 - auto-cancel redundant pipelines, for item 16.
 
 Add them to xy's section, or point it to the playbook text.

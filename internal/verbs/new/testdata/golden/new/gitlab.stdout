@@ -16,25 +16,29 @@ Checklist — the judgment steps the rename cannot do:
   7. Run toolsmith check acme and clear any findings.
   8. Add the tool to toolsmith's TOOLS.md.
 
-GitLab setup — once per project (toolsmith doc playbook/release-and-hygiene.md has detail):
-  a. Project visibility: anonymous curl installs need public releases;
-     anonymous unstable Nix installs need a public project, or a package
-     registry that lets anyone pull.
-  b. Protected refs: tags v* and bin-v*; branches unstable and stable
-     (push: Maintainers, merge: no one, no force push). Release-tag
-     pipelines then use the protected cache, which matters because
-     .nix-cache sets require-sigs = false.
-  c. Pipeline variables: if CI/CD settings set the minimum role for
+GitLab setup — once per project, in this order (toolsmith doc playbook/release-and-hygiene.md has detail):
+  a. Runner: a Linux runner with the Docker executor (every job sets image:).
+  b. Project: create it at its web URL (its path must equal the module),
+     https://gitlab.example.com/grp/acme; add it as origin, and push main.
+  c. Project visibility: public. Installs, promote-stable and
+     publish-unstable fetch anonymously; a private project breaks both
+     tracks. Check that CI/CD, Releases and Package registry are on.
+  d. Protected refs: keep main protected (GitLab's default); protect tags
+     v* and bin-v*, and branches unstable and stable (push: Maintainers,
+     merge: no one, no force push). Release-tag pipelines then use the
+     protected cache, which matters because .nix-cache sets
+     require-sigs = false.
+  e. Pipeline variables: if CI/CD settings set the minimum role for
      pipeline variables to "No one allowed" (the GitLab.com default for
      new namespaces since 17.7), set it to Maintainer; otherwise the
      schedule, manual runs and glab ci run --variables cannot set
      ACME_UNSTABLE.
-  d. Token: create a project access token (role Maintainer, scopes
+  f. Token: create a project access token (role Maintainer, scopes
      write_repository and api). Save it as the CI/CD variable
      ACME_UNSTABLE_TOKEN, masked and protected.
-  e. Schedule: add a pipeline schedule on main that sets ACME_UNSTABLE=1;
-     it drives the unstable track.
-  f. First release: contrib/release v0.0.0, then watch
+  g. Schedule: add a pipeline schedule on main that sets ACME_UNSTABLE=1;
+     it drives the unstable track. For manual runs, install glab and run
+     glab auth login --hostname gitlab.example.com once.
+  h. First release: contrib/release v0.0.0, then watch
      https://gitlab.example.com/grp/acme/-/pipelines.
-  g. Runner: a Linux runner with the Docker executor (every job sets image:).
 exit=0

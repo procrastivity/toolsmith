@@ -258,8 +258,8 @@ pipeline, so the merge request pipeline is the only one.
 
 Each command in `check` and `cross-compile` runs through `nix develop
 --profile "$CI_PROJECT_DIR/.nix-profile" --command`. The `--profile`
-flag keeps the dev shell in the cached store between jobs. `check`
-accepts it as the C6.5 framing. A tag pipeline re-runs the verify and
+flag keeps the dev shell in the cached store between jobs. `toolsmith
+check` accepts it as the C6.5 framing. A tag pipeline re-runs the verify and
 build jobs, so a tag on an unverified commit still meets the gate.
 Assets are named explicitly, as on GitHub. The installer is not in
 `SHA256SUMS`, for the reason given in the installer section.
@@ -427,42 +427,55 @@ the GitHub copy in these places:
 **Manual run.** `contrib/release --unstable` runs
 `glab ci run -b main --variables <TOOL>_UNSTABLE:1`. `--force-unstable` adds
 `--variables <TOOL>_UNSTABLE_FORCE:1`. `--keep N` adds
-`--variables <TOOL>_UNSTABLE_KEEP:N`. All three need `glab` and start a
+`--variables <TOOL>_UNSTABLE_KEEP:N`. All three need `glab`, logged in once
+with `glab auth login --hostname <host>` (it is not in the dev shell), and start a
 pipeline on origin's `main`. They tag and push nothing. You can also use
 "Run pipeline" on `main` with the variables, "Play" on the schedule, or
 `glab schedule run <schedule-id>`. To test without CI, run
 `contrib/publish-unstable --dry-run`, as on GitHub.
 
-**Branch and tag protection.** See "One-time GitLab setup". The `unstable`
+**Branch and tag protection.** See "One-time GitLab setup", step d. The `unstable`
 tree has no CI config, so its pushes start no pipeline.
 
 ## One-time GitLab setup
 
 `toolsmith new --forge gitlab` prints a checklist that points here. None of
 these steps is in the repository, because CI cannot do them for itself. Do
-them once per project, in this order. In the steps, `<TOOL>` is the
-environment prefix: the tool name in upper case, with underscores for
-hyphens (`DOCKER_EXTRAS`).
+them once per project, in this order: each step needs the one before it.
+`new` sets no remote, so the project must exist before anything else can
+run. In the steps, `<TOOL>` is the environment prefix: the tool name in
+upper case, with underscores for hyphens (`DOCKER_EXTRAS`).
 
-**a. Project visibility.**
-Anonymous curl installs need public releases. Anonymous unstable Nix
-installs need a public project, or a package registry that lets anyone pull.
-The release assets and the `<tool>-unstable` packages live in the Generic
-Package Registry. `publish-unstable` downloads every asset anonymously
-before it pushes, so a registry that refuses anonymous pulls makes the run
-fail closed and roll back. If the project must stay private, users need
-credentials for every install path, and this skeleton does not provide that.
+**a. The runner.**
+Use a Linux runner with the Docker executor. Every job sets `image:`. The
+`nixos/nix` image runs the Nix jobs, and the `upload` and `release` jobs use
+other images. A shell executor does not apply. Register it before the
+first push, or the first pipeline waits for a runner.
 
-**b. Protected refs.**
-Protect these:
+**b. The project.**
+Create the project at `https://<module>`. Its path must equal the module,
+because the installer, the README and the Nix refs are built from it. Add
+it as `origin`, and push `main`.
+
+**c. Project visibility.**
+Make the project public. The curl installer, both Nix tracks (`git+https`
+clones the repository), `promote-stable` and `publish-unstable` all fetch
+without credentials. On a private or internal project, `promote-stable`
+waits and fails, and `publish-unstable` fails closed and rolls back. If the
+instance restricts Public visibility (Admin, Settings, General, Visibility
+and access controls), ask an administrator first. Then check that CI/CD,
+Releases and Package registry are on (Settings, General, Visibility,
+project features, permissions): the release assets and the
+`<tool>-unstable` packages live in the Generic Package Registry.
+
+**d. Protected refs.**
+Keep `main` protected. A new GitLab project protects it by default. The
+`unstable` job runs on `main` and needs the protected token from step f.
+Protect these as well:
 
 - tags `v*` and `bin-v*`: allowed to create, Maintainers;
 - branches `unstable` and `stable`: allowed to push, Maintainers; allowed
   to merge, no one; force push off.
-
-`main` must be protected too. A new GitLab project protects it by default;
-keep that. The `unstable` job runs on `main` and needs the protected token
-from step d.
 
 Why this matters: GitLab keeps separate caches for protected and
 unprotected refs. A pipeline on a protected ref reads only a cache that a
@@ -473,7 +486,7 @@ branch pipeline cannot write the cache that a release-tag or `unstable`
 pipeline reads. (The GitHub overlay avoids the question: its publishing
 workflows take no cache.)
 
-**c. Pipeline variables: the minimum role.**
+**e. Pipeline variables: the minimum role.**
 Open Settings, CI/CD, Variables, and find "Minimum role to use pipeline
 variables". GitLab.com sets it to "No one allowed" for a new project in a
 new namespace since GitLab 17.7. A self-managed instance defaults to
@@ -482,29 +495,27 @@ Maintainer. A schedule's variables, a manual run's variables and
 allowed", the schedule and `contrib/release --unstable` cannot set
 `<TOOL>_UNSTABLE`, and the track never runs. Set the role to Maintainer.
 
-**d. The project access token.**
+**f. The project access token.**
 Create a project access token: role Maintainer, scopes `write_repository`
 and `api`. Save it as the CI/CD variable `<TOOL>_UNSTABLE_TOKEN`, with
 "Mask variable" and "Protect variable" on. `publish-unstable` pushes
 `unstable`, rolls back and prunes with it. Uploads use the job token.
 Masking keeps it out of job logs. Protecting limits it to pipelines on
-protected refs, which step b arranged. The token expires. Note its expiry date: after that date the
-`unstable` job fails at the push.
+protected refs, which step d arranged. The token expires (by default
+within 365 days; Maintainers get an email 7 days before). Note the date:
+after it, the `unstable` job fails at the push.
 
-**e. The schedule.**
+**g. The schedule.**
 Add a pipeline schedule on `main`, for example daily at 06:00, with the
-variable `<TOOL>_UNSTABLE` set to `1`. To keep other than 10 builds, add
-`<TOOL>_UNSTABLE_KEEP`. A blank value means 10.
+variable `<TOOL>_UNSTABLE` set to `1`. To keep a number of builds other
+than 10, add `<TOOL>_UNSTABLE_KEEP`. A blank value means 10. For manual
+runs (`contrib/release --unstable`), install `glab` and run
+`glab auth login --hostname <host>` once. `glab` is not in the dev shell.
 
-**f. The first release.**
+**h. The first release.**
 Run `contrib/release v0.0.0`. The bump flags refuse until a release tag
 exists. Then watch `https://<host>/<path>/-/pipelines`. When the release
 exists, `promote-stable` creates `stable` and `bin-v0.0.0`.
-
-**g. The runner.**
-Use a Linux runner with the Docker executor. Every job sets `image:`. The
-`nixos/nix` image runs the Nix jobs, and the `upload` and `release` jobs use
-other images. A shell executor does not apply.
 
 Two project settings remain, and the checklist does not list them:
 
@@ -556,8 +567,8 @@ nix profile install 'git+https://<host>/<path>?ref=unstable'
 
 `stable` is the latest release, `refs/tags/bin-vX.Y.Z` pins one, and
 `unstable` is the newest unstable build. The generated flakes fetch the
-binaries from the registry, so a private project needs the access that
-step a describes. The GitLab README that `new` writes uses these refs, with
+binaries from the registry, so the project must be public (step c of
+"One-time GitLab setup"). The GitLab README that `new` writes uses these refs, with
 `https://<module>` as the base.
 
 **A port in the URL.** A Go module path cannot carry a port, so
@@ -570,12 +581,13 @@ host without the port as the module. Then do these steps:
 - leave `contrib/publish-unstable` as it is. It builds its URLs from
   `CI_SERVER_FQDN` (GitLab 16.10 and later), which keeps the port, and
   falls back to `CI_SERVER_HOST`, which drops it;
-- for `contrib/promote-stable`, set both `<TOOL>_FORGE_HOST=<host>:<port>`
-  and `<TOOL>_REPO_PATH=<group>/<project>` when you run it. An https origin
-  with a port does not parse, and an ssh origin loses its port, because the
-  ssh port is not the web port. If the host name does not start with
-  `gitlab.`, also set `<TOOL>_FORGE=gitlab`. Set them in the
-  environment of `contrib/release`, which runs `promote-stable`.
+- for `contrib/promote-stable`, an https origin with a port needs no
+  override: the script keeps the port, and drops any `user@` or
+  `user:token@` prefix. An ssh origin loses its port, because the ssh port
+  is not the web port, so set `<TOOL>_FORGE_HOST=<host>:<port>` when you
+  run it. If the host name does not start with `gitlab.`, also set
+  `<TOOL>_FORGE=gitlab`. Set them in the environment of `contrib/release`,
+  which runs `promote-stable`.
 
 ## CI never publishes
 
@@ -596,7 +608,7 @@ The `unstable` job is the one exception, as `unstable.yml` is on GitHub: it
 runs only on the default branch, and it writes no `v` tag and no Latest
 release (C6.5, T42). Every `image:` is pinned by digest. Pin the digest
 and keep the tag beside it in the line, so a reader sees the intent.
-`check` audits the framing and the digests. The publish-job rule is
+`toolsmith check` audits the framing and the digests. The publish-job rule is
 read, not checked.
 
 **Actions are SHA-pinned** (C6.5). A tag on a third-party action is a
