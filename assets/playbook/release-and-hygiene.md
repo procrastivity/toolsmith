@@ -454,8 +454,11 @@ first push, or the first pipeline waits for a runner.
 
 **b. The project.**
 Create the project at `https://<module>`. Its path must equal the module,
-because the installer, the README and the Nix refs are built from it. Add
-it as `origin`, and push `main`.
+because the installer, the README and the Nix refs are built from it. Run
+`go mod vendor` in the new tool and commit `vendor/` first: `new` does not
+write it, and the `nix-build` job fails on the first push without it
+(`flake.nix` sets `vendorHash = null`). Add the project as `origin`, and
+push `main`.
 
 **c. Project visibility.**
 Make the project public. The curl installer, both Nix tracks (`git+https`
@@ -469,7 +472,9 @@ project features, permissions): the release assets and the
 `<tool>-unstable` packages live in the Generic Package Registry.
 
 **d. Protected refs.**
-Keep `main` protected. A new GitLab project protects it by default. The
+Keep `main` protected. GitLab protects the default branch when the first
+push creates it (an empty project has no protected branch until then), so
+confirm it after that push. The
 `unstable` job runs on `main` and needs the protected token from step f.
 Protect these as well:
 
@@ -489,11 +494,12 @@ workflows take no cache.)
 **e. Pipeline variables: the minimum role.**
 Open Settings, CI/CD, Variables, and find "Minimum role to use pipeline
 variables". GitLab.com sets it to "No one allowed" for a new project in a
-new namespace since GitLab 17.7. A self-managed instance defaults to
-Maintainer. A schedule's variables, a manual run's variables and
+new namespace since GitLab 17.7. A self-managed instance sets its own
+default: it was Developer on GitLab 19.5.3-ee. Read the value in the
+project (`ci_pipeline_variables_minimum_override_role` in the project API). A schedule's variables, a manual run's variables and
 `glab ci run --variables` are all pipeline variables. With "No one
 allowed", the schedule and `contrib/release --unstable` cannot set
-`<TOOL>_UNSTABLE`, and the track never runs. Set the role to Maintainer.
+`<TOOL>_UNSTABLE`, and the track never runs. Set the role to Maintainer, unless it is already Developer or Maintainer.
 
 **f. The project access token.**
 Create a project access token: role Maintainer, scopes `write_repository`
