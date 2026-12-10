@@ -236,7 +236,9 @@ Stage 5 implements D4 and the step-38 audit in
   `.github/workflows/ci.yml`" findings, both files give both audits (GitHub
   findings first), and a tree with neither keeps today's findings.
 - **C1.1.** `CGO_ENABLED=0` (or `CGO_ENABLED: "0"`) anywhere in
-  `.gitlab-ci.yml`, the same pattern as the GitHub CI file.
+  `.gitlab-ci.yml`, the same pattern as the GitHub CI file, or a
+  `variables:` mapping (top level or in a job) whose `CGO_ENABLED` is `0`
+  or `{value: "0"}`.
 - **C6.5 framing.** The YAML is parsed, and the test is per shell line,
   not per job. The decoded values of `script`, `before_script` and
   `after_script` (a scalar, or a sequence of scalars, in any mapping;
@@ -261,8 +263,6 @@ Stage 5 implements D4 and the step-38 audit in
 - **Invalid YAML.** The framing and image audits report one finding
   (`.gitlab-ci.yml is not valid YAML; framing and image pins not
   checked`) and nothing else. C1.1 falls back to the line pattern.
-- **C1.1 on GitLab.** The line pattern, or a `variables:` mapping (top
-  level or in a job) whose `CGO_ENABLED` is `0` or `{value: "0"}`.
 - **Not audited.** The publish-job rule is read, not checked, so no
   `rules:` text is inspected. xmr's bare `if: '$CI_COMMIT_TAG'` therefore
   passes `check` (finding 3 stands). The corpus fixture `gitlab` uses xy's

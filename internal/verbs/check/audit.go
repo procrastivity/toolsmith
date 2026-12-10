@@ -644,11 +644,19 @@ func (a *auditor) gitlabPipeline() {
 			}
 		}
 	}
+	// visited bounds the alias walk: yaml.v3 accepts an anchor that
+	// contains its own alias, and a fan-out of aliases grows as 2^n. A node
+	// is read once, however many aliases reach it.
+	visited := map[*yaml.Node]bool{}
 	var scripts func(n *yaml.Node)
 	scripts = func(n *yaml.Node) {
 		n = resolveAlias(n)
+		if n == nil || visited[n] {
+			return
+		}
+		visited[n] = true
 		switch {
-		case n == nil, n.Tag == "!reference":
+		case n.Tag == "!reference":
 		case n.Kind == yaml.ScalarNode:
 			checkLines(n.Value)
 		case n.Kind == yaml.SequenceNode:
@@ -706,6 +714,9 @@ func (a *auditor) imageFinding(v *yaml.Node, report func(string)) {
 		}
 	}
 	if !imageDigestPattern.MatchString(ref) {
+		if ref == "" {
+			ref = "(empty)"
+		}
 		report(fmt.Sprintf(".gitlab-ci.yml: image not pinned by @sha256: digest: %s", ref))
 	}
 }
@@ -726,8 +737,13 @@ func gitlabSetsCGO(doc *yaml.Node) bool {
 		}
 		return v.Kind == yaml.ScalarNode && v.Value == "0"
 	}
+	visited := map[*yaml.Node]bool{} // see gitlabPipeline: aliases can cycle
 	var walk func(n *yaml.Node) bool
 	walk = func(n *yaml.Node) bool {
+		if visited[n] {
+			return false
+		}
+		visited[n] = true
 		switch n.Kind {
 		case yaml.DocumentNode, yaml.SequenceNode:
 			for _, c := range n.Content {

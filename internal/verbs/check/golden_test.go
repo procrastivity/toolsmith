@@ -552,6 +552,27 @@ func checkCases(t *testing.T) []checkCase {
 		gitTags(t, dir, "v0.1.0", "bin-v0.1.0")
 	}, wantLines())
 
+	// Aliases that cycle or fan out must neither crash nor hang.
+	gitlabProbe("probe-gitlab-alias-cycle-script", func(t *testing.T, dir string) {
+		appendToFile(t, dir, ".gitlab-ci.yml", "\nj12:\n  script: &s\n    - echo hi\n    - *s\n")
+	}, wantLines())
+	gitlabProbe("probe-gitlab-alias-cycle-variables", func(t *testing.T, dir string) {
+		replaceInFile(t, dir, ".gitlab-ci.yml", "  CGO_ENABLED: \"0\"\n", "")
+		appendToFile(t, dir, ".gitlab-ci.yml", "\nj13: &m\n  variables:\n    x: *m\n")
+	}, wantLines("C1.1: .gitlab-ci.yml does not set CGO_ENABLED=0"))
+	gitlabProbe("probe-gitlab-alias-fanout", func(t *testing.T, dir string) {
+		var b strings.Builder
+		b.WriteString("\nl0: &l0 [echo hi]\n")
+		for i := 1; i < 30; i++ {
+			fmt.Fprintf(&b, "l%d: &l%d [*l%d, *l%d]\n", i, i, i-1, i-1)
+		}
+		b.WriteString("fan:\n  script: *l29\n")
+		appendToFile(t, dir, ".gitlab-ci.yml", b.String())
+	}, wantLines())
+	gitlabProbe("probe-gitlab-image-empty", func(t *testing.T, dir string) {
+		appendToFile(t, dir, ".gitlab-ci.yml", "\nnoimage:\n  image:\n  script:\n    - "+framedPrefix+"true\n")
+	}, wantLines("C6.5: .gitlab-ci.yml: image not pinned by @sha256: digest: (empty)"))
+
 	return cases
 }
 
