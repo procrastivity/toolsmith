@@ -20,17 +20,25 @@ they will.
 ## Version comes from the tag, and `--match` is not decoration
 
 ```make
-VERSION := $(shell git describe --tags --match 'v[0-9]*' --always --dirty)
+VERSION := $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --dirty 2>/dev/null || echo dev)
 ```
 
-`--match 'v[0-9]*'` keeps `git describe` inside the release-tag
-namespace. Without it, a milestone tag like `phase-1` wins the describe
-and the binary stamps `phase-1-10-gabc1234` — a version that matches no
-release. `cliff.toml`'s `tag_pattern` answers the same question for a
-different reader, so the two must select the same `vX.Y.Z` namespace.
-They are not the same text: `--match` is a glob, and `tag_pattern` is a
-regex, anchored as `^v[0-9]+\.[0-9]+\.[0-9]+$`. An unanchored `v[0-9]*`
-also matches `bin-vX.Y.Z` (see the Nix section below). `toolsmith check`
+The `--match` is load-bearing: it keeps `git describe` inside the
+release-tag namespace. Without it, a milestone tag like `phase-1` wins
+the describe and the binary stamps `phase-1-10-gabc1234` — a version that
+matches no release. The glob wants three dotted parts, and `--exclude
+'v*[!0-9.]*'` drops any tag with a character other than a digit or a dot,
+so an rc tag (`v1.2.3-rc1`) never becomes the stamp (`bin-vX.Y.Z` never
+matched the `v` glob). There is no `--always`: on an untagged repo
+`git describe` fails and the stamp is `dev`, not a bare commit sha (the
+commit has its own stamp). `contrib/release` and `contrib/publish-unstable` use the same pair
+(`contrib/promote-stable` runs no describe; its comment names it). The older form,
+`--match 'v[0-9]*' --always`, is still accepted by `check` (D11).
+`cliff.toml`'s `tag_pattern` answers the same question for a different
+reader, so the two must select the same `vX.Y.Z` namespace. They are not
+the same text: `--match` is a glob, and `tag_pattern` is a regex,
+anchored as `^v[0-9]+\.[0-9]+\.[0-9]+$`. An unanchored `v[0-9]*` also
+matches `bin-vX.Y.Z` (see the Nix section below). `toolsmith check`
 compares the two (C6.2).
 
 **Nix stamps the commit; make stamps the tag.** That divergence is
@@ -319,6 +327,37 @@ own audit (T17). When you audit a tool, list the ones it lacks:
   doubled backslashes (the line the skeleton's `cliff.toml` uses):
   `tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"`, or as a TOML literal
   string: `tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'`;
+- a first release that is not explicit: `contrib/release --major`,
+  `--minor` or `--patch` with no release tag silently picks `v0.0.1` or
+  `v1.0.0`. The skeleton's driver refuses and names the explicit form
+  (`contrib/release v0.0.0`; `usage` says so too). A local, unpushed
+  `v0.0.0` baseline tag still works with `--patch`. Backport the
+  refusal, the usage text and the `CURRENT` lookup;
+- `git describe` without the strict pair: `--match 'v[0-9]*'` with
+  `--always`, in the Makefile, `contrib/release` or
+  `contrib/publish-unstable`. rc tags (`v1.2.3-rc1`) and two-part tags (`v1.2`) can then reach the
+  stamp, and an untagged build stamps a bare sha. Use
+  `--match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*'` and no
+  `--always` in every file that runs `git describe`, so the stamp is `dev`
+  when there is no tag. `check` accepts both forms (D11), and a Makefile
+  with the pair and `--always` too, so it reports nothing here;
+- no CI caches. On GitHub, `ci.yml` has no Nix-store cache
+  (`nix-community/cache-nix-action`) and no Go cache (`actions/cache`),
+  both SHA-pinned, both saved only by pushes to `main`. `release.yml` and
+  `unstable.yml` take no cache on purpose: they publish what they build,
+  and a restored cache is input nothing verifies. On GitLab,
+  `.gitlab-ci.yml` caches `.nix-cache/` keyed on `flake.lock` and
+  `.go-mod-cache/` keyed on `go.sum`, and its publishing jobs
+  (`cross-compile`, `unstable`) use them too. That is the one deliberate
+  exception to the no-cache rule: it is xy's design, and GitLab keeps
+  separate caches for protected refs (on by default), so tag and `main`
+  pipelines read only a cache that protected refs wrote, provided `v*`
+  tags and `main` are protected. Advisory only: on GitHub, a cache added
+  to a publishing workflow is the finding to watch for;
+- a GitHub `release.yml` tag filter of `v[0-9]*`: a hand-pushed
+  `v1.2.3-rc1` then publishes a release whose binaries stamp an earlier
+  version, because the Makefile's stamp excludes rc tags. Use
+  `tags: ['v[0-9]+.[0-9]+.[0-9]+']`;
 - installer steps without `diagnostic-endpoint: ""`: the installer's
   post-job diagnostics upload can time out and fail a job whose real
   work passed;
@@ -386,6 +425,12 @@ make release-notes TAG=v0.1.0    # read what the release will say
 git tag -a v0.1.0 -m "v0.1.0"
 git push origin v0.1.0
 ```
+
+`contrib/release` does the same and more (the local gate, the notes in the
+tag message, branch then tag). Its first release is explicit:
+`contrib/release v0.1.0`. `--major`, `--minor` and `--patch` refuse to run
+until a release tag exists, so a first release cannot land on an accidental
+version.
 
 Then run `contrib/promote-stable v0.1.0` once the release workflow has
 published the binaries, to create the `stable` branch and `bin-v0.1.0`. After that,

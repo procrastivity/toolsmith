@@ -451,9 +451,37 @@ const cliffLegacyFinding = `cliff.toml tag_pattern "v[0-9]*" also matches this r
 // cliffPatternFinding is the C6.2 message for a rejected tag_pattern.
 const cliffPatternFinding = `cliff.toml tag_pattern is neither "v[0-9]*" nor the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$`
 
+// describeFinding is the C6.2 message for a Makefile with neither accepted
+// describe form.
+const describeFinding = "Makefile git describe lacks --match 'v[0-9]*' (or the pair --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*')"
+
+// describeStrictMatch and describeStrictExclude are xy's stricter pair
+// (parity-divergences.md D11, T42). The glob alone is not enough: it still
+// matches v1.2.3-rc1, so the pair is accepted only together.
+const (
+	describeLegacyMatch   = `--match 'v[0-9]*'`
+	describeStrictMatch   = `--match 'v[0-9]*.[0-9]*.[0-9]*'`
+	describeStrictExclude = `--exclude 'v*[!0-9.]*'`
+)
+
+// describeNamespaceOK reports whether the Makefile carries one of the two
+// accepted describe forms: the legacy `--match 'v[0-9]*'`, or the strict
+// --match glob together with its --exclude, in either order. The check is a
+// substring test on the whole file, as the legacy one always was; it does not
+// parse the git describe line. --always beside either form is accepted: it
+// changes only what an untagged repo stamps (a bare sha rather than dev),
+// not which tags are in the namespace, and C6.2 guards the namespace.
+func describeNamespaceOK(makefile []byte) bool {
+	if bytes.Contains(makefile, []byte(describeLegacyMatch)) {
+		return true
+	}
+	return bytes.Contains(makefile, []byte(describeStrictMatch)) &&
+		bytes.Contains(makefile, []byte(describeStrictExclude))
+}
+
 // tagNamespace checks C6.2's git-describe/cliff.toml tag-pattern
 // agreement. Each file is audited independently when present: a Makefile
-// lacking `--match 'v[0-9]*'`, or a cliff.toml whose tag_pattern is neither
+// lacking both accepted describe forms (D11), or a cliff.toml whose tag_pattern is neither
 // `"v[0-9]*"` nor the anchored form, each reports its own C6.2 finding, Makefile first. A
 // missing Makefile reports nothing here: cgoEnabled above already owns
 // "no Makefile" under C1.1, and a missing file is reported once, under
@@ -471,8 +499,8 @@ const cliffPatternFinding = `cliff.toml tag_pattern is neither "v[0-9]*" nor the
 // probe-c62-no-makefile goldens (golden_test.go) pin the corrected shape.
 func (a *auditor) tagNamespace() {
 	if a.isFile("Makefile") {
-		if !bytes.Contains(a.read("Makefile"), []byte(`--match 'v[0-9]*'`)) {
-			a.find("C6.2", "Makefile git describe lacks --match 'v[0-9]*'")
+		if !describeNamespaceOK(a.read("Makefile")) {
+			a.find("C6.2", describeFinding)
 		}
 	}
 	if !a.isFile("cliff.toml") {

@@ -34,6 +34,11 @@ usage() {
 	echo "Usage: contrib/release --major | --minor | --patch | vX.Y.Z"
 	echo "       contrib/release --unstable | --force-unstable [--keep N]"
 	echo
+	echo "The first release must use the explicit form (contrib/release v0.0.0):"
+	echo "--major, --minor and --patch bump the latest release tag, and refuse"
+	echo "to run when there is none. The explicit form must match"
+	echo "^v[0-9]+\\.[0-9]+\\.[0-9]+\$."
+	echo
 	echo "Runs pre-commit, make check and make race, generates the release notes with git-cliff,"
 	echo "tags the current commit with the notes as the annotated tag"
 	echo "message, and pushes the branch and the tag (CI publishes the"
@@ -157,11 +162,35 @@ fi
 # --- Compute the new tag from the latest release tag ---
 
 # Empty when no release tag exists yet: a real v0.0.0 is a valid tag, so
-# it cannot double as the "no tags" sentinel.
-CURRENT=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || echo "")
+# it cannot double as the "no tags" sentinel. The --match/--exclude pair is
+# the Makefile's VERSION pair, verbatim; keep the two in step. --match is
+# load-bearing: without it a milestone tag such as `phase-1` would be taken
+# for the latest release. The pair sees no bin-vX.Y.Z tag and no rc tag.
+CURRENT=$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --abbrev=0 2>/dev/null || echo "")
 if [[ -n "$EXPLICIT_TAG" ]]; then
 	TAG="$EXPLICIT_TAG"
 else
+	# A bump needs a release to bump from, so the first release is explicit
+	# (--patch from nothing would silently pick v0.0.1 or v1.0.0). A local,
+	# unpushed v0.0.0 baseline tag counts as a release tag here.
+	[[ -n "$CURRENT" ]] || {
+		# Release tags can exist and still be out of reach: a shallow clone
+		# or a side branch cannot see them. Telling that user to cut v0.0.0
+		# would put a release below the existing ones.
+		if [[ "$(git rev-parse --is-shallow-repository)" == true ]] ||
+			git for-each-ref --format='%(refname:short)' 'refs/tags/v*' | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+			echo "error: no release tag is reachable from HEAD (shallow clone, or tags not fetched?)" >&2
+		else
+			echo "error: no release tag exists yet; cut the first one explicitly: contrib/release v0.0.0" >&2
+		fi
+		exit 1
+	}
+	# The glob lets extra dot segments through (v1.2.3.4), which the
+	# arithmetic below cannot bump.
+	[[ "$CURRENT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+		echo "error: the latest release tag ${CURRENT} is not vX.Y.Z; fix or delete it, or cut the next release explicitly: contrib/release vX.Y.Z" >&2
+		exit 1
+	}
 	IFS=. read -r MAJOR MINOR PATCH <<<"${CURRENT#v}"
 	: "${MAJOR:=0}" "${MINOR:=0}" "${PATCH:=0}"
 	case "$BUMP" in

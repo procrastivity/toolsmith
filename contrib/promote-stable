@@ -115,9 +115,9 @@ done
 [[ -z "$ASSETS_DIR" || "$DRY_RUN" == 1 ]] || usage_error "--assets-dir is only valid with --dry-run"
 VERSION=${TAG#v}
 # The bin- prefix keeps these tags out of the release namespace: the
-# Makefile's `git describe --match 'v[0-9]*'` cannot see them (a glob matches
-# the whole tag name). git-cliff does see them: its tag_pattern is a regex,
-# and the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$ in cliff.toml is what keeps them
+# Makefile's `git describe --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude
+# 'v*[!0-9.]*'` cannot see them (a glob matches the whole tag name).
+# git-cliff does see them: its tag_pattern is a regex, and the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$ in cliff.toml is what keeps them
 # out (an unanchored v[0-9]* matches inside bin-v0.0.4 and widens the notes).
 BIN_TAG="bin-${TAG}"
 

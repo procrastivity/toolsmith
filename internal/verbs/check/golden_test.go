@@ -479,6 +479,41 @@ func checkCases(t *testing.T) []checkCase {
 		gitTags(t, dir, "v0.1.0")
 	}, wantLines())
 	gitlabProbe("probe-gitlab-legacy-not-git", legacyCliff, wantLines())
+	// D11: the strict describe pair is accepted beside the legacy match.
+	// The gitlab fixture's Makefile carries the legacy match, so each probe
+	// rewrites its describe line.
+	describeLine := func(t *testing.T, dir, repl string) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, "Makefile"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(data), "\n")
+		for i, l := range lines {
+			if strings.HasPrefix(l, "VERSION :=") {
+				lines[i] = repl
+				mustWriteFile(t, dir, "Makefile", strings.Join(lines, "\n"))
+				return
+			}
+		}
+		t.Fatal("fixture Makefile has no VERSION line")
+	}
+	const describeWant = "C6.2: Makefile git describe lacks --match 'v[0-9]*' (or the pair --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*')"
+	gitlabProbe("probe-c62-pair-accepted", func(t *testing.T, dir string) {
+		describeLine(t, dir, "VERSION := $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --dirty 2>/dev/null || echo dev)")
+	}, wantLines())
+	gitlabProbe("probe-c62-pair-always-accepted", func(t *testing.T, dir string) {
+		describeLine(t, dir, "VERSION := $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --always --dirty)")
+	}, wantLines())
+	gitlabProbe("probe-c62-legacy-match-accepted", func(t *testing.T, dir string) {
+		describeLine(t, dir, "VERSION := $(shell git describe --tags --match 'v[0-9]*' --always --dirty)")
+	}, wantLines())
+	gitlabProbe("probe-c62-pair-malformed", func(t *testing.T, dir string) {
+		describeLine(t, dir, "VERSION := $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9]*' --dirty)")
+	}, wantLines(describeWant))
+	gitlabProbe("probe-c62-pair-match-only", func(t *testing.T, dir string) {
+		describeLine(t, dir, "VERSION := $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --dirty)")
+	}, wantLines(describeWant))
 	gitlabProbe("probe-both-forges", func(t *testing.T, dir string) {
 		// A GitHub ci.yml that is wrong in its own way, beside the
 		// conformant .gitlab-ci.yml: D4 audits each forge whose files

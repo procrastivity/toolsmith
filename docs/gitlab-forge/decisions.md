@@ -91,8 +91,7 @@ exception in finding 8. The v1.8 text is in CONTRACT.md. In short:
   `tag_pattern` is required when the repo has `bin-v*` tags.
 
 Forge detection (D4) is parity divergence D10. A second divergence, D11,
-is reserved for the describe pair. Stage 6 adds D11, when it implements
-the pair.
+covers the describe pair (added by Stage 6).
 
 On GitLab, a tag pushed by hand gets its own message as the release
 body, because the `release` job reads `CI_COMMIT_TAG_MESSAGE`. (xy's job
@@ -585,3 +584,164 @@ pins the JSON payload. Existing goldens did not change.
   GitLab tool; fixing it changes GitHub output, so it was not touched here.
 - The GitLab installer comment above the default base URL was reworded so
   it reads correctly after substitution.
+
+## Stage 6: reverse backports from xy, both forges
+
+Three xy items now ship in both overlays and in toolsmith's own root files
+(the drift gate compares them with the skeleton plus the GitHub overlay).
+Shared-region changes are identical in both forges' copies, so the Stage 3
+parity tests still pass.
+
+### The explicit first release
+
+`contrib/release --major`, `--minor` or `--patch` refuse when no release
+tag exists. The message is xy's: `no release tag exists yet; cut the first
+one explicitly: contrib/release v0.0.0`. The usage text says the same
+(xy `09be7b2`). The check sits in the bump branch only, so the explicit
+`vX.Y.Z` form still cuts a first release.
+
+T33's flow still works: a local, unpushed `v0.0.0` baseline is a release
+tag for `git describe`, so `--patch` cuts `v0.0.1` and pushes only that
+tag. New tests (`scripts/release_test.go`, both overlays and toolsmith's
+own) run the real script against a real git repo with a local bare origin
+and fake gate tools: the refusal for each bump flag (with a milestone tag,
+an rc tag and a `bin-` tag present, none of which count), the usage text,
+the explicit first release, the baseline-then-`--patch` flow (origin gets
+only `v0.0.1`) and rc/`bin-` tags being ignored when bumping.
+
+### The strict describe pair
+
+Every `git describe` that picks the version or the latest tag takes
+`--match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*'` and no
+`--always` (xy `9d41d5a`): the shared Makefile, both `contrib/release`
+copies, and both `contrib/publish-unstable` copies. The shared
+`contrib/promote-stable` runs no `git describe`; only its comment about
+the `bin-` tags named the old glob, and that is updated. The skeleton and
+GitLab READMEs say the same. Each file keeps its comment on why `--match`
+matters. The Makefile comment now also says what the pair drops and why
+there is no `--always`.
+
+- The `dev` fallback: the Makefile and `publish-unstable` end in
+  `2>/dev/null || echo dev`, and `contrib/release` keeps its empty-string
+  sentinel. An untagged repo now stamps `dev`, where the shared Makefile
+  stamped a bare sha. (`publish-unstable` always had the `|| echo dev`,
+  which `--always` made unreachable.) Its release-package name still
+  carries the commit sha, so a build stays traceable.
+- No script parses the describe output beyond `contrib/release`'s
+  `CURRENT`. With rc and `bin-` tags excluded, `CURRENT` is the newest
+  plain `vX.Y.Z`, which is what a bump should count from.
+- The pair differs from cliff's regex only for extra dot segments
+  (`v1.2.3.4`), which `contrib/release` never cuts.
+- The tag filter in `release.yml` is now `tags: ['v[0-9]+.[0-9]+.[0-9]+']`
+  (a filter `+` is one or more of the preceding character, `.` is
+  literal). With the old `v[0-9]*`, a hand-pushed `v1.2.3-rc1` would
+  publish a release whose binaries stamp `v1.2.2-N-g<sha>`, because the
+  pair excludes rc tags. The GitLab release-tag regex was already
+  `^v\d+\.\d+\.\d+$`. The playbook lists the old filter as an audit item.
+
+### `check` C6.2 (D11)
+
+`check` accepts the strict pair beside the legacy `--match 'v[0-9]*'`. It
+needs both parts (the glob alone still matches rc tags), in either order,
+anywhere in the Makefile. `--always` with either form is accepted: it
+changes what an untagged repo stamps, and C6.2 guards the namespace. The
+playbook names the untagged-stamp change as an advisory item. The finding
+text names both forms. CONTRACT.md v1.8 C6.2 already described the pair,
+so the contract text did not change. D11 is in
+`docs/binary/parity-divergences.md`. `toolsmith check ~/Code/xy` no longer
+reports C6.2.
+
+Rejected: accept the glob without the exclude. It lets `v1.2.3-rc1`
+become the stamp. Rejected: require `--always` to be absent. A tool with
+the pair and `--always` is inside the namespace; failing it would hold back
+adoption for no gain in C6.2's terms.
+
+### CI caches on GitHub
+
+GitLab already has xy's caches from Stage 3: `.nix-cache/` keyed on
+`flake.lock`, `.go-mod-cache/` keyed on `go.sum`, and a pre-commit cache.
+That is confirmed, and unchanged.
+
+For GitHub, `ci.yml` gets two caches, both SHA-pinned:
+
+- **Nix store:** `nix-community/cache-nix-action` v7.0.2
+  (`7df957e333c1e5da7721f60227dbba6d06080569`). One entry, saved by
+  the `check` job only and keyed on `flake.nix` and `flake.lock`, with a
+  prefix fallback so a lock bump starts from the previous store. The
+  `nix-build` job and the cross-compile legs restore it and never save,
+  so they do not race on one key and the 10 GB quota holds one store, not
+  three. (`nix-build` builds the package, not the dev shell, so it reuses
+  only the shared toolchain paths; the rest it builds as before.)
+  `gc-max-store-size-linux: 5G` trims only an overgrown store.
+  `continue-on-error: true`, so a cache problem cannot fail a job whose
+  real work passed (the same reason as `diagnostic-endpoint: ""`).
+- **Go:** `actions/cache/restore` and `actions/cache/save` v6.1.0
+  (`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`) for `~/.cache/go-build` and
+  `~/go/pkg/mod`, keyed on `go.sum`, in the `check` job and each
+  `cross-compile` leg. The build cache is what saves time: the skeleton
+  vendors its dependencies (T36), so the module cache is nearly empty for a
+  vendored tool. It is kept for a tool that does not vendor. Restore and
+  save are separate steps, so a pull request can restore and not save.
+
+**On GitHub only `ci.yml` caches. `release.yml` and `unstable.yml` use no
+cache** (not restore-only), and say so in a comment. GitLab is a recorded
+exception: see the end of this section.
+
+- **Why.** GitHub scopes caches by ref: a pull request's caches are
+  scoped to its ref and cannot reach `main` or a tag, but any run can
+  restore the default branch's caches. So a restore on a tag run or an
+  unstable run cannot see a poisoned PR cache. The remaining risk is what
+  `main` itself saved, and the integrity of what is restored: both
+  `cache-nix-action` and `actions/cache` restore bytes that nothing
+  verifies (no signature check on restored store paths; Go trusts its
+  build cache). `release.yml` and `unstable.yml` publish the binaries that
+  users run, so they should rebuild from locked inputs. A cold run costs
+  minutes, once per tag or per day of change.
+- **Pull requests restore and never save.** `save` is on only for pushes
+  to `main`. A PR's cache cannot reach `main`, but it would take space in
+  the shared 10 GB quota and evict `main`'s entries.
+- **Rejected: restore-only in `release.yml`.** It trusts everything that
+  `main` ever saved, for a saving of a few minutes on a rare job.
+- **Rejected: `DeterminateSystems/magic-nix-cache-action` (v15).** It is
+  maintained and zero-config, but it has no restore-only switch (it also
+  writes from pull requests, scoped to the PR), its `use-flakehub` default
+  is on, it caches only paths built in the job (not those fetched from
+  cache.nixos.org, which is most of this dev shell), and it fetches its
+  daemon binary at run time from a branch (`source-branch: main`), which
+  the SHA pin does not cover.
+- **Rejected: `cache` in the Nix installer action.** The action used
+  here has none.
+- **Rejected: Cachix, FlakeHub Cache.** An external service with a token
+  per tool.
+- **Rejected: plain `actions/cache` on `/nix`.** The store is root-owned
+  and its database is SQLite in WAL mode; `cache-nix-action` exists to do
+  this correctly.
+- **Not verified live.** `cache-nix-action` lists `nixbuild/nix-quick-install-action`,
+  `cachix/install-nix-action` and `determinate-nix-action` as compatible
+  installers, not `DeterminateSystems/nix-installer-action`, which these
+  workflows use with `determinate: false`. A community report
+  (nix-community/cache-nix-action#337) says the sibling `NixOS/nix-installer-action`
+  works; another comment there reports a restore failing on hard links
+  with v7.0.0. No GitHub run could be made from this worktree, so the
+  first push to `main` after this lands is the test. If the Nix cache
+  misbehaves, remove that step; the Go cache is independent.
+- Not added: a pre-commit cache on GitHub (GitLab has one). A later change.
+- **GitLab exception.** The GitLab `cross-compile` and `unstable` jobs
+  extend `.nix`, which restores and saves `.nix-cache/` (with
+  `require-sigs = false`) and `.go-mod-cache/`. Stage 3 kept xy's design and
+  this Stage does not change the pipeline. The no-cache rule is GitHub's.
+  What protects the GitLab publish jobs is GitLab's separate caches for
+  protected refs (on by default): a tag or `main` pipeline reads only a
+  cache that protected refs wrote, so a branch pipeline cannot poison it,
+  provided `v*` tags and `main` are protected. The Stage 4 checklist (item
+  b) tells the user to protect them.
+
+### Playbook
+
+`assets/playbook/release-and-hygiene.md` names each change in "Auditing an
+existing tool's release kit": the explicit first release, the strict
+describe pair (with `--always` noted as accepted by `check`), and the CI
+caches (with the rule that a publishing workflow takes none on GitHub, and the
+GitLab exception). The version
+section shows the new Makefile line.
+
