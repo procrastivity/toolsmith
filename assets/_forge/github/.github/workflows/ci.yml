@@ -41,31 +41,38 @@ jobs:
           diagnostic-endpoint: ""
           # v21 and later install Determinate Nix by default; keep upstream Nix.
           determinate: false
-          # The installer turns on auto-optimise-store on Linux. That hard
-          # links the store, and cache-nix-action cannot restore a hard-linked
-          # store whole (nix-community/cache-nix-action#170).
+          # The installer turns on auto-optimise-store on Linux. An optimised
+          # store saves as hard links, and a restore cannot rebuild them
+          # (nix-community/cache-nix-action#170).
           extra-conf: auto-optimise-store = false
-      # The action skips every path already in the store when it restores,
-      # `.links` included. A store that has `.links` before the restore loses
-      # the hard-link targets, so skip the cache then and run with none.
+      # Save only a store that Nix does not optimise. Read the setting Nix
+      # uses: nix.conf still says true, and the override sits in a file it
+      # includes last. If the setting is on, skip the cache and run without.
       - id: nix-links
         run: |
-          if [ -e /nix/store/.links ]; then
-            echo "::warning::/nix/store/.links exists; the Nix store cache is skipped."
-            echo "usable=false" >> "$GITHUB_OUTPUT"
-          else
+          if [ "$(nix config show auto-optimise-store)" = false ]; then
             echo "usable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::auto-optimise-store is on; the Nix store cache is skipped."
+            echo "usable=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+      - id: nix-cache
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         if: steps.nix-links.outputs.usable == 'true'
         # A cache problem must never fail a job whose real work passed.
         continue-on-error: true
         with:
-          primary-key: nix-${{ runner.os }}-check-${{ hashFiles('flake.nix', 'flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-check-
+          primary-key: nix-v2-${{ runner.os }}-check-${{ hashFiles('flake.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-v2-${{ runner.os }}-check-
           save: ${{ github.ref == 'refs/heads/main' }}
           # Trim only an overgrown store; a smaller one is saved whole.
           gc-max-store-size-linux: 5G
+      # The action logs a failed restore as a warning and still succeeds,
+      # with a hit and no restored key. Stop: the store is half there.
+      - if: steps.nix-cache.outputs.hit == 'true' && steps.nix-cache.outputs.restored-key == ''
+        run: |
+          echo "::error::The Nix cache restore failed for key ${{ steps.nix-cache.outputs.primary-key }}. Delete the entry with: gh cache delete <key>"
+          exit 1
       - id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -100,22 +107,23 @@ jobs:
           diagnostic-endpoint: ""
           # v21 and later install Determinate Nix by default; keep upstream Nix.
           determinate: false
-          # The installer turns on auto-optimise-store on Linux. That hard
-          # links the store, and cache-nix-action cannot restore a hard-linked
-          # store whole (nix-community/cache-nix-action#170).
+          # The installer turns on auto-optimise-store on Linux. An optimised
+          # store saves as hard links, and a restore cannot rebuild them
+          # (nix-community/cache-nix-action#170).
           extra-conf: auto-optimise-store = false
-      # The action skips every path already in the store when it restores,
-      # `.links` included. A store that has `.links` before the restore loses
-      # the hard-link targets, so skip the cache then and run with none.
+      # Save only a store that Nix does not optimise. Read the setting Nix
+      # uses: nix.conf still says true, and the override sits in a file it
+      # includes last. If the setting is on, skip the cache and run without.
       - id: nix-links
         run: |
-          if [ -e /nix/store/.links ]; then
-            echo "::warning::/nix/store/.links exists; the Nix store cache is skipped."
-            echo "usable=false" >> "$GITHUB_OUTPUT"
-          else
+          if [ "$(nix config show auto-optimise-store)" = false ]; then
             echo "usable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::auto-optimise-store is on; the Nix store cache is skipped."
+            echo "usable=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+      - id: nix-cache
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         if: steps.nix-links.outputs.usable == 'true'
         # A cache problem must never fail a job whose real work passed.
         continue-on-error: true
@@ -123,9 +131,15 @@ jobs:
           # Restores the check job's entry and never saves: only `check`
           # saves the Nix store, so the legs do not race on one key and the
           # 10 GB quota holds one store, not three.
-          primary-key: nix-${{ runner.os }}-check-${{ hashFiles('flake.nix', 'flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-check-
+          primary-key: nix-v2-${{ runner.os }}-check-${{ hashFiles('flake.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-v2-${{ runner.os }}-check-
           save: false
+      # The action logs a failed restore as a warning and still succeeds,
+      # with a hit and no restored key. Stop: the store is half there.
+      - if: steps.nix-cache.outputs.hit == 'true' && steps.nix-cache.outputs.restored-key == ''
+        run: |
+          echo "::error::The Nix cache restore failed for key ${{ steps.nix-cache.outputs.primary-key }}. Delete the entry with: gh cache delete <key>"
+          exit 1
       - run: nix build
 
   # Build-only, not executed — no native darwin runner; cross-compilation
@@ -147,22 +161,23 @@ jobs:
           diagnostic-endpoint: ""
           # v21 and later install Determinate Nix by default; keep upstream Nix.
           determinate: false
-          # The installer turns on auto-optimise-store on Linux. That hard
-          # links the store, and cache-nix-action cannot restore a hard-linked
-          # store whole (nix-community/cache-nix-action#170).
+          # The installer turns on auto-optimise-store on Linux. An optimised
+          # store saves as hard links, and a restore cannot rebuild them
+          # (nix-community/cache-nix-action#170).
           extra-conf: auto-optimise-store = false
-      # The action skips every path already in the store when it restores,
-      # `.links` included. A store that has `.links` before the restore loses
-      # the hard-link targets, so skip the cache then and run with none.
+      # Save only a store that Nix does not optimise. Read the setting Nix
+      # uses: nix.conf still says true, and the override sits in a file it
+      # includes last. If the setting is on, skip the cache and run without.
       - id: nix-links
         run: |
-          if [ -e /nix/store/.links ]; then
-            echo "::warning::/nix/store/.links exists; the Nix store cache is skipped."
-            echo "usable=false" >> "$GITHUB_OUTPUT"
-          else
+          if [ "$(nix config show auto-optimise-store)" = false ]; then
             echo "usable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::auto-optimise-store is on; the Nix store cache is skipped."
+            echo "usable=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+      - id: nix-cache
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         if: steps.nix-links.outputs.usable == 'true'
         # A cache problem must never fail a job whose real work passed.
         continue-on-error: true
@@ -170,9 +185,15 @@ jobs:
           # Restores the check job's entry and never saves: only `check`
           # saves the Nix store, so the legs do not race on one key and the
           # 10 GB quota holds one store, not three.
-          primary-key: nix-${{ runner.os }}-check-${{ hashFiles('flake.nix', 'flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-check-
+          primary-key: nix-v2-${{ runner.os }}-check-${{ hashFiles('flake.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-v2-${{ runner.os }}-check-
           save: false
+      # The action logs a failed restore as a warning and still succeeds,
+      # with a hit and no restored key. Stop: the store is half there.
+      - if: steps.nix-cache.outputs.hit == 'true' && steps.nix-cache.outputs.restored-key == ''
+        run: |
+          echo "::error::The Nix cache restore failed for key ${{ steps.nix-cache.outputs.primary-key }}. Delete the entry with: gh cache delete <key>"
+          exit 1
       - id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

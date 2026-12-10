@@ -677,16 +677,27 @@ own audit (T17). When you audit a tool, list the ones it lacks:
   tags and `main` are protected. Advisory only: on GitHub, a cache added
   to a publishing workflow is the finding to watch for;
 - a GitHub `ci.yml` that restores the Nix store with
-  `nix-community/cache-nix-action` after `DeterminateSystems/nix-installer-action`
-  without turning off store optimisation. The installer sets
-  `auto-optimise-store = true` on Linux, and the action then restores a
-  hard-linked store badly: tar prints thousands of "Cannot hard link to
-  .../nix/store/.links/..." errors, the step stays green because of
-  `continue-on-error`, and Nix fails later on a missing path (for example
-  `.../source/flake.nix does not exist`). Backport the installer input
-  `extra-conf: auto-optimise-store = false` and the `nix-links` step that
-  skips the cache when `/nix/store/.links` exists, in every job that uses
-  the action. Advisory only;
+  `nix-community/cache-nix-action` after
+  `DeterminateSystems/nix-installer-action` and does not turn off store
+  optimisation. The installer sets `auto-optimise-store = true` on Linux.
+  The saved store then holds hard links into `.links/`, and a restore
+  skips `.links`. Tar prints thousands of "Cannot hard link to
+  .../nix/store/.links/..." errors. The action logs a warning and
+  succeeds, and Nix later fails on a missing path (for example
+  `.../source/flake.nix does not exist`). In every job that uses the
+  action, backport these five changes:
+  1. Give the installer `extra-conf: auto-optimise-store = false`.
+  2. Add a guard step before the cache. It sets `usable=true` only when
+     `nix config show auto-optimise-store` prints `false`, and the cache
+     step runs `if: steps.<guard>.outputs.usable == 'true'`. Do not read
+     `nix.conf`: it still says `true`.
+  3. Change the key prefix to `nix-v2-` in `primary-key` and
+     `restore-prefixes-first-match`.
+  4. Add a step after the cache that fails with an `::error::` when
+     `hit == 'true'` and `restored-key == ''`.
+  5. Delete the old `nix-*` entries with `gh cache delete`.
+
+  Advisory only;
 - a GitHub `release.yml` tag filter of `v[0-9]*`: a hand-pushed
   `v1.2.3-rc1` then publishes a release whose binaries stamp an earlier
   version, because the Makefile's stamp excludes rc tags. Use
