@@ -468,38 +468,62 @@ func TestGitlabServiceImages(t *testing.T) {
 		want []Finding
 	}{
 		{"scalar pinned", "job:\n" + script + "  services:\n    - postgres:16" + testDigest + "\n", nil},
-		{"scalar unpinned", "job:\n" + script + "  services:\n    - postgres:16\n",
-			[]Finding{unpinned("service image", "postgres:16")}},
+		{
+			"scalar unpinned", "job:\n" + script + "  services:\n    - postgres:16\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
 		{"mapping pinned", "job:\n" + script + "  services:\n    - name: postgres:16" + testDigest + "\n      alias: db\n", nil},
-		{"mapping unpinned", "job:\n" + script + "  services:\n    - name: postgres:16\n      alias: db\n      command: [\"-c\", \"x\"]\n",
-			[]Finding{unpinned("service image", "postgres:16")}},
-		{"mapping without name", "job:\n" + script + "  services:\n    - alias: db\n",
-			[]Finding{unpinned("service image", "(empty)")}},
-		{"mixed entries report only the unpinned one",
+		{
+			"mapping unpinned", "job:\n" + script + "  services:\n    - name: postgres:16\n      alias: db\n      command: [\"-c\", \"x\"]\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{
+			"mapping without name", "job:\n" + script + "  services:\n    - alias: db\n",
+			[]Finding{unpinned("service image", "(empty)")},
+		},
+		{
+			"mixed entries report only the unpinned one",
 			"job:\n" + script + "  services:\n    - postgres:16" + testDigest + "\n    - redis:7\n",
-			[]Finding{unpinned("service image", "redis:7")}},
-		{"variable reference is unpinned", "job:\n" + script + "  services:\n    - $DB_IMAGE\n",
-			[]Finding{unpinned("service image", "$DB_IMAGE")}},
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{
+			"variable reference is unpinned", "job:\n" + script + "  services:\n    - $DB_IMAGE\n",
+			[]Finding{unpinned("service image", "$DB_IMAGE")},
+		},
 		{"variable reference with a digest is pinned", "job:\n" + script + "  services:\n    - $REGISTRY/db" + testDigest + "\n", nil},
-		{"top level services", "services:\n  - redis:7\njob:\n" + script,
-			[]Finding{unpinned("service image", "redis:7")}},
-		{"default services", "default:\n  services:\n    - name: redis:7\njob:\n" + script,
-			[]Finding{unpinned("service image", "redis:7")}},
-		{"hidden job services", ".tpl:\n  services:\n    - redis:7\njob:\n" + script,
-			[]Finding{unpinned("service image", "redis:7")}},
+		{
+			"top level services", "services:\n  - redis:7\njob:\n" + script,
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{
+			"default services", "default:\n  services:\n    - name: redis:7\njob:\n" + script,
+			[]Finding{unpinned("service image", "redis:7")},
+		},
+		{
+			"hidden job services", ".tpl:\n  services:\n    - redis:7\njob:\n" + script,
+			[]Finding{unpinned("service image", "redis:7")},
+		},
 		{"list alias, pinned", ".s: &svc\n  - postgres:16" + testDigest + "\njob:\n" + script + "  services: *svc\n", nil},
-		{"list alias, unpinned, reported once",
+		{
+			"list alias, unpinned, reported once",
 			"x:\n  services: &svc\n    - postgres:16\njob:\n" + script + "  services: *svc\n",
-			[]Finding{unpinned("service image", "postgres:16")}},
-		{"entry alias", "job:\n" + script + "  services:\n    - &pg postgres:16\n    - *pg\n",
-			[]Finding{unpinned("service image", "postgres:16")}},
-		{"merge key reaches the anchor definition",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{
+			"entry alias", "job:\n" + script + "  services:\n    - &pg postgres:16\n    - *pg\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{
+			"merge key reaches the anchor definition",
 			".base: &base\n  services:\n    - redis:7\njob:\n  <<: *base\n" + script,
-			[]Finding{unpinned("service image", "redis:7")}},
+			[]Finding{unpinned("service image", "redis:7")},
+		},
 		{"a job named services is not a services list", "services:\n" + script, nil},
-		{"image and services together",
+		{
+			"image and services together",
 			"job:\n" + script + "  image: golang:1.23\n  services:\n    - redis:7\n",
-			[]Finding{unpinned("image", "golang:1.23"), unpinned("service image", "redis:7")}},
+			[]Finding{unpinned("image", "golang:1.23"), unpinned("service image", "redis:7")},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -526,34 +550,56 @@ func TestGithubImageFindings(t *testing.T) {
 		want []Finding
 	}{
 		{"container scalar pinned", "jobs:\n  a:\n    container: alpine:3" + testDigest + "\n", nil},
-		{"container scalar unpinned", "jobs:\n  a:\n    container: alpine:3\n",
-			[]Finding{unpinned("container image", "alpine:3")}},
+		{
+			"container scalar unpinned", "jobs:\n  a:\n    container: alpine:3\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
 		{"container mapping pinned", "jobs:\n  a:\n    container:\n      image: alpine:3" + testDigest + "\n      options: --user 1\n", nil},
-		{"container mapping unpinned", "jobs:\n  a:\n    container:\n      image: alpine:3\n      env:\n        A: b\n",
-			[]Finding{unpinned("container image", "alpine:3")}},
-		{"container mapping without image", "jobs:\n  a:\n    container:\n      options: --user 1\n",
-			[]Finding{unpinned("container image", "(empty)")}},
+		{
+			"container mapping unpinned", "jobs:\n  a:\n    container:\n      image: alpine:3\n      env:\n        A: b\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
+		{
+			"container mapping without image", "jobs:\n  a:\n    container:\n      options: --user 1\n",
+			[]Finding{unpinned("container image", "(empty)")},
+		},
 		{"service pinned", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:16" + testDigest + "\n", nil},
-		{"service unpinned", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:16\n        ports: [\"5432:5432\"]\n",
-			[]Finding{unpinned("service image", "postgres:16")}},
-		{"two services, one unpinned",
+		{
+			"service unpinned", "jobs:\n  a:\n    services:\n      db:\n        image: postgres:16\n        ports: [\"5432:5432\"]\n",
+			[]Finding{unpinned("service image", "postgres:16")},
+		},
+		{
+			"two services, one unpinned",
 			"jobs:\n  a:\n    services:\n      db:\n        image: postgres:16" + testDigest + "\n      cache:\n        image: redis:7\n",
-			[]Finding{unpinned("service image", "redis:7")}},
+			[]Finding{unpinned("service image", "redis:7")},
+		},
 		{"docker uses pinned", "jobs:\n  a:\n    steps:\n      - uses: docker://alpine:3" + testDigest + "\n", nil},
-		{"docker uses unpinned", "jobs:\n  a:\n    steps:\n      - uses: docker://alpine:3\n",
-			[]Finding{unpinned("docker:// reference", "docker://alpine:3")}},
-		{"docker uses quoted", "jobs:\n  a:\n    steps:\n      - uses: \"docker://alpine:3\"\n",
-			[]Finding{unpinned("docker:// reference", "docker://alpine:3")}},
+		{
+			"docker uses unpinned", "jobs:\n  a:\n    steps:\n      - uses: docker://alpine:3\n",
+			[]Finding{unpinned("docker:// reference", "docker://alpine:3")},
+		},
+		{
+			"docker uses quoted", "jobs:\n  a:\n    steps:\n      - uses: \"docker://alpine:3\"\n",
+			[]Finding{unpinned("docker:// reference", "docker://alpine:3")},
+		},
 		{"action uses is not an image", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n", nil},
-		{"expression container is unpinned", "jobs:\n  a:\n    container: ${{ matrix.image }}\n",
-			[]Finding{unpinned("container image", "${{ matrix.image }}")}},
-		{"expression service image is unpinned", "jobs:\n  a:\n    services:\n      db:\n        image: ${{ matrix.db }}\n",
-			[]Finding{unpinned("service image", "${{ matrix.db }}")}},
-		{"alias to the image", "x:\n  img: &img alpine:3\njobs:\n  a:\n    container: *img\n",
-			[]Finding{unpinned("container image", "alpine:3")}},
+		{
+			"expression container is unpinned", "jobs:\n  a:\n    container: ${{ matrix.image }}\n",
+			[]Finding{unpinned("container image", "${{ matrix.image }}")},
+		},
+		{
+			"expression service image is unpinned", "jobs:\n  a:\n    services:\n      db:\n        image: ${{ matrix.db }}\n",
+			[]Finding{unpinned("service image", "${{ matrix.db }}")},
+		},
+		{
+			"alias to the image", "x:\n  img: &img alpine:3\njobs:\n  a:\n    container: *img\n",
+			[]Finding{unpinned("container image", "alpine:3")},
+		},
 		{"no jobs", "name: ci\n", nil},
-		{"invalid YAML", "jobs: [\n",
-			[]Finding{{"C6.5", "wf.yml: not valid YAML; container and service image pins not checked"}}},
+		{
+			"invalid YAML", "jobs: [\n",
+			[]Finding{{"C6.5", "wf.yml: not valid YAML; container and service image pins not checked"}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
