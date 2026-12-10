@@ -51,7 +51,7 @@ const forgePrefix = "_forge"
 const defaultForge = "github"
 
 // knownForges lists the forges that have an overlay under forgePrefix.
-var knownForges = []string{"github"}
+var knownForges = []string{"github", "gitlab"}
 
 // Placeholder spellings the skeleton uses (port spec §4.2 step 6).
 // Longer spellings must precede their substrings in substitute's replacer.

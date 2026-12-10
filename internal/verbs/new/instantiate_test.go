@@ -149,10 +149,11 @@ func TestValidateDefaults(t *testing.T) {
 // ships an executable without a shebang, this test is what says so.
 func TestSkeletonHooksAreExecutable(t *testing.T) {
 	var missing []string
-	for _, root := range []string{
-		filepath.Join("..", "..", "..", "assets", skeletonPrefix),
-		filepath.Join("..", "..", "..", "assets", forgePrefix, defaultForge),
-	} {
+	roots := []string{filepath.Join("..", "..", "..", "assets", skeletonPrefix)}
+	for _, forge := range knownForges {
+		roots = append(roots, filepath.Join("..", "..", "..", "assets", forgePrefix, forge))
+	}
+	for _, root := range roots {
 		missing = append(missing, nonShebangExecutables(t, root)...)
 	}
 	for _, path := range missing {

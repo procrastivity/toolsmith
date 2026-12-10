@@ -283,3 +283,120 @@ a section to this file when it forces a choice the contract does not say.
   to `$XDG_CONFIG_HOME/toolsmith/_forge/github/`. Otherwise the shipped
   overlay wins. When `_skeleton` resolves from an override and the overlay
   does not, `new` prints a one-line note to stderr that names the move.
+
+## Stage 3: the GitLab overlay
+
+`assets/_forge/gitlab/` holds eight files: `.gitlab-ci.yml`,
+`scripts/install.sh`, `contrib/release`, `contrib/publish-unstable`,
+`README.md`, and the two scripts tests. Each GitHub overlay file was the
+start, and only the GitLab delta was applied, one line at a time from xy
+(HEAD `8add08c`). No xy file was copied whole.
+
+`knownForges` now lists `gitlab`. `new` still renders `defaultForge`; the
+`--forge` flag is Stage 4.
+
+### Per file: the delta and its xy source
+
+- **`.gitlab-ci.yml`** (xy `.gitlab-ci.yml`; xmr's agrees on the lines they
+  share). Kept from xy: `workflow: rules` (no pipeline for `bin-v*`), the
+  release-tag regex `^v\d+\.\d+\.\d+$`, the `.nix` base with the digest-pinned
+  `nixos/nix`, the Nix-store and Go-module caches, `GIT_DEPTH: "0"`,
+  `CGO_ENABLED: "0"`, the digest-pinned `golang` (upload) and `release-cli`
+  images, the tag-only `upload` (Generic Package Registry, `JOB-TOKEN`) and
+  `release` (`release-cli`, `direct_asset_path`, body from
+  `CI_COMMIT_TAG_MESSAGE`, fallback `Release <tag>`) jobs, and the
+  `unstable` job behind `TOOLNAME_UNSTABLE=1` with `resource_group`.
+  Changed: one binary (no `xyl`); one `check` job runs the GitHub gate
+  (`pre-commit run --all-files`, `make check`, `make race`) in place of xy's
+  `lint` and `test`, each line through `nix develop --profile … --command`;
+  `nix-build` smoke-tests `./result/bin/toolname version`; `cross-compile`
+  stages `toolname-install.sh` and writes SHA256SUMS over the two named
+  binaries (the installer stays outside the sums, as in xy and xmr).
+  Dropped: the `ky`-specific comments. Not added: a `CHANGELOG.md` asset.
+  GitHub attaches one, but on GitLab the notes come from the tag (finding
+  5) and git-cliff never runs in CI; adding it is a separate decision.
+- **`scripts/install.sh`** (xy `scripts/install.sh`, commit `db8be49`). Only
+  the two `download_url` lines (`/-/releases/<tag>/downloads` and
+  `/-/releases/permalink/latest/downloads`) and the header comment differ
+  from the GitHub copy. The default base URL line is still the module
+  placeholder spelling (`https://github.com/procrastivity/toolname`), which
+  `new` turns into `https://<module>`. A comment says so, because the literal
+  is odd to read in a GitLab file.
+- **`contrib/release`** (xy `contrib/release`, commits `09be7b2`, `367e849`).
+  `--unstable` and `--force-unstable` run
+  `glab ci run -b main --variables TOOLNAME_UNSTABLE:1`, with
+  `--variables TOOLNAME_UNSTABLE_FORCE:1` for force; the pipeline and
+  release URLs are `/-/pipelines` and `/-/releases/<tag>`. Everything else
+  (fast-forward check, `undo_tag`, pre-commit, `make race`, `DIST`,
+  `web_url`, `v[0-9]*` describe) is the GitHub driver's. Not taken from xy:
+  its explicit-first-release rule and its stricter describe pair, which
+  are Stage 6, for both forges.
+- **`contrib/publish-unstable`** (xy `contrib/publish-unstable`, commit
+  `1a6ee83`). Guards: `GITLAB_CI`, `CI_DEFAULT_BRANCH` (also required to be
+  non-empty; xy passed when both were empty), the CI variables the script
+  reads, and `TOOLNAME_UNSTABLE_TOKEN`. The token (a project access token,
+  Maintainer, `write_repository` and `api`) does the push, the rollback and
+  the prune. `JOB-TOKEN` does the uploads, because a job token cannot
+  delete a package. Upload goes to package `<tool>-unstable`, version
+  `unstable-<UTC yyyymmddHHMM>-<sha7>` (xy had no prefix; the prefix lets the
+  prune and the shared `PKG` line match the GitHub copy). The install ref is
+  `git+https://<host>/<path>?ref=unstable`. The prune goes through the
+  packages API and `jq`, which the flake's dev shell has. Dropped: the Ky
+  fetch, the `go.mod` rewrite and restore, the second binary, and
+  `ky <sha>` in `SOURCE`. Kept: the marked gate block, so a tool can widen
+  it.
+- **`README.md`**: the install block only (lines 12 to 25 of the shared
+  README). The curl line uses `/-/releases/permalink/latest/downloads/`;
+  the Nix refs are `git+https://<module>?ref=stable`,
+  `?ref=refs/tags/bin-vX.Y.Z` (the spelling `promote-stable` uses) and
+  `?ref=unstable`. The module placeholder spelling makes `new` fill in the
+  module. A `preserveInPlace` file, so in-place mode keeps an existing
+  README, as for GitHub.
+- **Scripts tests**: the GitHub tests with GitLab URL shapes, CI variables
+  and a fake `curl` that plays the registry and the packages API (the
+  GitHub tests fake `gh`). Two installer cases add a project in a subgroup.
+  New cases for what GitHub has no equivalent of: the guards, the
+  existing-version refusal, a partial upload, and a dry run that reads the
+  host and path from `TOOLNAME_FORGE_HOST` and `TOOLNAME_REPO_PATH`.
+  `release_install_test.go` defines `writeExecutable`, as the layer
+  contract requires.
+
+### `--keep` on GitLab
+
+`contrib/release --unstable --keep N` works as on GitHub. It passes
+`--variables TOOLNAME_UNSTABLE_KEEP:N`, which the pipeline hands to the job
+as an environment variable, and `publish-unstable` already reads
+`TOOLNAME_UNSTABLE_KEEP`. A pipeline schedule can set the same variable. A
+blank value means 10. The plan said "no `--keep`"; this keeps parity at no
+cost.
+
+### The rollback
+
+When the push of `unstable` fails (or anything after the first upload
+fails), the script's exit trap deletes the package version this run
+uploaded. It looks the version up by name and version through the packages
+API, and deletes it with the project token. It does not run when the
+branch on origin already names the new commit (a lost reply). The version
+is marked as ours before the first upload, so a partial upload is cleaned
+up too, and a version that already exists is refused before any upload, so
+the script never deletes a version it did not create. The prune runs after
+the push, so a failed push prunes nothing.
+
+### The parity tests (`internal/verbs/new/overlay_parity_test.go`)
+
+- Both `publish-unstable` copies must agree, as code (comment-only lines
+  and blank lines are ignored), in six regions found by anchor lines that
+  both copies already have, so no marker went into the GitHub copy: the
+  preamble and project names, the argument parsing and tool check, the
+  source and change gate, the nixpkgs pin and build, the render and flake
+  check (one normalized line: the install ref's scheme), and the commit.
+  Each region also has a minimum size, so a moved anchor cannot empty it.
+- The two `install.sh` copies differ only in comments and the two
+  `download_url` lines.
+- The two README copies differ only inside the install block.
+- Both overlays supply the layer-contract paths, and each defines
+  `writeExecutable`.
+- The GitLab tree renders for a hyphenated name in a subgroup module with no
+  placeholder left, and its pipeline passes the v1.8 audits as Stage 5 will
+  write them (`CGO_ENABLED`, `make` framing, image digests, tag-only
+  publish jobs, named assets).
