@@ -106,6 +106,17 @@ drop it (`dockerextras`) and environment prefixes use underscores
 (`DOCKER_EXTRAS`). In-place mode preserves existing planning files and Git
 state; reconcile preserved README.md, .gitignore and LICENSE yourself.
 
+`toolsmith new` takes `--forge github|gitlab`. The default is `github`.
+For a tool on GitLab, run
+`toolsmith new <tool> --forge gitlab --module <host>/<group>[/<subgroup>]/<project>`.
+`--module` is required with `--forge gitlab`, because the repository web
+URL is `https://<module>`, and `new` refuses a `github.com` module. A Go
+module path cannot carry a port: see "Self-hosted GitLab" in
+`toolsmith doc playbook/release-and-hygiene.md`. The GitLab tool gets
+`.gitlab-ci.yml` in place of the three GitHub workflows, and its checklist
+adds a block named "GitLab setup". Do that block once per project: it is
+"One-time GitLab setup" in the same page.
+
 Work the printed checklist. `nix build` fails once and prints the real
 `vendorHash`; paste it into `flake.nix`. Fill every `TODO(<tool>)`
 marker — the skeleton puts one exactly where a human must decide
