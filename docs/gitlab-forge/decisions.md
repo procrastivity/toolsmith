@@ -745,3 +745,63 @@ caches (with the rule that a publishing workflow takes none on GitHub, and the
 GitLab exception). The version
 section shows the new Makefile line.
 
+
+## Stage 7: docs and playbook
+
+What the docs now cover:
+
+- `assets/playbook/release-and-hygiene.md`: "The release path on GitLab"
+  (refs that start a pipeline, the jobs, the release driver, the release
+  pipeline, the notes from the tag, the stable track, `release-cli`);
+  "Unstable track on GitLab" (replaces the old "GitHub only, port by hand"
+  paragraph); "One-time GitLab setup" (steps a to g, the same as the `new`
+  checklist, plus auto-cancel and network-isolated runners); "Self-hosted
+  GitLab" (`GOPRIVATE`, the `git+https` Nix refs, a port in the URL). The
+  notes, installer, Nix and "CI never publishes" sections name the GitLab
+  difference. The first-release section and the audit list name it too.
+- `assets/playbook/bootstrap.md`, `intake.md`, `migrate.md` and
+  `README.md` name `--forge github|gitlab` and the `--module` rule. The
+  intake sheet has a `Forge` line.
+- `backport/xy.md` and `backport/xmr.md`: what each tool would adopt from
+  the skeleton, file by file. The known history of xmr's v0.1.1 to v0.1.7
+  release bodies is recorded there as history, not as work.
+- The shared `flake.nix` comment (`nix build github:OWNER/<tool>/v0.1.0`)
+  now names both forms of a tag ref. This changes GitHub output by comment
+  lines only, and toolsmith's root `flake.nix` carries the same text, as
+  the drift gate requires.
+
+Choices and corrections:
+
+- `main` is on the protected-refs list in the playbook, beside the tags and
+  the `unstable` and `stable` branches. The `new` checklist item b names
+  only the tags and the two branches. The protected `<TOOL>_UNSTABLE_TOKEN`
+  reaches only protected refs, and the `unstable` job runs on `main`, so
+  `main` must be protected. A new project protects it by default.
+- `promote-stable` on a non-default port needs both `<TOOL>_FORGE_HOST`
+  (`host:port`) and `<TOOL>_REPO_PATH`. Stage 4 said only the host
+  override. The origin regex for an https URL with a port does not match,
+  and the fallback regex then reads `https` as the host and puts
+  `//host:port/path` in the path. Checked by running the origin parse on
+  `https://gitlab.example.com:8443/g/p.git`. An ssh origin with a port
+  parses, but its URLs lose the web port, so the host override is still
+  needed.
+- `GOPRIVATE` matters only for a `go install` or `go get` of the tool, and
+  for adding or updating a dependency on another private module. Builds use
+  the committed `vendor/` (`flake.nix` has `vendorHash = null`), and installs
+  go through curl or the prebuilt-binary flakes, so neither fetches
+  modules.
+
+Deliberately left out:
+
+- No change to any script, pipeline or test. Stage 7 writes docs only,
+  plus the one `flake.nix` comment.
+- No change to xy or xmr. The backport notes list work for their own
+  sessions.
+- No repair of xmr's published v0.1.1 to v0.1.7 bodies (the owner's
+  decision).
+- No GitLab text about a `CHANGELOG.md` asset: the GitLab release attaches
+  none (Stage 3).
+- The exact wording of the GitLab UI settings ("Minimum role to use
+  pipeline variables", "Auto-cancel redundant pipelines") is from memory
+  of the GitLab documentation and is not checked against the instance.
+  Stage 8 should confirm both names.
