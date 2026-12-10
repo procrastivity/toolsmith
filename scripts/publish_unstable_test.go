@@ -119,7 +119,12 @@ func gitTestEnv(root string) []string {
 	// the cases see.
 	var base []string
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=") {
+		// GITHUB_*, GH_TOKEN, CI and RUNNER_*: an Actions job exports the real
+		// GITHUB_REPOSITORY, which the script prefers over the fixture's
+		// repository path. The cases that need these set them explicitly.
+		if strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=") ||
+			strings.HasPrefix(kv, "GITHUB_") || strings.HasPrefix(kv, "GH_TOKEN=") ||
+			strings.HasPrefix(kv, "RUNNER_") || strings.HasPrefix(kv, "CI=") {
 			continue
 		}
 		base = append(base, kv)

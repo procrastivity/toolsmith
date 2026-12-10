@@ -6,10 +6,10 @@ with no hand port. `toolsmith check` audits a GitLab tool as fully as a
 GitHub tool. The GitHub path does not change. Toolsmith's own repo stays
 on GitHub.
 
-**Status: D1–D4 accepted 2026-12-09. The owner approved the v1.8
-contract text and T42 on 2026-12-09 (step-37).** The contract text (CONTRACT.md v1.8) and decision
-T42 (DECISIONS.md) carry the design. Later Stages implement it and add
-their own sections here.
+**Status: D1–D4 accepted 2026-12-09. The owner approved the v1.8 contract
+text and T42 on 2026-12-09 (step-37).** The contract text (CONTRACT.md v1.8)
+and decision T42 (DECISIONS.md) carry the design. Later Stages implement it
+and add their own sections here.
 
 ## Sources
 
@@ -226,6 +226,8 @@ Stages 2–8 (skeleton split, GitLab overlay, `new --forge`, `check` for
 GitLab, reverse backports from xy, docs and playbook, dogfood on the
 self-hosted instance) live in the wip Matter, not here. Each Stage adds
 a section to this file when it forces a choice the contract does not say.
+The Stage sections below are in merge order, so Stage 5 comes before
+Stage 4.
 
 ## Stage 2: how the overlay works
 
@@ -457,7 +459,7 @@ Stage 5 implements D4 and the step-38 audit in
   tag at test time. The parity doc needs no change: D9 and D10 already
   say what is built.
 
-### Stage 3 review fixes
+## Stage 3 review fixes
 
 Applied after the Stage 3 review, as new commits.
 
@@ -491,13 +493,13 @@ Applied after the Stage 3 review, as new commits.
   GitHub's `cancel-in-progress`; it takes effect when the project has
   "auto-cancel redundant pipelines" on), and `timeout: 60m` on `unstable`
   (mirrors `timeout-minutes: 60`).
-- **pre-commit cache.** `PRE_COMMIT_HOME` is `$CI_PROJECT_DIR/.pre-commit-cache`,
-  with a cache entry keyed on `.pre-commit-config.yaml`. A GitLab cache path
-  must be inside the checkout. The directory is untracked and
-  `pre-commit run --all-files` walks only tracked files, so it is never
-  scanned or committed, and `.gitignore` needs no change (the GitHub output
-  is unaffected). It sits in the `.nix` cache list, so every job restores
-  it; only `check` fills it.
+- **pre-commit cache.** `PRE_COMMIT_HOME` is
+  `$CI_PROJECT_DIR/.pre-commit-cache`, with a cache entry keyed on
+  `.pre-commit-config.yaml`. A GitLab cache path must be inside the
+  checkout. The directory is untracked and `pre-commit run --all-files`
+  walks only tracked files, so it is never scanned or committed, and
+  `.gitignore` needs no change (the GitHub output is unaffected). It sits in
+  the `.nix` cache list, so every job restores it; only `check` fills it.
 - **release-cli is deprecated.** GitLab now prefers the `glab`-based release
   handling over `release-cli`. The digest pin keeps the image working. A
   later bump to `registry.gitlab.com/gitlab-org/cli@sha256:…` (with the
@@ -547,13 +549,14 @@ releases and package registry for anonymous installs; protected refs (tags
 no one, no force push, per xy `docs/tooling.md`; `unstable` and `stable` are
 branches, not tags); the minimum role for pipeline variables (the
 `no_one_allowed` default came in GitLab 17.7 for new projects in new
-namespaces on GitLab.com, self-managed defaults to Maintainer; schedule,
-manual-run and API variables are all pipeline variables, so the schedule
-fails too); the `<TOOL>_UNSTABLE_TOKEN` project access token, masked and
-protected; the `<TOOL>_UNSTABLE=1` pipeline schedule; the explicit
-`contrib/release v0.0.0` first release). It points to
-`toolsmith doc playbook/release-and-hygiene.md` for detail, which Stage 7
-writes. The override note on stderr now names the forge in use.
+namespaces on GitLab.com, self-managed instances set their own default
+(Developer on 19.5.3-ee, see Stage 8); schedule, manual-run and API
+variables are all pipeline variables, so the schedule fails too); the
+`<TOOL>_UNSTABLE_TOKEN` project access token, masked and protected; the
+`<TOOL>_UNSTABLE=1` pipeline schedule; the explicit `contrib/release v0.0.0`
+first release). It points to `toolsmith doc playbook/release-and-hygiene.md`
+for detail, which Stage 7 writes. The override note on stderr now names the
+forge in use.
 
 ### Tests
 
@@ -716,15 +719,17 @@ exception: see the end of this section.
 - **Rejected: plain `actions/cache` on `/nix`.** The store is root-owned
   and its database is SQLite in WAL mode; `cache-nix-action` exists to do
   this correctly.
-- **Not verified live.** `cache-nix-action` lists `nixbuild/nix-quick-install-action`,
-  `cachix/install-nix-action` and `determinate-nix-action` as compatible
-  installers, not `DeterminateSystems/nix-installer-action`, which these
-  workflows use with `determinate: false`. A community report
-  (nix-community/cache-nix-action#337) says the sibling `NixOS/nix-installer-action`
-  works; another comment there reports a restore failing on hard links
-  with v7.0.0. No GitHub run could be made from this worktree, so the
-  first push to `main` after this lands is the test. If the Nix cache
-  misbehaves, remove that step; the Go cache is independent.
+- **Not verified live.** `cache-nix-action` lists
+  `nixbuild/nix-quick-install-action`, `cachix/install-nix-action` and
+  `determinate-nix-action` as compatible installers, not
+  `DeterminateSystems/nix-installer-action`, which these workflows use with
+  `determinate: false`. A community report
+  (nix-community/cache-nix-action#337) says the sibling
+  `NixOS/nix-installer-action` works; another comment there reports a
+  restore failing on hard links with v7.0.0. No GitHub run could be made
+  from this worktree, so the first push to `main` after this lands is the
+  test. If the Nix cache misbehaves, remove that step; the Go cache is
+  independent.
 - Not added: a pre-commit cache on GitHub (GitLab has one). A later change.
 - **GitLab exception.** The GitLab `cross-compile` and `unstable` jobs
   extend `.nix`, which restores and saves `.nix-cache/` (with
@@ -734,7 +739,7 @@ exception: see the end of this section.
   protected refs (on by default): a tag or `main` pipeline reads only a
   cache that protected refs wrote, so a branch pipeline cannot poison it,
   provided `v*` tags and `main` are protected. The Stage 4 checklist (item
-  b) tells the user to protect them.
+  b, now item d) tells the user to protect them.
 
 ### Playbook
 
@@ -755,10 +760,11 @@ What the docs now cover:
   pipeline, the notes from the tag, the stable track, `release-cli`);
   "Unstable track on GitLab" (replaces the old "GitHub only, port by hand"
   paragraph); "One-time GitLab setup" (steps a to h, the same as the `new`
-  checklist in the same order, plus auto-cancel and network-isolated runners); "Self-hosted
-  GitLab" (`GOPRIVATE`, the `git+https` Nix refs, a port in the URL). The
-  notes, installer, Nix and "CI never publishes" sections name the GitLab
-  difference. The first-release section and the audit list name it too.
+  checklist in the same order, plus auto-cancel and network-isolated
+  runners); "Self-hosted GitLab" (`GOPRIVATE`, the `git+https` Nix refs, a
+  port in the URL). The notes, installer, Nix and "CI never publishes"
+  sections name the GitLab difference. The first-release section and the
+  audit list name it too.
 - `assets/playbook/bootstrap.md`, `intake.md`, `migrate.md` and
   `README.md` name `--forge github|gitlab` and the `--module` rule. The
   intake sheet has a `Forge` line.
@@ -808,8 +814,8 @@ Choices and corrections:
 
 Deliberately left out:
 
-- No change to any script, pipeline or test. Stage 7 writes docs only,
-  plus the one `flake.nix` comment.
+- No change to any pipeline. Stage 7 writes docs, plus the one `flake.nix`
+  comment and the `promote-stable` https-origin fix and its test (below).
 - No change to xy or xmr. The backport notes list work for their own
   sessions.
 - No repair of xmr's published v0.1.1 to v0.1.7 bodies (the owner's
@@ -819,5 +825,39 @@ Deliberately left out:
 - The GitLab UI labels were checked against docs.gitlab.com: "Minimum
   role to use pipeline variables" is under Settings, CI/CD, Variables, and
   "Auto-cancel redundant pipelines" is under Settings, CI/CD, General
-  pipelines. The self-managed default for the first is Maintainer. Stage 8
-  still confirms both on the instance.
+  pipelines. The self-managed default for the first varies by instance. Stage 8
+  found Developer; see Stage 8.
+
+## Stage 8: dogfood
+
+The run is recorded in `evidence/2026-12-10-gitlab-forge-dogfood.md`: a
+public scratch project on `gitlab.xes-mad.com` (GitLab 19.5.3-ee), the first
+release, `promote-stable`, one unstable build, and curl and Nix installs.
+These choices came out of it.
+
+- **Two skeleton test fixes.** Both tests failed in a GitLab job, not on a
+  developer machine.
+  - The GitLab `publish_unstable_test.go` now drops `CI_*` and `GITLAB_CI`
+    from the inherited environment. A job exports the real
+    `CI_SERVER_FQDN` and `CI_PROJECT_PATH`, which the script prefers over
+    the fixture's values.
+  - `asset_unix_test.go` runs its child as uid 65534 when the suite runs as
+    root. The job's `/tmp/nix-shell.*` directory is mode 0700, so the child
+    could not start. A new `allowTraversal` helper adds o+x to the private
+    ancestors of the test directory. It keeps the shared
+    `installedTestCommand` unchanged. The trade-off: it changes the mode of
+    directories outside the test while the test runs. LIFO cleanup restores
+    them, but a killed process does not. The alternative, which xmr took, is
+    a `/tmp` prefix when root (`feedback/xmr.md`, item 2).
+- **Observed instance defaults.** The minimum role for pipeline variables
+  was Developer on this self-managed instance, not Maintainer. `main` was
+  protected only when the first push created it; an empty project had no
+  protected branch.
+- **Checklist changes.** Item b says to run and commit `go mod vendor`
+  (the first `nix-build` fails without `vendor/`) and that the commit needs
+  a git identity. Item d says `main` is protected when the first push
+  creates it. The playbook says the same.
+- **Open doc items.** A token request with `glab api -f 'scopes[]=...'`
+  returned a bare HTTP 400; a JSON body with `--input -` worked. During the
+  wait of about 5.5 minutes in `promote-stable`, nothing reports the state
+  of the tag pipeline.

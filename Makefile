@@ -13,10 +13,10 @@ DIST ?= dist
 # so rc tags (v1.2.3-rc1) never become the stamp; bin-vX.Y.Z never matched
 # the v glob. It differs from the cliff regex only for extra dot segments
 # (v1.2.3.4); contrib/release cuts only regex-valid tags.
-# contrib/release and contrib/publish-unstable use this same pair; keep
-# them in step (contrib/promote-stable runs no describe; its comment names it). There is no --always: on an untagged
-# repo describe fails and VERSION is `dev`, not a bare commit sha (the
-# commit is stamped separately, in COMMIT).
+# contrib/release and contrib/publish-unstable use this same pair; keep them
+# in step (contrib/promote-stable runs no describe; its comment names it).
+# There is no --always: on an untagged repo describe fails and VERSION is
+# `dev`, not a bare commit sha (the commit is stamped separately, in COMMIT).
 VERSION := $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --dirty 2>/dev/null || echo dev)
 COMMIT  := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE    := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)

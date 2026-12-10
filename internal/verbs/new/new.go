@@ -255,18 +255,18 @@ func gitlabChecklist(p params) string {
 GitLab setup — once per project, in this order (toolsmith doc playbook/release-and-hygiene.md has detail):
   a. Runner: a Linux runner with the Docker executor (every job sets image:).
   b. Project: create it at its web URL (its path must equal the module),
-     https://%[4]s. Run go mod vendor and commit vendor/ (the first
-     nix-build fails without it); the commit needs a git identity. Add the
-     project as origin, and push main.
+     https://%[4]s.
+     Run go mod vendor and commit vendor/ (the first nix-build fails
+     without it); the commit needs a git identity. Add the project as
+     origin, and push main.
   c. Project visibility: public. Installs, promote-stable and
      publish-unstable fetch anonymously; a private project breaks both
      tracks. Check that CI/CD, Releases and Package registry are on.
   d. Protected refs: main is protected when the first push creates it
-     (confirm it); protect tags
-     v* and bin-v*, and branches unstable and stable (push: Maintainers,
-     merge: no one, no force push). Release-tag pipelines then use the
-     protected cache, which matters because .nix-cache sets
-     require-sigs = false.
+     (confirm it); protect tags v* and bin-v*, and branches unstable and
+     stable (push: Maintainers, merge: no one, no force push).
+     Release-tag pipelines then use the protected cache, which matters
+     because .nix-cache sets require-sigs = false.
   e. Pipeline variables: if CI/CD settings set the minimum role for
      pipeline variables to "No one allowed" (the GitLab.com default for
      new namespaces since 17.7), set it to Maintainer; otherwise the

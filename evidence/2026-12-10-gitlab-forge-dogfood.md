@@ -39,7 +39,7 @@ No other project was touched. Nothing was deleted on GitLab.
 | Pipeline | Ref | Result | Notes |
 | --- | --- | --- | --- |
 | [995885](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995885) | `main` | failed | `check` failed (defect 1); build jobs skipped |
-| [995891](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995891) | `main` | failed | `check` and `cross-compile` passed; `nix-build` failed (defect 3) |
+| [995891](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995891) | `main` | failed | `check` and `cross-compile` passed; `nix-build` failed (defect 2) |
 | [995897](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995897) | `main` | success | `check` 150 s, `nix-build` 71 s, `cross-compile` 34 s |
 | [995901](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995901) | tag `v0.0.0` | success | `check`, `nix-build`, `cross-compile`, `upload`, `release` all passed |
 | [995906](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995906) | `main`, source `api` | success | only the `unstable` job ([5748556](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/jobs/5748556), 117 s) |
@@ -84,11 +84,14 @@ fixed here.
 
 1. **Skeleton tests failed inside a GitLab job** (pipeline 995885, `check`).
    - `scripts/publish_unstable_test.go` (GitLab overlay): the test
-     environment kept the job's real `CI_SERVER_FQDN`, which the script
-     prefers over the fixture's `CI_SERVER_HOST`. The push went to
-     `https://gitlab.xes-mad.com/grp/sub/...` instead of the local bare
-     repository: five publish-unstable tests failed. Fix: `gitTestEnv` also
-     drops `CI_*` and `GITLAB_CI`.
+     environment kept the job's real `CI_SERVER_FQDN` and
+     `CI_PROJECT_PATH`, which the script prefers over the fixture's
+     values. Three tests (PublishesAndPrunes, PrunesAcrossPages,
+     LostReplyKeepsTheUpload) pushed to
+     `https://gitlab.xes-mad.com/grp/sub/...` with the fixture's fake token
+     ("Authentication failed") instead of the local bare repository. Two
+     dry-run tests (DryRun, DryRunOriginPort) wrote the real project path
+     into the README. Fix: `gitTestEnv` also drops `CI_*` and `GITLAB_CI`.
    - `internal/asset/asset_unix_test.go` (all skeletons and toolsmith): as
      root, the test drops to uid 65534 and runs a binary under the Go temp
      directory. The job's `/tmp/nix-shell.*` directory is mode 0700, so
@@ -100,20 +103,25 @@ fixed here.
      `CI_PROJECT_PATH` exported, and by pipeline 995891 (`check` passed).
      The root case itself was proved only by that pipeline.
    - Toolsmith commit `c32232b`; dogfood commit `5f48d9e`.
-2. None in the release, promote-stable, upload or unstable scripts: they ran
-   unchanged.
-3. **`nix-build` failed with "inconsistent vendoring"** (pipeline 995891).
+   - The GitHub overlay and toolsmith's own `gitTestEnv` had the same
+     exposure (`GITHUB_REPOSITORY` in Actions). They now also drop
+     `GITHUB_*`, `GH_TOKEN`, `CI` and `RUNNER_*` (review fix, same commit
+     as the other review fixes).
+2. **`nix-build` failed with "inconsistent vendoring"** (pipeline 995891).
    `new` does not write `vendor/`, and the flake has `vendorHash = null`.
    The checklist item 3 says to run `go mod vendor`, but the GitLab setup
    (step b) said to push `main` without it. No code change: the playbook now
    says so (below). Dogfood commit `cbb1d52` (`go mod vendor`).
+
+The release, promote-stable, upload and unstable scripts needed no change:
+they ran unchanged.
 
 ## Doc problems found
 
 All in `toolsmith doc playbook/release-and-hygiene.md`. Fixed in toolsmith
 commit `861ce00` unless marked open.
 
-- Step b did not mention `go mod vendor` (defect 3).
+- Step b did not mention `go mod vendor` (defect 2).
 - Step d said a new project protects `main` by default. An empty project
   has no protected branch until the first push creates `main`.
 - Step e said a self-managed instance defaults to Maintainer. This instance

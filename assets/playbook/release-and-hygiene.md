@@ -475,9 +475,8 @@ project features, permissions): the release assets and the
 **d. Protected refs.**
 Keep `main` protected. GitLab protects the default branch when the first
 push creates it (an empty project has no protected branch until then), so
-confirm it after that push. The
-`unstable` job runs on `main` and needs the protected token from step f.
-Protect these as well:
+confirm it after that push. The `unstable` job runs on `main` and needs
+the protected token from step f. Protect these as well:
 
 - tags `v*` and `bin-v*`: allowed to create, Maintainers;
 - branches `unstable` and `stable`: allowed to push, Maintainers; allowed
@@ -497,10 +496,12 @@ Open Settings, CI/CD, Variables, and find "Minimum role to use pipeline
 variables". GitLab.com sets it to "No one allowed" for a new project in a
 new namespace since GitLab 17.7. A self-managed instance sets its own
 default: it was Developer on GitLab 19.5.3-ee. Read the value in the
-project (`ci_pipeline_variables_minimum_override_role` in the project API). A schedule's variables, a manual run's variables and
-`glab ci run --variables` are all pipeline variables. With "No one
-allowed", the schedule and `contrib/release --unstable` cannot set
-`<TOOL>_UNSTABLE`, and the track never runs. Set the role to Maintainer, unless it is already Developer or Maintainer.
+project (`ci_pipeline_variables_minimum_override_role` in the project
+API). A schedule's variables, a manual run's variables and
+`glab ci run --variables` are all pipeline variables. With "No one allowed", the
+schedule and `contrib/release --unstable` cannot set `<TOOL>_UNSTABLE`,
+and the track never runs. Set the role to Maintainer, unless it is already
+Developer or Maintainer.
 
 **f. The project access token.**
 Create a project access token: role Maintainer, scopes `write_repository`

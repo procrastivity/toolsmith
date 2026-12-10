@@ -4,11 +4,11 @@
 # other's schedule. Actions are SHA-pinned (C6.5); bump the SHA and the trailing
 # version comment together.
 #
-# Caches. Only this workflow
-# caches: release.yml and unstable.yml publish what they build, so they start
-# from nothing. Pull requests restore the default branch's caches and never
-# save (a PR cache could not reach main anyway, but would evict main's
-# entries from the shared 10 GB quota); a push to main saves.
+# Caches. Only this workflow caches: release.yml and unstable.yml publish what
+# they build, so they start from nothing. Pull requests restore the default
+# branch's caches and never save (a PR cache could not reach main anyway, but
+# would evict main's entries from the shared 10 GB quota); a push to main
+# saves.
 name: CI
 
 on:
