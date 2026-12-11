@@ -5,6 +5,9 @@ name: Unstable
 # unstable build, and it is never a release: no v tag, never Latest. Actions
 # are SHA-pinned; bump the SHA and the trailing version comment together.
 on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
@@ -32,9 +35,9 @@ concurrency:
 
 jobs:
   unstable:
-    # A scheduled run uses the default branch; a manual run on another
-    # branch would build that branch, so it is refused here.
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch || 'main')
+    # Schedule and workflow_run use the default branch. Refuse manual runs
+    # on another branch and completed releases that did not succeed.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch || 'main') && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

@@ -6,7 +6,7 @@
 # outside a release-tag pipeline.
 #
 # The unstable track is the one other publisher. A pipeline on the default
-# branch with TOOLNAME_UNSTABLE=1 (a pipeline schedule, or one started by hand)
+# branch with TOOLNAME_UNSTABLE=1 (scheduled, after release, or started by hand)
 # runs only the `unstable` job, which calls contrib/publish-unstable: it builds
 # main when it changed since the last unstable build, uploads to the separate
 # toolname-unstable package, and moves the `unstable` branch. It creates no tag
@@ -170,20 +170,40 @@ release:
           url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/toolname/$TOOLNAME_VERSION/SHA256SUMS'
           direct_asset_path: '/SHA256SUMS'
 
-# --- unstable (scheduled or manual pipelines on the default branch only) ---
+# A same-project trigger:project bridge fails with invalid_bridge_trigger.
+# The job-token trigger API instead creates a default-branch pipeline with
+# source `pipeline`, forwarding only the unstable flag. A failed request is
+# a warning, not a failed release; do not wait for the resulting build.
+unstable-after-release:
+  stage: release
+  image: golang:1.23@sha256:60deed95d3888cc5e4d9ff8a10c54e5edc008c6ae3fba6187be6fb592e19e8c0
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+  needs: [release]
+  allow_failure: true
+  script:
+    - |
+      curl --fail-with-body --silent --show-error --request POST \
+        --form-string "token=$CI_JOB_TOKEN" \
+        --form-string "ref=$CI_DEFAULT_BRANCH" \
+        --form-string "variables[TOOLNAME_UNSTABLE]=1" \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/trigger/pipeline"
+
+# --- unstable (default-branch pipelines only) ------------------------------
 
 # One job, because job rules are decided when the pipeline is created: a
 # "nothing changed" result cannot skip later jobs. Sources: schedule (the
 # schedule, or "Play" on it), web ("Run pipeline" in the UI), and api
-# (`glab ci run`, which contrib/release --unstable uses). Setup (project
-# access token, schedule, branch protection) is in the playbook's release
+# (`glab ci run`, which contrib/release --unstable uses), and pipeline (the
+# release handoff above). Setup (project access token, schedule, branch
+# protection) is in the playbook's release
 # chapter. TOOLNAME_UNSTABLE_FORCE and TOOLNAME_UNSTABLE_KEEP are read by
 # contrib/publish-unstable from the pipeline's variables.
 unstable:
   extends: .nix
   stage: release
   rules:
-    - if: '$TOOLNAME_UNSTABLE == "1" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")'
+    - if: '$TOOLNAME_UNSTABLE == "1" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "pipeline")'
   # Two runs at once would race to fast-forward the same branch.
   resource_group: unstable
   timeout: 60m

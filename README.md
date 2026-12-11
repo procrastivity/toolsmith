@@ -99,6 +99,10 @@ nix profile install 'github:procrastivity/toolsmith?ref=unstable'
 Only the newest 10 unstable builds stay downloadable, so pin `stable` or a
 `bin-vX.Y.Z` tag when a pin must last.
 
+Unstable builds run daily, after each successful release, and by hand with
+`contrib/release --unstable`. They build current `main` only when it changed
+since the last unstable build; they never copy the stable branch.
+
 ## Two entry modes
 
 - **Migrating something that exists** — a Claude skill, a plugin, a

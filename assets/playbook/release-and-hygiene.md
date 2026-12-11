@@ -280,6 +280,7 @@ pipeline, so the merge request pipeline is the only one.
 | `cross-compile` | build | the same | `make cross-compile`, stages `<tool>-install.sh`, writes `SHA256SUMS` over the two binaries |
 | `upload` | release | `vX.Y.Z` tag | sends the two binaries, the installer and `SHA256SUMS` to the Generic Package Registry, package `<tool>`, version = the tag |
 | `release` | release | `vX.Y.Z` tag | creates the GitLab Release with `release-cli` |
+| `unstable-after-release` | release | `vX.Y.Z` tag, after `release` succeeds | requests an unstable pipeline on the default branch; a failed request is a warning |
 | `unstable` | release | default branch, `<TOOL>_UNSTABLE=1` | runs `contrib/publish-unstable` (see "Unstable track") |
 
 Each command in `check` and `cross-compile` runs through `nix develop
@@ -348,7 +349,11 @@ release: no tag in the `v` namespace, no changelog, never the Latest
 release.
 
 `contrib/publish-unstable` does the work, and `unstable.yml` runs it
-daily and on `workflow_dispatch`. In order, it:
+daily, on `workflow_dispatch`, and after a successful `Release` workflow.
+The `workflow_run` event uses the default branch; failed or canceled
+releases skip the job without affecting schedule or manual runs. The
+release workflow needs no dispatch permission and does not wait for this
+build. In order, the unstable job:
 
 1. stops when `unstable` already records this commit (the change gate);
 2. runs `make check`, `make race` and `make cross-compile`;
@@ -359,6 +364,13 @@ daily and on `workflow_dispatch`. In order, it:
 5. commits the flake as a child of `unstable` and pushes it, a plain
    fast-forward that never forces (a failed push deletes the prerelease);
 6. prunes `unstable-` prereleases beyond the newest 10.
+
+Every start builds current default-branch HEAD, even when it has advanced
+past the release tag. A maintenance-branch release does not change the
+source selection, and the change gate skips a commit already published.
+Never copy `stable` to `unstable`: the generated histories, `SOURCE` file
+and release-asset URLs differ, and both branches accept only fast-forwards.
+`contrib/release --unstable` remains the manual entry point on both forges.
 
 Install the newest build with:
 
@@ -433,8 +445,20 @@ the GitHub copy in these places:
 - **Where it runs.** The `unstable` job in `.gitlab-ci.yml`. A pipeline on
   the default branch with `<TOOL>_UNSTABLE=1` runs only that job: every
   other job has a rule that skips it. The job accepts the `schedule`, `web`
-  and `api` pipeline sources. It has `resource_group: unstable`, so two runs
-  never race to move the branch, and `timeout: 60m`.
+  and `api` sources, plus `pipeline` for the release handoff. It has
+  `resource_group: unstable`, so two runs never race to move the branch,
+  and `timeout: 60m`.
+- **After release.** The tag-only `unstable-after-release` job needs the
+  successful `release` job, then calls `POST projects/:id/trigger/pipeline`
+  with `token=$CI_JOB_TOKEN`, `ref=$CI_DEFAULT_BRANCH` and
+  `variables[<TOOL>_UNSTABLE]=1`. This ordinary job needs no stored trigger
+  token and forwards no global variables. The new pipeline's source is
+  `pipeline`. Do not use same-project `trigger:project`: GitLab rejects
+  that bridge with `invalid_bridge_trigger`, even when CI lint passes.
+  `allow_failure: true` keeps a failed start from failing the release;
+  there is no wait for the unstable build. After the first release, check
+  this job's status in the tag pipeline, not only the pipeline's overall
+  success: an allowed failure is only a warning.
 - **Guards.** The script stops unless `GITLAB_CI` is `true`, the commit
   branch equals `CI_DEFAULT_BRANCH` (and that variable is not empty), the CI
   variables it reads are set, `<TOOL>_UNSTABLE_TOKEN` is set, and the tree
@@ -534,11 +558,12 @@ variables". GitLab.com sets it to "No one allowed" for a new project in a
 new namespace since GitLab 17.7. A self-managed instance sets its own
 default: it was Developer on GitLab 19.5.3-ee. Read the value in the
 project (`ci_pipeline_variables_minimum_override_role` in the project
-API). A schedule's variables, a manual run's variables and
-`glab ci run --variables` are all pipeline variables. With "No one allowed", the
-schedule and `contrib/release --unstable` cannot set `<TOOL>_UNSTABLE`,
-and the track never runs. Set the role to Maintainer, unless it is already
-Developer or Maintainer.
+API). A schedule's variables, a manual run's variables,
+`glab ci run --variables` and the release handoff's trigger API variables
+are all pipeline variables. The person who pushes the release tag owns
+the job-token-triggered pipeline and must meet this minimum role. With
+"No one allowed", none of these starts can set `<TOOL>_UNSTABLE`.
+Set the role to Maintainer, unless it is already Developer or Maintainer.
 
 **f. The project access token.**
 Create a project access token: role Maintainer, scopes `write_repository`
