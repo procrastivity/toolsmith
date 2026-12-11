@@ -9,6 +9,30 @@ import (
 	"testing"
 )
 
+// Release completion starts a normal default-branch build, never a checkout
+// of the release tag. Failed releases must not disable schedule/manual runs.
+func TestUnstableWorkflowAfterRelease(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "unstable.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci := string(body)
+	for _, want := range []string{
+		"  workflow_run:\n    workflows: [Release]\n    types: [completed]\n",
+		"  schedule:\n    - cron:", "  workflow_dispatch:\n    inputs:",
+		"      force:", "      keep:",
+		"    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch || 'main') && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')",
+		"run: nix develop --command contrib/publish-unstable",
+	} {
+		if !strings.Contains(ci, want) {
+			t.Errorf("unstable workflow lacks %q", want)
+		}
+	}
+	if strings.Contains(ci, "head_sha") || strings.Contains(ci, "head_branch") {
+		t.Error("unstable must build the default branch, not the completed release's ref")
+	}
+}
+
 // The change gate of contrib/publish-unstable, run against a local bare
 // repository for origin, so no network and no listening socket is used. A
 // fake make stops the script at its first step after the gate (make check)

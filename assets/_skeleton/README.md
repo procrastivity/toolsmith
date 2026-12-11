@@ -26,6 +26,10 @@ prebuilt binary, not a release):
 newest 10 unstable builds stay downloadable, so pin `stable` or a
 `bin-vX.Y.Z` tag when a pin must last.
 
+Unstable builds run daily, after each successful release, and by hand with
+`contrib/release --unstable`. They build current `main` only when it changed
+since the last unstable build; they never copy the stable branch.
+
 The installer puts the `toolname` binary in `~/.local/bin` by default.
 Installing the binary is separate from projecting its skills into a
 harness; once the binary is on `PATH`, run:

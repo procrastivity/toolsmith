@@ -239,6 +239,9 @@ func TestGitLabOverlayScriptsRun(t *testing.T) {
 	copyTree(t, assetPath(skeletonPrefix, "scripts"), filepath.Join(root, "scripts"))
 	copyTree(t, assetPath(forgePrefix, "gitlab", "contrib"), filepath.Join(root, "contrib"))
 	copyTree(t, assetPath(forgePrefix, "gitlab", "scripts"), filepath.Join(root, "scripts"))
+	if err := os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte(forgeAsset(t, "gitlab", ".gitlab-ci.yml")), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	goMod := regexp.MustCompile(`(?m)^go [0-9.]+$`).FindString(readFile(t, filepath.Join("..", "..", "..", "go.mod")))
 	if goMod == "" {
 		t.Fatal("the repo's go.mod has no go directive")
@@ -487,7 +490,7 @@ func TestGitLabPipelineMeetsTheV18Audits(t *testing.T) {
 		Script []string `yaml:"script"`
 	}
 	const tagRule = `$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/`
-	for _, name := range []string{"upload", "release"} {
+	for _, name := range []string{"upload", "release", "unstable-after-release"} {
 		node, ok := doc[name]
 		if !ok {
 			t.Fatalf("no %s job", name)

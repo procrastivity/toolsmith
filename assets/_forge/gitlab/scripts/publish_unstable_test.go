@@ -10,6 +10,63 @@ import (
 	"testing"
 )
 
+// Exercise the ordinary job's shell command without contacting GitLab.
+// A same-project trigger:project bridge passes lint but fails at runtime.
+func TestUnstablePipelineAfterRelease(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("..", ".gitlab-ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.SplitN(string(body), "\nunstable-after-release:\n", 2)
+	if len(parts) != 2 {
+		t.Fatal("no unstable-after-release job")
+	}
+	job := strings.SplitN(parts[1], "\n# --- unstable", 2)[0]
+	for _, want := range []string{
+		"  stage: release\n", "  needs: [release]\n", "  allow_failure: true\n",
+		"  rules:\n    - if: '$CI_COMMIT_TAG =~ /^v\\d+\\.\\d+\\.\\d+$/'\n",
+	} {
+		if !strings.Contains(job, want) {
+			t.Errorf("release handoff lacks %q", want)
+		}
+	}
+	if strings.Contains(job, "  trigger:") {
+		t.Fatal("same-project bridge triggers fail with invalid_bridge_trigger")
+	}
+	wantRule := `$TOOLNAME_UNSTABLE == "1" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "pipeline")`
+	if !strings.Contains(string(body), "    - if: '"+wantRule+"'") {
+		t.Error("unstable must accept pipeline source only with the unstable flag and default-branch guard")
+	}
+	command := strings.SplitN(job, "  script:\n    - |\n", 2)
+	if len(command) != 2 {
+		t.Fatal("handoff is not an ordinary script job")
+	}
+	root := t.TempDir()
+	writeExecutable(t, filepath.Join(root, "curl"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit \"$CURL_EXIT\"\n")
+	for _, exit := range []string{"0", "22"} {
+		cmd := exec.Command("sh", "-ec", command[1])
+		cmd.Env = append(gitTestEnv(root), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"CI_JOB_TOKEN=job-token", "CI_DEFAULT_BRANCH=trunk", "CI_PROJECT_ID=42",
+			"CI_API_V4_URL=https://gitlab.example.com/api/v4", "CURL_EXIT="+exit)
+		out, err := cmd.CombinedOutput()
+		want := strings.Join([]string{
+			"--fail-with-body", "--silent", "--show-error", "--request", "POST",
+			"--form-string", "token=job-token", "--form-string", "ref=trunk",
+			"--form-string", "variables[TOOLNAME_UNSTABLE]=1",
+			"https://gitlab.example.com/api/v4/projects/42/trigger/pipeline", "",
+		}, "\n")
+		if string(out) != want {
+			t.Errorf("trigger arguments = %q, want %q", out, want)
+		}
+		if exit == "0" && err != nil {
+			t.Fatal(err)
+		}
+		if exit == "22" && (err == nil || cmd.ProcessState.ExitCode() != 22) {
+			t.Errorf("trigger API failure must remain visible as a job warning: %v", err)
+		}
+	}
+}
+
 // The change gate of contrib/publish-unstable, run against a local bare
 // repository for origin, so no network and no listening socket is used. A
 // fake make stops the script at its first step after the gate (make check)

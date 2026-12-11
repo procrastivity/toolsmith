@@ -859,6 +859,37 @@ Deliberately left out:
   pipelines. The self-managed default for the first varies by instance. Stage 8
   found Developer; see Stage 8.
 
+## Release-to-unstable handoff
+
+After a successful release, both forges request a full unstable build of
+current default-branch HEAD. They keep the change gate and separate
+generated histories; copying `stable` would lose `SOURCE` and mix the
+stable release URLs with unstable assets. Schedule and manual starts,
+including `contrib/release --unstable`, remain available.
+
+GitHub uses `workflow_run` for the completed `Release` workflow, with a
+success condition and the existing default-branch guard. It needs no
+dispatch from `release.yml`, no `actions: write`, and no checkout of the
+release tag. Failed and canceled releases do not run the unstable job.
+
+GitLab uses an ordinary tag-only `unstable-after-release` job with
+`needs: [release]` and `allow_failure: true`. It calls
+`POST projects/:id/trigger/pipeline` with `CI_JOB_TOKEN`, the default branch
+ref and only `TOOLNAME_UNSTABLE=1`. The resulting source is `pipeline`,
+accepted only behind the unstable flag and default-branch guards. The job
+does not wait for the build and forwards no global variables. The tag
+pusher must meet `ci_pipeline_variables_minimum_override_role`.
+
+The original same-project `trigger:project` proposal passed lint and dry
+runs but failed live in xwf v0.0.6 and v0.0.7 with
+`invalid_bridge_trigger`. GitLab rejects same-project bridge pipelines;
+child pipelines keep the parent's ref. The job-token trigger API is the
+corrected approach for another ref in the same project, without a stored
+trigger token. After the first real release, inspect the handoff job's
+status, not only the overall pipeline: an allowed failure is a warning.
+Local tests execute the trigger command with a fake curl, including API
+failure, but do not establish that a production release handoff succeeded.
+
 ## Stage 8: dogfood
 
 The run is recorded in `evidence/2026-12-10-gitlab-forge-dogfood.md`: a
