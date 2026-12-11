@@ -278,7 +278,9 @@ PKG="${TAG_PREFIX}$(date -u +%Y%m%d%H%M)-${SHA:0:7}"
 echo "Version stamp: ${STAMP}"
 echo "Build: ${PKG}"
 
-make check VERSION="$STAMP"
+# Keep VERSION out of check: make exports command-line variables through
+# MAKEFLAGS, overriding the versions in tests' fixture Makefiles.
+make check
 make race
 make cross-compile VERSION="$STAMP" DIST="$DIST"
 # Same format as the release's SHA256SUMS.

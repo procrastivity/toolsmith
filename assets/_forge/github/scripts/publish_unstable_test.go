@@ -113,6 +113,28 @@ esac
 	}
 }
 
+func TestFixtureMakeIgnoresInheritedVersion(t *testing.T) {
+	t.Setenv("MAKEFLAGS", "VERSION=x")
+	t.Setenv("MFLAGS", "-s")
+	t.Setenv("MAKELEVEL", "7")
+	t.Setenv("MAKEOVERRIDES", "VERSION=x")
+	root := t.TempDir()
+	makefile := "VERSION := fixture-version\nall:\n\t@printf '%s\\n' '$(VERSION)' '$(MAKELEVEL)'\n"
+	if err := os.WriteFile(filepath.Join(root, "Makefile"), []byte(makefile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("make", "--no-print-directory")
+	cmd.Dir = root
+	cmd.Env = gitTestEnv(root)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("fixture make: %v\n%s", err, out)
+	}
+	if got, want := string(out), "fixture-version\n0\n"; got != want {
+		t.Fatalf("fixture make output %q, want %q", got, want)
+	}
+}
+
 func gitTestEnv(root string) []string {
 	// Inherit nothing that steers git or the scripts: a developer's
 	// GIT_CONFIG_GLOBAL (tag.gpgSign, say) or exported DIST would change what
@@ -125,6 +147,11 @@ func gitTestEnv(root string) []string {
 		if strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=") ||
 			strings.HasPrefix(kv, "GITHUB_") || strings.HasPrefix(kv, "GH_TOKEN=") ||
 			strings.HasPrefix(kv, "RUNNER_") || strings.HasPrefix(kv, "CI=") {
+			continue
+		}
+		// Parent make's flags and overrides must not steer fixture makes.
+		if strings.HasPrefix(kv, "MAKEFLAGS=") || strings.HasPrefix(kv, "MFLAGS=") ||
+			strings.HasPrefix(kv, "MAKELEVEL=") || strings.HasPrefix(kv, "MAKEOVERRIDES=") {
 			continue
 		}
 		base = append(base, kv)
