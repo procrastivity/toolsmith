@@ -153,11 +153,11 @@ uses to instantiate the skeleton without writing into the live tree
 `aardvark` so its `<name>err` import sorts early, which exposes import-order
 bugs that a late-sorting name would hide from gofumpt.
 
-Then work the checklist the verb prints. Two of its items are
-judgment, not mechanics:
+Then work the checklist the verb prints:
 
-- **`nix build` fails once and prints the real `vendorHash`.** Paste it
-  in. This is expected, not a defect.
+- **Run `make deps`.** It runs `go mod tidy` and pins `flake.nix`'s
+  `vendorHash` automatically. Repeat after dependency changes and commit
+  the updated files; do not commit `vendor/` (T44).
 - **Fill every `TODO(<tool>)` marker.** The skeleton ships them exactly
   where a human must decide something: the root command's one-line
   summary, the README, the flake description, the judgment asset, the

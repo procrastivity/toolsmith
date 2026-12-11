@@ -117,8 +117,8 @@ module path cannot carry a port: see "Self-hosted GitLab" in
 adds a block named "GitLab setup". Do that block once per project: it is
 "One-time GitLab setup" in the same page.
 
-Work the printed checklist. `nix build` fails once and prints the real
-`vendorHash`; paste it into `flake.nix`. Fill every `TODO(<tool>)`
+Work the printed checklist. Run `make deps` to tidy dependencies and pin
+`flake.nix`'s `vendorHash` automatically. Fill every `TODO(<tool>)`
 marker — the skeleton puts one exactly where a human must decide
 something.
 

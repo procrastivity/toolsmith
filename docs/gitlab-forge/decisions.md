@@ -682,9 +682,9 @@ For GitHub, `ci.yml` gets two caches, both SHA-pinned:
 - **Go:** `actions/cache/restore` and `actions/cache/save` v6.1.0
   (`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`) for `~/.cache/go-build` and
   `~/go/pkg/mod`, keyed on `go.sum`, in the `check` job and each
-  `cross-compile` leg. The build cache is what saves time: the skeleton
-  vendors its dependencies (T36), so the module cache is nearly empty for a
-  vendored tool. It is kept for a tool that does not vendor. Restore and
+  `cross-compile` leg. The build cache saves compilation time, and the
+  module cache saves downloads: the skeleton no longer commits `vendor/`
+  (T44 supersedes T36). Restore and
   save are separate steps, so a pull request can restore and not save.
 
 **On GitHub only `ci.yml` caches. `release.yml` and `unstable.yml` use no
@@ -838,10 +838,11 @@ Choices and corrections:
   web port, so it needs `<TOOL>_FORGE_HOST=<host>:<port>`. This corrects the
   Stage 7 first draft, which asked for both overrides.
 - `GOPRIVATE` matters only for a `go install` or `go get` of the tool, and
-  for adding or updating a dependency on another private module. Builds use
-  the committed `vendor/` (`flake.nix` has `vendorHash = null`), and installs
-  go through curl or the prebuilt-binary flakes, so neither fetches
-  modules.
+  for fetching a dependency on another private module. Under T44, source
+  builds fetch modules and `flake.nix` pins `vendorHash`; `make deps`
+  updates the pin automatically. A private dependency needs a recorded
+  vendoring exception, because Nix's fixed-output fetch cannot download
+  it. Installs through curl or the prebuilt-binary flakes fetch no modules.
 
 Deliberately left out:
 
@@ -915,8 +916,9 @@ These choices came out of it.
   was Developer on this self-managed instance, not Maintainer. `main` was
   protected only when the first push created it; an empty project had no
   protected branch.
-- **Checklist changes.** Item b says to run and commit `go mod vendor`
-  (the first `nix-build` fails without `vendor/`) and that the commit needs
+- **Checklist changes.** Item b now says to run `make deps` and commit the
+  updated files (the first `nix-build` needs a pinned `vendorHash`, T44)
+  and that the commit needs
   a git identity. Item d says `main` is protected when the first push
   creates it. The playbook says the same.
 - **Open doc items.** A token request with `glab api -f 'scopes[]=...'`

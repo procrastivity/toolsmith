@@ -98,6 +98,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -318,6 +319,11 @@ func loadSubstitutedToolsmithRoot(t *testing.T, root string) tree {
 			t.Fatalf("drift: %s and %s both map to comparison key %s", prev, rel, key)
 		}
 		files[key] = substitute(string(data))
+		if key == "flake.nix" {
+			// Each tool pins its own dependency set (T44). Compare everything
+			// except the hash value against the skeleton's initial placeholder.
+			files[key] = regexp.MustCompile(`(?m)^(          vendorHash = ")sha256-[A-Za-z0-9+/]{43}=(";)$`).ReplaceAllString(files[key], `${1}sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=${2}`)
+		}
 		origin[key] = rel
 	}
 	return tree{files: files, origin: origin}
@@ -483,7 +489,6 @@ var rootPathExemptions = []pathExemption{
 	{prefix: "evidence/", reason: "toolsmith's own verification records (C7.3); the skeleton ships no evidence"},
 	{prefix: "drift/", reason: "this gate; it compares toolsmith against the skeleton and has no meaning inside a generated tool"},
 	{prefix: "toolname.mk", reason: "toolsmith.mk (substituted key): the make target only toolsmith needs (smoke), split out so Makefile stays a pure substitution"},
-	{prefix: "vendor/", reason: "go mod vendor output for toolsmith's own dependency set; the skeleton ships no go.sum of its own to vendor, so a generated tool runs go mod vendor for itself once it has real dependencies"},
 }
 
 var rootExcludedPairs = []excludedPair{
@@ -528,11 +533,9 @@ func TestRootChassisMatchesSkeleton(t *testing.T) {
 	})
 }
 
-// TestPreCommitHookStages pins the stage policy in both copies independently
-// of the byte-parity gate. The project default keeps ordinary hooks on
-// pre-commit, while the conventional-message hook opts into commit-msg
-// explicitly.
-func TestPreCommitHookStages(t *testing.T) {
+// TestPreCommitHookPolicy pins hook selection in both copies independently
+// of the byte-parity gate: stage policy and dependency-only hash updates.
+func TestPreCommitHookPolicy(t *testing.T) {
 	root := repoRoot(t)
 	for _, configPath := range []string{
 		filepath.Join(root, ".pre-commit-config.yaml"),
@@ -547,8 +550,11 @@ func TestPreCommitHookStages(t *testing.T) {
 			DefaultStages []string `yaml:"default_stages"`
 			Repos         []struct {
 				Hooks []struct {
-					ID     string   `yaml:"id"`
-					Stages []string `yaml:"stages"`
+					ID            string   `yaml:"id"`
+					Stages        []string `yaml:"stages"`
+					Entry         string   `yaml:"entry"`
+					Files         string   `yaml:"files"`
+					PassFilenames *bool    `yaml:"pass_filenames"`
 				} `yaml:"hooks"`
 			} `yaml:"repos"`
 		}
@@ -560,12 +566,32 @@ func TestPreCommitHookStages(t *testing.T) {
 		}
 
 		var messageStages []string
+		var vendorHashFound bool
 		for _, repo := range config.Repos {
 			for _, hook := range repo.Hooks {
 				if hook.ID == "conventional-commit-msg" {
 					messageStages = hook.Stages
 				}
+				if hook.ID == "vendor-hash" {
+					vendorHashFound = true
+					if hook.Entry != "contrib/update-vendor-hash --quiet" || hook.PassFilenames == nil || *hook.PassFilenames {
+						t.Errorf("%s vendor-hash must run the quiet updater without filenames", configPath)
+					}
+					files, err := regexp.Compile(hook.Files)
+					if err != nil {
+						t.Fatalf("%s vendor-hash files: %v", configPath, err)
+					}
+					for _, name := range []string{"go.mod", "go.sum", "goXmod", "go.mod.bak", "nested/go.mod", "main.go"} {
+						want := name == "go.mod" || name == "go.sum"
+						if files.MatchString(name) != want {
+							t.Errorf("%s vendor-hash selects %s = %t, want %t", configPath, name, !want, want)
+						}
+					}
+				}
 			}
+		}
+		if !vendorHashFound {
+			t.Errorf("%s has no vendor-hash hook", configPath)
 		}
 		if want := []string{"commit-msg"}; !slices.Equal(messageStages, want) {
 			t.Errorf("%s conventional-commit-msg stages = %#v, want %#v", configPath, messageStages, want)

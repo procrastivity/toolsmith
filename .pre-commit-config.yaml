@@ -19,17 +19,22 @@ repos:
       # defect. These two fixers rewrite exactly those bytes, so a hook run
       # would break a golden silently. Confirm with `pre-commit run
       # --all-files` after touching a fixture: it must report no changes.
-      # vendor/ is upstream's bytes verbatim (go mod vendor output); the
-      # fixers and Go hooks must not touch it either.
       - id: trailing-whitespace
-        exclude: '/testdata/|^vendor/'
+        exclude: '/testdata/'
       - id: end-of-file-fixer
-        exclude: '/testdata/|^vendor/'
+        exclude: '/testdata/'
       - id: check-yaml
       - id: check-merge-conflict
 
   - repo: local
     hooks:
+      - id: vendor-hash
+        name: update Nix vendor hash
+        entry: contrib/update-vendor-hash --quiet
+        language: system
+        files: '^go\.(mod|sum)$'
+        pass_filenames: false
+
       - id: shellcheck
         name: shellcheck
         entry: shellcheck -x
@@ -41,7 +46,6 @@ repos:
         entry: contrib/check-gofumpt
         language: system
         files: '\.go$'
-        exclude: '^vendor/'
 
       - id: golangci-lint
         name: golangci-lint run

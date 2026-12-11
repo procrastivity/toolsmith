@@ -516,9 +516,10 @@ first push, or the first pipeline waits for a runner.
 **b. The project.**
 Create the project at `https://<module>`. Its path must equal the module,
 because the installer, the README and the Nix refs are built from it. Run
-`go mod vendor` in the new tool and commit `vendor/` first: `new` does not
-write it, and the `nix-build` job fails on the first push without it
-(`flake.nix` sets `vendorHash = null`). The commit needs a git identity: set
+`make deps` in the new tool and commit the updated files first: it tidies
+dependencies and replaces the skeleton's placeholder `vendorHash` in
+`flake.nix`. The `nix-build` job needs that pin on the first push. Do not
+commit `vendor/` (T44). The commit needs a git identity: set
 one in the repository the way you normally do. Add the project as `origin`,
 and push `main`.
 
@@ -615,14 +616,21 @@ That happens in two cases:
 - someone runs `go install gitlab.example.com/team/tool/cmd/tool@vX.Y.Z` or
   `go get` for the tool itself;
 - the tool depends on another module on a private host, and you run
-  `go mod tidy`, `go get` or `go mod vendor` to add or update it.
+  `make deps` or `go get` to add or update it.
 
 Set it to the host, for example
 `go env -w GOPRIVATE=gitlab.example.com`. It also skips the checksum
 database. A tool that no one installs with `go install` and that has no
-private dependency needs no `GOPRIVATE`. Builds do not fetch modules: the
-skeleton vendors its dependencies, `vendor/` is committed, and
-`flake.nix` sets `vendorHash = null`. Users install the tool with the curl
+private dependency needs no `GOPRIVATE`. Source builds fetch modules: the
+skeleton pins `vendorHash` in `flake.nix` and does not commit `vendor/`
+(T44). Run `make deps` after changing dependencies. Its
+`contrib/update-vendor-hash` script computes the pin automatically, and the
+`vendor-hash` pre-commit hook runs it when `go.mod` or `go.sum` changes.
+If it changes `flake.nix`, review and stage the result, then commit again;
+`SKIP=vendor-hash` skips the hook for one commit. CI's `nix build` checks
+the pin on both forges. A private module dependency cannot be fetched by
+Nix's fixed-output build; record a vendoring exception for that tool when
+needed (T44). Users install the tool with the curl
 installer or with the `stable` and `unstable` flakes, which fetch prebuilt
 binaries and run no `go` command.
 

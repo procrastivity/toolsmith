@@ -225,8 +225,8 @@ Checklist — the judgment steps the rename cannot do:
      skill description.
   2. cd %s && CGO_ENABLED=0 go build ./... && go test ./...
      (should already pass; it did in the skeleton).
-  3. go mod vendor — commit vendor/ whenever a dependency changes;
-     flake.nix ships vendorHash = null, so there is no hash to paste.
+  3. make deps — tidy dependencies and pin flake.nix's vendorHash;
+     repeat whenever dependencies change, and commit the updated files.
   4. make hooks — installs both pre-commit stages.
   5. Decide the verb surface; register verbs in internal/cli/root.go,
      one package each, every constructor ending in surface.Annotate.
@@ -256,8 +256,8 @@ GitLab setup — once per project, in this order (toolsmith doc playbook/release
   a. Runner: a Linux runner with the Docker executor (every job sets image:).
   b. Project: create it at its web URL (its path must equal the module),
      https://%[4]s.
-     Run go mod vendor and commit vendor/ (the first nix-build fails
-     without it); the commit needs a git identity. Add the project as
+     Run make deps and commit the updated files (the first nix-build needs
+     a pinned vendorHash); the commit needs a git identity. Add the project as
      origin, and push main.
   c. Project visibility: public. Installs, promote-stable and
      publish-unstable fetch anonymously; a private project breaks both
