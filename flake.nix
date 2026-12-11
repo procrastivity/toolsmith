@@ -29,11 +29,8 @@
           pname = "toolsmith";
           inherit version;
           src = ./.;
-          # Dependencies are vendored (vendor/ is committed), so there is
-          # no fixed-output fetch and no hash to re-pin when go.mod
-          # changes — run `go mod vendor` after a dependency change and
-          # commit the result instead.
-          vendorHash = null;
+          # Run `make deps` after changing dependencies to update this hash.
+          vendorHash = "sha256-komX1AmHt2NoF1x6xsNa2RFkfVzOXfYEMPhT0zwMxjw=";
 
           env.CGO_ENABLED = 0;
 
