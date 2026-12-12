@@ -798,7 +798,20 @@ own audit (T17). When you audit a tool, list the ones it lacks:
   GitHub's download URLs can 404 for a short time after publish. `stable`
   and `bin-vX.Y.Z` then stay put until someone reruns it by hand, and the
   unstable track's downloads are exposed the same way. Port the GET probe
-  and `bf_download` from `contrib/lib/binary-flake.sh`.
+  and `bf_download` from `contrib/lib/binary-flake.sh`;
+- component-target receipt code from before T45: `receiptProblems` in
+  `internal/harness/plan.go` refuses with "missing or duplicate receipt
+  component". A release that adds a component then leaves every earlier
+  install `incompatible`, and `install` exits 3 until someone edits the
+  receipt by hand. Port `evidenceProblems`, `presentDestination`,
+  `readEvidence`, `receiptHas` and their callers in `Inspect` and
+  `prepare` from the skeleton's `internal/harness`, with the
+  `TestGeneratedOwnershipAddedComponent` and `added-boundary` cases of
+  `ownership_e2e_test.go`. ky-tavily, lds and xwf carry this code; a tool
+  with only legacy tree targets does not. xwf then drops its "Adding a
+  skill later" limit and changes
+  `TestLifecycle_AddedSkillMakesTheReceiptIncompatible` to expect
+  `stale`. Advisory only: `check` does not audit C4 ownership.
 
 ## Conventional commits from commit one
 

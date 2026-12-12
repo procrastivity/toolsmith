@@ -37,5 +37,16 @@ func fixturePlan(m *manifest.Manifest) ([]harness.Component, error) {
 	case "member-overlap": if m != nil { tree.Output["nested"] = []byte("collision") }
 	case "duplicate": tree.ID = files.ID
 	}
-	return []harness.Component{files, tree}, nil
+	components := []harness.Component{files, tree}
+	if os.Getenv("ADDED") != "" {
+		// Plan N+1: a release adds one tree and one file-set component (T45).
+		addonTree := harness.Component{ID: "addon", Kind: harness.Tree, Root: filepath.Join(os.Getenv("XDG_DATA_HOME"), "APP", "addon")}
+		addonFiles := harness.Component{ID: "addon-fragment", Kind: harness.Files, Root: root, Allowed: []string{"APP-addon.yaml", "APP-addon-old.yaml"}}
+		if m != nil {
+			addonTree.Output = map[string][]byte{"addon.txt": []byte("APP addon " + os.Getenv("CONTENT"))}
+			addonFiles.Output = map[string][]byte{"APP-addon.yaml": []byte("APP addon fragment " + os.Getenv("CONTENT"))}
+		}
+		components = append(components, addonTree, addonFiles)
+	}
+	return components, nil
 }
