@@ -148,7 +148,14 @@ bin/toolsmith new tool --forge gitlab --module gitlab.example.com/team/tool   # 
 bin/toolsmith check ~/Code/wip
 bin/toolsmith doc                       # list the contract, playbook and kit
 bin/toolsmith doc playbook/intake.md    # print one
+bin/toolsmith skeleton _skeleton/Makefile | diff - Makefile
 ```
+
+Use an exact `_skeleton/` path from `toolsmith manifest --json`. `skeleton`
+prints the bytes covered by that entry's `sha256`, from the installed asset
+tree or the binary's embedded fallback. It ignores project and XDG overrides
+and leaves `toolname` placeholders intact. Add `--json` for `path`, `source`
+and `content`.
 
 With no positional name, `new` uses the current directory's basename as
 the tool name, unless `--name` overrides it in place. `--name` cannot be
