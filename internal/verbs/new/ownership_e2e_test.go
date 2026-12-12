@@ -3,6 +3,7 @@ package new_test
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -79,7 +80,7 @@ func buildOwnershipApp(t *testing.T, name string, faults bool) ownershipApp {
 
 func ownershipEnv(t *testing.T, root string, extra map[string]string) []string {
 	t.Helper()
-	values := map[string]string{"HOME": filepath.Join(root, "home"), "XDG_CONFIG_HOME": filepath.Join(root, "config"), "XDG_DATA_HOME": filepath.Join(root, "data"), "XDG_STATE_HOME": filepath.Join(root, "state"), "CONTENT": "v1", "MEMBERSHIP": "", "BAD_PLAN": "", "SHARED_ROOT": "", "FAIL_AT": "", "FAIL_NUMBER": "", "CRASH": "", "BLOCK_AT": "", "BLOCK_MARKER": ""}
+	values := map[string]string{"HOME": filepath.Join(root, "home"), "XDG_CONFIG_HOME": filepath.Join(root, "config"), "XDG_DATA_HOME": filepath.Join(root, "data"), "XDG_STATE_HOME": filepath.Join(root, "state"), "CONTENT": "v1", "MEMBERSHIP": "", "BAD_PLAN": "", "SHARED_ROOT": "", "FAIL_AT": "", "FAIL_NUMBER": "", "CRASH": "", "BLOCK_AT": "", "BLOCK_MARKER": "", "ADDED": ""}
 	for k, v := range extra {
 		values[k] = v
 	}
@@ -132,7 +133,12 @@ func assertOwnershipState(t *testing.T, a ownershipApp, root string, extra map[s
 	if err := json.Unmarshal([]byte(r.stdout), &report); err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Targets) != 1 || report.Targets[0].State != state || state != "incompatible" && len(report.Targets[0].Components) != 2 {
+	// Plan N has two components; the ADDED control compiles plan N+1 with four.
+	components := 2
+	if extra["ADDED"] != "" {
+		components = 4
+	}
+	if len(report.Targets) != 1 || report.Targets[0].State != state || state != "incompatible" && len(report.Targets[0].Components) != components {
 		t.Fatalf("wrong component report: %s", r.stdout)
 	}
 	return r
@@ -487,6 +493,34 @@ func TestGeneratedOwnershipRecovery(t *testing.T) {
 			})
 		}
 	}
+	// T45: an upgrade that adds components writes their destinations before the
+	// receipt names them. Recovery must trust the pending record, not read the
+	// half-written destinations as content that contradicts the old receipt.
+	// Boundaries: pending, two new members (write and member each), receipt, cleanup.
+	added := map[string]string{"ADDED": "1"}
+	for n := 1; n <= 7; n++ {
+		for _, crash := range []string{"", "1"} {
+			t.Run("added-boundary-"+strconv.Itoa(n)+"/crash="+crash, func(t *testing.T) {
+				root := t.TempDir()
+				expectOwnership(t, a.run(t, root, nil, "install", "shared"), 0, "installed")
+				r := a.run(t, root, map[string]string{"ADDED": "1", "FAIL_NUMBER": strconv.Itoa(n), "CRASH": crash}, "install", "shared")
+				if crash == "1" {
+					expectOwnership(t, r, 99, "")
+				} else {
+					expectOwnership(t, r, 3, "incomplete")
+				}
+				if n < 7 { // The cleanup boundary comes after the pending record is gone.
+					expectOwnership(t, a.run(t, root, added, "doctor"), 1, "refusal.incomplete-operation")
+					expectOwnership(t, a.run(t, root, added, "install", "shared"), 3, "incomplete")
+				}
+				expectOwnership(t, a.run(t, root, added, "install", "shared", "--recover"), 0, "")
+				assertOwnershipState(t, a, root, added, "current")
+				if got := string(readOwnership(t, filepath.Join(root, "data/recoverapp/addon/addon.txt"))); got != "recoverapp addon v1" {
+					t.Fatal(got)
+				}
+			})
+		}
+	}
 	root := t.TempDir()
 	expectOwnership(t, a.run(t, root, map[string]string{"FAIL_AT": "write"}, "install", "shared"), 3, "incomplete")
 	expectOwnership(t, a.run(t, root, map[string]string{"CONTENT": "different"}, "install", "shared", "--recover"), 3, "pending output differs")
@@ -656,6 +690,18 @@ func TestGeneratedOwnershipPartialReceipt(t *testing.T) {
 			if states["fragment"] != "incompatible" {
 				t.Fatal("invalid component lacks incompatible state", r.stdout)
 			}
+			// T45: a missing component whose destination exists and a duplicate
+			// component are different evidence failures, named differently.
+			switch corrupt {
+			case "missing":
+				if !strings.Contains(r.stdout, "receipt lacks component with content at its destinations: fragment") || strings.Contains(r.stdout, "duplicate") {
+					t.Fatal("missing-but-present component lacks its own finding", r.stdout)
+				}
+			case "duplicate":
+				if !strings.Contains(r.stdout, "duplicate receipt component: fragment") || strings.Contains(r.stdout, "receipt lacks component") {
+					t.Fatal("duplicate component lacks its own finding", r.stdout)
+				}
+			}
 			switch corrupt {
 			case "malformed", "typed", "owner", "format":
 				if states["skill"] != "incompatible" || !strings.Contains(r.stdout, "comparison unavailable") {
@@ -725,4 +771,131 @@ func TestGeneratedOwnershipConcurrency(t *testing.T) {
 	expectOwnership(t, a.run(t, root, nil, "install", "shared", "--recover"), 0, "installed")
 	assertOwnershipState(t, a, root, nil, "current")
 	assertOwnershipState(t, b, root, nil, "current")
+}
+
+func componentStates(t *testing.T, r generatedResult) map[string]string {
+	t.Helper()
+	var report struct {
+		Targets []struct {
+			Components []struct{ ID, State string }
+		}
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &report); err != nil || len(report.Targets) != 1 {
+		t.Fatal("unreadable doctor report", err, r.stdout)
+	}
+	states := map[string]string{}
+	for _, c := range report.Targets[0].Components {
+		states[c.ID] = c.State
+	}
+	return states
+}
+
+// TestGeneratedOwnershipAddedComponent proves T45: a release that adds a tree
+// and a file-set component upgrades a receipt that predates them with a plain
+// install, while content already at a new component's destinations keeps the
+// receipt incompatible, as T40 has it.
+func TestGeneratedOwnershipAddedComponent(t *testing.T) {
+	a := buildOwnershipApp(t, "addapp", false)
+	added := map[string]string{"ADDED": "1"}
+	addonTree := func(root string) string { return filepath.Join(root, "data/addapp/addon") }
+	addonFile := func(root, name string) string { return filepath.Join(root, "config/loader/config.d", name) }
+	newMembers := func(root string) []string {
+		return []string{filepath.Join(addonTree(root), "addon.txt"), addonFile(root, "addapp-addon.yaml")}
+	}
+	upgrade := func(t *testing.T, root string) {
+		t.Helper()
+		expectOwnership(t, a.run(t, root, added, "install", "shared"), 0, "installed")
+		if got := string(readOwnership(t, filepath.Join(addonTree(root), "addon.txt"))); got != "addapp addon v1" {
+			t.Fatal(got)
+		}
+		if got := string(readOwnership(t, addonFile(root, "addapp-addon.yaml"))); got != "addapp addon fragment v1" {
+			t.Fatal(got)
+		}
+		var doc struct {
+			Components []struct{ ID string }
+		}
+		if err := json.Unmarshal(readOwnership(t, receipt(root, a.name)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, c := range doc.Components {
+			ids = append(ids, c.ID)
+		}
+		if strings.Join(ids, ",") != "fragment,skill,addon,addon-fragment" {
+			t.Fatal("receipt did not record the added components:", ids)
+		}
+		assertOwnershipState(t, a, root, added, "current")
+	}
+
+	t.Run("upgrade", func(t *testing.T) {
+		root := t.TempDir()
+		expectOwnership(t, a.run(t, root, nil, "install", "shared"), 0, "installed")
+		r := assertOwnershipState(t, a, root, added, "stale")
+		want := map[string]string{"fragment": "current", "skill": "current", "addon": "missing", "addon-fragment": "missing"}
+		if got := componentStates(t, r); !maps.Equal(got, want) {
+			t.Fatalf("component states: got %v want %v\n%s", got, want, r.stdout)
+		}
+		for _, p := range newMembers(root) {
+			if !strings.Contains(r.stdout, "desired versus receipt: added "+p) {
+				t.Fatal("doctor did not name the added member", p, r.stdout)
+			}
+		}
+		upgrade(t, root)
+		expectOwnership(t, a.run(t, root, added, "uninstall", "shared"), 0, "shared")
+		for _, p := range newMembers(root) {
+			if _, err := os.Stat(p); !os.IsNotExist(err) {
+				t.Fatal("uninstall left an added member", p, err)
+			}
+		}
+	})
+
+	t.Run("empty-tree-root", func(t *testing.T) {
+		root := t.TempDir()
+		expectOwnership(t, a.run(t, root, nil, "install", "shared"), 0, "installed")
+		if err := os.MkdirAll(addonTree(root), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		assertOwnershipState(t, a, root, added, "stale")
+		upgrade(t, root)
+	})
+
+	for _, present := range []struct {
+		name, id string
+		path     func(root string) string
+	}{
+		{"tree", "addon", func(root string) string { return filepath.Join(addonTree(root), "hand-made.txt") }},
+		{"files-desired", "addon-fragment", func(root string) string { return addonFile(root, "addapp-addon.yaml") }},
+		{"files-historical", "addon-fragment", func(root string) string { return addonFile(root, "addapp-addon-old.yaml") }},
+	} {
+		t.Run("present-"+present.name, func(t *testing.T) {
+			root := t.TempDir()
+			expectOwnership(t, a.run(t, root, nil, "install", "shared"), 0, "installed")
+			p := present.path(root)
+			writeFixtureFile(t, p, []byte("hand-made"))
+			before := readOwnership(t, receipt(root, a.name))
+			r := assertOwnershipState(t, a, root, added, "incompatible")
+			states := componentStates(t, r)
+			if states[present.id] != "incompatible" || states["fragment"] != "current" || states["skill"] != "current" {
+				t.Fatal("present destination did not isolate the missing component", r.stdout)
+			}
+			if !strings.Contains(r.stdout, "receipt lacks component with content at its destinations: "+present.id) || strings.Contains(r.stdout, "duplicate") {
+				t.Fatal("present destination lacks its own finding", r.stdout)
+			}
+			expectOwnership(t, a.run(t, root, added, "install", "shared"), 3, "reconcile")
+			expectOwnership(t, a.run(t, root, added, "install", "shared", "--force"), 3, "reconcile")
+			if string(readOwnership(t, p)) != "hand-made" || !bytes.Equal(before, readOwnership(t, receipt(root, a.name))) {
+				t.Fatal("invalid receipt authorized mutation")
+			}
+			for _, m := range newMembers(root) {
+				if m == p {
+					continue
+				}
+				if _, err := os.Stat(m); !os.IsNotExist(err) {
+					t.Fatal("refused install wrote an added member", m, err)
+				}
+			}
+			// The binary that wrote the receipt still sees its own install as current.
+			assertOwnershipState(t, a, root, nil, "current")
+		})
+	}
 }
