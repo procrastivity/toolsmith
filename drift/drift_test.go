@@ -395,6 +395,14 @@ var internalPathExemptions = []pathExemption{
 		reason: "e2e coverage for the toolsmith-only doc verb, kept in its own file (like verbs/check and verbs/new's own tests) so it never collides with e2e_test.go's shared chassis coverage",
 	},
 	{
+		prefix: "verbs/skeleton/",
+		reason: "only toolsmith ships the skeleton payload this verb prints",
+	},
+	{
+		prefix: "cli/skeleton_e2e_test.go",
+		reason: "exercises the toolsmith-only skeleton verb",
+	},
+	{
 		prefix: "asset/tree.go",
 		reason: "Tree lets the new verb resolve the skeleton subtree it writes to disk, and DefaultTree lets the doc verb enumerate playbook/ and handoff-kit/ without the override link; both callers are toolsmith-only verbs the skeleton does not ship",
 	},
@@ -440,6 +448,16 @@ var internalTextExemptions = []textExemption{
 		present:     "\troot.AddCommand(docverb.Command(streams))\n",
 		replacement: "",
 		reason:      "registers the toolsmith-only doc verb on the root command",
+	},
+	{
+		path:    "cli/root.go",
+		present: "\tskeletonverb \"github.com/procrastivity/toolname/internal/verbs/skeleton\"\n",
+		reason:  "imports the toolsmith-only skeleton verb",
+	},
+	{
+		path:    "cli/root.go",
+		present: "\troot.AddCommand(skeletonverb.Command(streams))\n",
+		reason:  "registers the toolsmith-only skeleton verb",
 	},
 	{
 		path:        "cli/root.go",

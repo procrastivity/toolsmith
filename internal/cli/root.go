@@ -16,6 +16,7 @@ import (
 	installverb "github.com/procrastivity/toolsmith/internal/verbs/install"
 	manifestverb "github.com/procrastivity/toolsmith/internal/verbs/manifest"
 	newverb "github.com/procrastivity/toolsmith/internal/verbs/new"
+	skeletonverb "github.com/procrastivity/toolsmith/internal/verbs/skeleton"
 	uninstallverb "github.com/procrastivity/toolsmith/internal/verbs/uninstall"
 	versionverb "github.com/procrastivity/toolsmith/internal/verbs/version"
 )
@@ -70,6 +71,7 @@ func NewRootCommand(streams *iostreams.Streams, build buildinfo.Info) *cobra.Com
 	root.AddCommand(checkverb.Command(streams))
 	root.AddCommand(newverb.Command(streams))
 	root.AddCommand(docverb.Command(streams))
+	root.AddCommand(skeletonverb.Command(streams))
 
 	return root
 }
