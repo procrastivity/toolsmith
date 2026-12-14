@@ -156,6 +156,8 @@ func TestReleaseSharedRegions(t *testing.T) {
 		start, end string
 		minLines   int
 	}{
+		{"upstream and default-branch helpers", "# upstream_remote —", "# --- Watching the CI run (shared", 15},
+		{"branch guard, tag computation and up-to-date check", "# The upstream and the default branch.", `echo "Releasing`, 60},
 		{"watch helpers", "# --- Watching the CI run (shared", "# --- Watching the CI run (this forge)", 30},
 		{"argument scan", "ARGS=()", `case "${1:-}" in`, 8},
 		{"watch the release run, then promote", "# --- Watch the release run, then promote", "# EOF", 30},

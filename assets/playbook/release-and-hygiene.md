@@ -158,9 +158,42 @@ README. The flake uses `fetchurl` to get `toolname-linux-amd64` and
 `toolname-darwin-arm64` from the release, pinned by the hashes in that
 release's `SHA256SUMS`. `contrib/promote-stable vX.Y.Z` writes it, tags it
 `bin-vX.Y.Z`, and makes it the next commit on the `stable` branch.
-`contrib/release` runs it with `--wait` after a release from `main`. For
-an older release, or one not made from `main`,
+`contrib/release` runs it with `--wait` after a release from the default
+branch. For an older release, or one not made from the default branch,
 `contrib/promote-stable --tag-only vX.Y.Z` writes only the tag.
+
+**`contrib/release` guards the branch.** Before it makes a tag, and before
+the gate, the driver reads the current branch's upstream
+(`branch.<name>.remote` and `branch.<name>.merge`) and the default branch of
+that remote (`git ls-remote --symref <remote> HEAD`). `contrib/release` does
+not assume `origin` or `main`: the checks and both pushes use the upstream
+remote, and the branch it compares with the default branch is the upstream
+branch it pushes to, not the local branch name. `contrib/promote-stable`
+still assumes `origin` and `main` (a follow-up), so a tool whose default
+branch is not `main`, or whose upstream remote is not `origin`, cannot move
+`stable` yet. `contrib/release` refuses, and creates no tag, in these cases:
+
+- the branch has no upstream. The message names `git push -u <remote>
+  <branch>` (the branch is not on the remote yet) and
+  `git branch --set-upstream-to=<remote>/<branch>` (it is);
+- the default branch cannot be read from the remote;
+- the branch's upstream branch is not the remote's default branch. Pass
+  `--allow-branch` to release from it anyway (a maintenance branch). Such a
+  release never moves `stable`. The flag has no effect on the default
+  branch, and `--unstable` refuses it;
+- the branch is behind its upstream branch or has diverged from it. The
+  message names `git pull --ff-only`.
+
+The last check reads the remote with `git ls-remote <remote>
+refs/heads/<upstream-branch>` and fetches nothing. A remote tip equal to
+`HEAD` passes. A remote tip that is an ancestor of `HEAD` also passes (the
+branch is ahead), because the driver pushes the branch before the tag
+(T33). A tip that this clone does not have, or that is not an ancestor of
+`HEAD`, refuses. A branch that is not on the remote yet (a side branch with
+`--allow-branch`) passes; any other `ls-remote` failure, such as a network
+or authentication error, refuses. (A v0.1.9 was once cut from a feature
+branch that reached `main` two minutes later: the old warning let it
+through, and `stable` did not move. T48.)
 
 **`contrib/release` watches the run.** Just before the tag push, the
 driver notes the id of the newest run (or pipeline). After the push, it
@@ -173,7 +206,7 @@ prints one line for each change of status. When the run passes, the driver
 calls `promote-stable --wait 120`: only CDN lag is left. When the run
 fails, the driver stops at once. It prints the run link and a command that
 shows the failure (`gh run view --log-failed`, or the failed jobs on
-GitLab). For a release from `main` it also prints the resume command,
+GitLab). For a release from the default branch it also prints the resume command,
 `contrib/promote-stable --wait 1800 <tag>`. The tag stays pushed and `stable`
 does not move. A release from another branch never moves `stable`, so it
 prints no resume command. Ctrl-C stops the watch, not the run, and prints
@@ -294,17 +327,19 @@ Assets are named explicitly, as on GitHub. The installer is not in
 **The release driver.** `contrib/release` runs the same steps as on
 GitHub, in this order:
 
-1. refuse a dirty tree, a tag that exists, and a branch that is behind or
-   has diverged from origin;
+1. refuse a dirty tree, a branch with no upstream, a branch whose upstream is not
+   the remote's default branch (unless `--allow-branch`), a tag that exists,
+   and a branch that is behind or has diverged from its upstream (see
+   "`contrib/release` guards the branch");
 2. run `pre-commit run --all-files`, `make check` and `make race`;
 3. write the notes with `make release-notes` into the annotated tag;
-4. push the branch, then the tag. A failed push deletes the local tag and
+4. push the branch, then the tag, both to the upstream remote. A failed push deletes the local tag and
    says which push failed;
 5. print the pipeline and release URLs (`<web URL>/-/pipelines?scope=tags`
    and `<web URL>/-/releases/<tag>`);
 6. watch the tag pipeline with `glab` (see "`contrib/release` watches the
    run"); a failed pipeline stops the script;
-7. for a release from `main`, run `contrib/promote-stable`. It waits 120
+7. for a release from the default branch, run `contrib/promote-stable`. It waits 120
    seconds after a pipeline that passed, and 1800 seconds when the script
    did not watch (`--no-watch`, `glab` could not find the pipeline, or the
    watch could not tell how it ended).
@@ -411,8 +446,8 @@ that this token can still do its work:
 - `v*` and `bin-v*` tags: block deletion, force and update;
 - `unstable-*` tags: leave unprotected, so pruning can delete them.
 
-**Manual run.** `contrib/release --unstable` starts the workflow for
-`origin/main`; `--force-unstable` also sets the force input. Neither tags
+**Manual run.** `contrib/release --unstable` starts the workflow for the
+default branch of the upstream remote (`origin` when the branch has none); `--force-unstable` also sets the force input. Neither tags
 or pushes anything from your machine. The driver then prints the run link
 and watches the run with `gh run watch`. With `--no-watch`, or when `gh`
 cannot find the run, it starts the run and exits. You can also use
@@ -483,11 +518,12 @@ the GitHub copy in these places:
   a committed `flake.lock` is required.
 
 **Manual run.** `contrib/release --unstable` runs
-`glab ci run -b main --variables <TOOL>_UNSTABLE:1`. `--force-unstable` adds
+`glab ci run -b <default-branch> --variables <TOOL>_UNSTABLE:1`. `--force-unstable` adds
 `--variables <TOOL>_UNSTABLE_FORCE:1`. `--keep N` adds
 `--variables <TOOL>_UNSTABLE_KEEP:N`. All three need `glab`, logged in once
 with `glab auth login --hostname <host>` (it is not in the dev shell), and start a
-pipeline on origin's `main`. They tag and push nothing. The driver then
+pipeline on the default branch of the upstream remote (`origin` when the
+branch has none). They tag and push nothing. The driver then
 prints the pipeline link and polls the pipeline until it ends. With
 `--no-watch`, or when `glab` cannot find the pipeline or cannot tell how it
 ended, it starts the pipeline and exits. You can also use
@@ -723,6 +759,14 @@ tool's `.toolsmith/backport.md`:
   doubled backslashes (the line the skeleton's `cliff.toml` uses):
   `tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"`, or as a TOML literal
   string: `tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'`;
+- a `contrib/release` that only warns about a branch that is not `main`, or
+  that checks the branch against `origin` with `git fetch`. The skeleton's
+  driver reads the upstream and the remote's default branch, refuses a
+  release from any other branch unless `--allow-branch`, refuses a branch
+  with no upstream, checks the branch against its upstream with a read-only
+  `git ls-remote` (T48), and pushes to the upstream remote. Backport the
+  guard, the check, the usage text, and the default branch in the
+  unstable dispatch and the `stable` condition;
 - a first release that is not explicit: `contrib/release --major`,
   `--minor` or `--patch` with no release tag silently picks `v0.0.1` or
   `v1.0.0`. The skeleton's driver refuses and names the explicit form
@@ -896,7 +940,7 @@ the one-time setup above.
 
 Then run `contrib/promote-stable v0.1.0` once the release workflow has
 published the binaries, to create the `stable` branch and `bin-v0.1.0`. After that,
-`contrib/release` moves `stable` on every release from `main`. Then run
+`contrib/release` moves `stable` on every release from the default branch. Then run
 `contrib/release --unstable` to create the `unstable` branch.
 
 Do this early — at v0.1.0, when nothing depends on it. A release process
