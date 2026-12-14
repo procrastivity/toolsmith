@@ -99,7 +99,7 @@ no gain.
 **If the tool predates the registry table**, the same target also
 touches per-verb switch statements, a per-harness doctor check, and
 several expected-harness lists in tests. That duplication is a defect to
-fix, not a pattern to follow — see `backport/wip.md`.
+fix, not a pattern to follow — see wip's `.toolsmith/backport.md`.
 
 ## 4. Verify, live and in the suite
 
