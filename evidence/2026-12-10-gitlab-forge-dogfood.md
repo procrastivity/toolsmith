@@ -1,11 +1,11 @@
 # Evidence — GitLab forge dogfood on a self-hosted instance
 
 **Date:** 2026-12-10. **Toolsmith:** branch `gitlab-forge` at `62e9a6c`
-(Stages 1-7). **Instance:** `gitlab.xes-mad.com`, GitLab 19.5.3-ee, shared
+(Stages 1-7). **Instance:** a self-hosted GitLab on an internal network (`<host>` below), GitLab 19.5.3-ee, shared
 Linux runners with the Docker executor. **Project:**
-<https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood> (id 3021, public,
+`https://<host>/<owner>/tsforge-dogfood` (id 3021, public,
 personal namespace), rendered by
-`toolsmith new tsforge-dogfood --forge gitlab --module gitlab.xes-mad.com/bsimensen/tsforge-dogfood --no-git`.
+`toolsmith new tsforge-dogfood --forge gitlab --module <host>/<owner>/tsforge-dogfood --no-git`.
 No other project was touched. Nothing was deleted on GitLab.
 
 ## What ran
@@ -38,11 +38,11 @@ No other project was touched. Nothing was deleted on GitLab.
 
 | Pipeline | Ref | Result | Notes |
 | --- | --- | --- | --- |
-| [995885](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995885) | `main` | failed | `check` failed (defect 1); build jobs skipped |
-| [995891](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995891) | `main` | failed | `check` and `cross-compile` passed; `nix-build` failed (defect 2) |
-| [995897](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995897) | `main` | success | `check` 150 s, `nix-build` 71 s, `cross-compile` 34 s |
-| [995901](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995901) | tag `v0.0.0` | success | `check`, `nix-build`, `cross-compile`, `upload`, `release` all passed |
-| [995906](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/pipelines/995906) | `main`, source `api` | success | only the `unstable` job ([5748556](https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/jobs/5748556), 117 s) |
+| 995885 | `main` | failed | `check` failed (defect 1); build jobs skipped |
+| 995891 | `main` | failed | `check` and `cross-compile` passed; `nix-build` failed (defect 2) |
+| 995897 | `main` | success | `check` 150 s, `nix-build` 71 s, `cross-compile` 34 s |
+| 995901 | tag `v0.0.0` | success | `check`, `nix-build`, `cross-compile`, `upload`, `release` all passed |
+| 995906 | `main`, source `api` | success | only the `unstable` job (5748556, 117 s) |
 
 `contrib/release v0.0.0` ran the local gate (pre-commit, `make check`,
 `make race`), tagged, pushed the branch and the tag, printed the pipeline
@@ -51,7 +51,7 @@ the release downloads for about 5.5 minutes, until the tag pipeline had
 uploaded the assets, then created `stable` and `bin-v0.0.0` and exited 0.
 It does not wait for or report the tag pipeline itself.
 
-Release page: <https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood/-/releases/v0.0.0>.
+Release page: `https://<host>/<owner>/tsforge-dogfood/-/releases/v0.0.0`.
 Assets, each at `.../-/releases/v0.0.0/downloads/<name>`:
 `tsforge-dogfood-linux-amd64`, `tsforge-dogfood-darwin-arm64`,
 `tsforge-dogfood-install.sh`, `SHA256SUMS`. The package registry holds
@@ -71,7 +71,7 @@ prune had nothing to remove (one build, keep 10) and printed nothing.
 | Install | Result |
 | --- | --- |
 | `curl -fsSL .../-/releases/permalink/latest/downloads/tsforge-dogfood-install.sh \| sh` with `TSFORGE_DOGFOOD_INSTALL_DIR` under the scratchpad | downloaded, `SHA256SUMS` check `OK`; binary `version`: `tsforge-dogfood version v0.0.0 (commit cbb1d52, built 2026-12-10T14:18:39Z)` |
-| `nix run 'git+https://gitlab.xes-mad.com/bsimensen/tsforge-dogfood?ref=stable' -- version` | `v0.0.0 (commit cbb1d52, built 2026-12-10T14:18:39Z)` |
+| `nix run 'git+https://<host>/<owner>/tsforge-dogfood?ref=stable' -- version` | `v0.0.0 (commit cbb1d52, built 2026-12-10T14:18:39Z)` |
 | `nix run '...?ref=refs/tags/bin-v0.0.0' -- version` | same output as `stable` |
 | `nix run '...?ref=unstable' -- version` | `v0.0.0 (commit cbb1d52, built 2026-12-10T14:22:02Z)` |
 
@@ -88,7 +88,7 @@ fixed here.
      `CI_PROJECT_PATH`, which the script prefers over the fixture's
      values. Three tests (PublishesAndPrunes, PrunesAcrossPages,
      LostReplyKeepsTheUpload) pushed to
-     `https://gitlab.xes-mad.com/grp/sub/...` with the fixture's fake token
+     `https://<host>/grp/sub/...` with the fixture's fake token
      ("Authentication failed") instead of the local bare repository. Two
      dry-run tests (DryRun, DryRunOriginPort) wrote the real project path
      into the README. Fix: `gitTestEnv` also drops `CI_*` and `GITLAB_CI`.

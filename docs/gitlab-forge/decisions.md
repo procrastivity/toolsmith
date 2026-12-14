@@ -13,8 +13,8 @@ and add their own sections here.
 
 ## Sources
 
-- **xy** (`gitlab.xes-mad.com/bsimensen/xy`, HEAD `8add08c`). It is the
-  primary source. It has the newest GitLab pipeline and the only GitLab
+- **The source tool**, a private GitLab-hosted tool (HEAD `8add08c`). It
+  is the primary source. It has the newest GitLab pipeline and the only GitLab
   unstable track.
   - `.gitlab-ci.yml`: `f6b9426` (first pipeline), `1a6ee83` (unstable
     job), `d623698` (let `glab ci run` start the unstable job).
@@ -24,16 +24,17 @@ and add their own sections here.
   - `scripts/install.sh`: `db8be49` (ship it as a release asset),
     `d05375a` (hardening).
   - `docs/tooling.md`, "Unstable track": `1a6ee83`.
-  - `docs/xy-gitlab-release/HANDOFF.md`, decisions R1–R9 (`60e871e`).
+  - Its release handoff document, decisions R1–R9 (`60e871e`).
     R1 sets the module path to the repository host path. R7 follows
-    xmr's `bin-vX.Y.Z` tag plus `stable` branch. R8 forbids a GitHub
+    the origin tool's `bin-vX.Y.Z` tag plus `stable` branch. R8 forbids a GitHub
     mirror or fan-out.
   - `9d41d5a`: the stricter `git describe` pair in the Makefile
     (`contrib/release` had it from `09be7b2`). The anchored
     `tag_pattern` dates from `3588b23`.
-- **xmr** (`gitlab.xes-mad.com/bsimensen/xmr`, HEAD `524f500` on main,
-  the comparison snapshot; it predates the cliff fix below). It is the
-  secondary source: the reference project that xy ported from.
+- **The origin tool**, a second private GitLab-hosted tool (HEAD
+  `524f500` on main, the comparison snapshot; it predates the cliff fix
+  below). It is the secondary source: the project that the source tool
+  ported its pipeline from.
   - `2de354f`: replaced the GitHub workflows with `.gitlab-ci.yml`.
   - `46c9e36` (the `stable` branch) and `26e7d05` (the `bin-vX.Y.Z`
     tags).
@@ -48,7 +49,7 @@ and add their own sections here.
 **Decision.** `toolsmith new` takes an explicit `--forge github|gitlab`
 flag. The default is `github`, so every existing golden stays
 byte-identical. With `gitlab`, `--module <host>/<path>` is required. The
-repository web URL is `https://<module>` (xy R1 uses this shape).
+repository web URL is `https://<module>` (the source tool's decision R1 uses this shape).
 `new` refuses a `github.com/...` module with `--forge gitlab`.
 
 **Rejected: detect the forge from the module host.** The `custom-module`
@@ -94,10 +95,10 @@ Forge detection (D4) is parity divergence D10. A second divergence, D11,
 covers the describe pair (added by Stage 6).
 
 On GitLab, a tag pushed by hand gets its own message as the release
-body, because the `release` job reads `CI_COMMIT_TAG_MESSAGE`. (xy's job
+body, because the `release` job reads `CI_COMMIT_TAG_MESSAGE`. (The source tool's job
 meant to fall back to `Release <tag>` when it is empty, but its fallback
 never fires: `printf '%s\n'` always writes a newline, so `test -s` is
-true. The skeleton's job fixes this in Stage 3.) xy's pipeline comment
+true. The skeleton's job fixes this in Stage 3.) The source tool's pipeline comment
 records that git-cliff never runs in CI and CHANGELOG.md is never
 committed: the job runs `release-cli`, not the Nix shell. No other reason
 for accepting the trade-off is on record. On GitHub, CI generates the
@@ -133,36 +134,36 @@ self-hosted names, as with D1: T39 needs override variables
 
 ## What the comparison found
 
-1. **Most of xy's divergence is not GitLab.** xy ships two binaries
-   (`xy`, `xyl`). Its unstable gate also watches Ky's `main`. Remove both
+1. **Most of the source tool's divergence is not GitLab.** The source tool ships two
+   binaries. Its unstable gate also watches Ky's `main`. Remove both
    before a file goes into the skeleton.
-2. **xy is behind the skeleton in places.** Do not copy xy files whole.
+2. **The source tool is behind the skeleton in places.** Do not copy the source tool's files whole.
    Start from each skeleton file and apply only the GitLab delta.
-   - `contrib/release` in xy lacks the skeleton's fast-forward check,
+   - `contrib/release` in the source tool lacks the skeleton's fast-forward check,
      `undo_tag` on a failed push, `pre-commit`, `make race`, `DIST` and
      `web_url`.
-   - `publish-unstable` in xy does not roll back the published build when
+   - `publish-unstable` in the source tool does not roll back the published build when
      the push fails. The skeleton deletes the prerelease in that case.
-   - xy's pipeline runs `make lint` and `make test`. The GitHub skeleton
+   - The source tool's pipeline runs `make lint` and `make test`. The GitHub skeleton
      runs `pre-commit run --all-files`, `make check` and `make race`.
-   - xy's unstable test covers the gate only (190 lines). The skeleton's
+   - The source tool's unstable test covers the gate only (190 lines). The skeleton's
      test covers much more (415 lines).
-3. **xy is ahead of the skeleton in places.** Stage 6 brings these into
+3. **The source tool is ahead of the skeleton in places.** Stage 6 brings these into
    both forges.
    - The first release is explicit (`contrib/release v0.0.0`).
    - `git describe` uses
      `--match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*'`. This also
      drops rc tags. It has no `--always`, so an untagged repo stamps
-     `dev`. Today `check` flags this form as a C6.2 finding on xy.
+     `dev`. Today `check` flags this form as a C6.2 finding on the source tool.
    - The pipeline caches the Nix store and the Go module cache.
    - `workflow: rules` start no pipeline for `bin-v*` tags. This is
      GitLab only, because GitHub's tag trigger already skips them. Stage
-     3 keeps it. xmr does not have it: its `workflow: rules` start a
+     3 keeps it. The origin tool does not have it: its `workflow: rules` start a
      pipeline for every tag (`if: '$CI_COMMIT_TAG'`), and its `upload`
      and `release` jobs use the same bare `if: '$CI_COMMIT_TAG'`. So a
      `bin-v*` tag starts a pipeline with publish jobs there. Under the
-     C6.5 publish-job rule xmr does not plainly conform. The Stage 5
-     fixture "built from xmr's shape" must use xy's tag rule,
+     C6.5 publish-job rule the origin tool does not plainly conform. The Stage 5
+     fixture "built from the origin tool's shape" must use the source tool's tag rule,
      `^v\d+\.\d+\.\d+$`, instead.
 4. **The real GitLab delta, per file:**
 
@@ -189,21 +190,21 @@ self-hosted names, as with D1: T39 needs override variables
    tool made with `--module example.com/x/acme` still points its
    installer at `github.com/procrastivity/acme`. Stage 2 fixes it.
    (corrected in part: see Stage 2 below)
-8. **xmr has a release-notes bug (found after the plan was written).**
-   xmr's `cliff.toml` had the legacy unanchored `tag_pattern = "v[0-9]*"`.
+8. **The origin tool has a release-notes bug (found after the plan was written).**
+   The origin tool's `cliff.toml` had the legacy unanchored `tag_pattern = "v[0-9]*"`.
    It is a regex, so it also matches the `bin-vX.Y.Z` tags that
-   `promote-stable` creates. Every xmr release body from v0.1.1 to v0.1.7
+   `promote-stable` creates. Every release body of the origin tool from v0.1.1 to v0.1.7
    spanned every earlier release: the tag message of v0.1.N has N+1
    release sections.
-   - The fix is xmr commit `9875f59` (branch
+   - The fix is the origin tool's commit `9875f59` (branch
      `fix/cliff-tag-pattern-anchor`), merged by MR !19 as `805c911`. It
      was first released in v0.1.8, whose tag message has one section.
    - The owner decided not to repair the published release bodies.
-   - xy has had the anchored pattern since `3588b23`.
+   - The source tool has had the anchored pattern since `3588b23`.
    - T39 noted the mechanism when it added the `bin-` tags. Parity
      divergence D9 kept the legacy pattern as accepted, and the playbook
      flagged it as an advisory item only. That was not enough to catch
-     xmr.
+     the origin tool.
    - **Decision.** The owner approved a new `check` audit (Stage 5,
      step-38). C6.2 reports the legacy unanchored `tag_pattern` when the
      repo has `bin-v*` tags, on both forges. This reverses D9 in part. When
@@ -215,15 +216,15 @@ self-hosted names, as with D1: T39 needs override variables
 ## Not in scope
 
 - Toolsmith's own repo stays on GitHub.
-- No dual-forge publishing or mirror fan-out (xy R8).
+- No dual-forge publishing or mirror fan-out (the source tool's decision R8).
 - No change to `promote-stable`. It already detects GitHub or GitLab
   (T39).
-- No backport into xy or xmr. This Matter writes backport notes only.
+- No backport into the source tool or the origin tool. This Matter writes backport notes only.
 
 ## Where the rest of the plan lives
 
 Stages 2–8 (skeleton split, GitLab overlay, `new --forge`, `check` for
-GitLab, reverse backports from xy, docs and playbook, dogfood on the
+GitLab, reverse backports from the source tool, docs and playbook, dogfood on the
 self-hosted instance) live in the wip Matter, not here. Each Stage adds
 a section to this file when it forces a choice the contract does not say.
 The Stage sections below are in merge order, so Stage 5 comes before
@@ -292,16 +293,16 @@ Stage 4.
 `assets/_forge/gitlab/` holds seven files: `.gitlab-ci.yml`,
 `scripts/install.sh`, `contrib/release`, `contrib/publish-unstable`,
 `README.md`, and the two scripts tests. Each GitHub overlay file was the
-start, and only the GitLab delta was applied, one line at a time from xy
-(HEAD `8add08c`). No xy file was copied whole.
+start, and only the GitLab delta was applied, one line at a time from the source tool
+(HEAD `8add08c`). No file of the source tool was copied whole.
 
 `knownForges` now lists `gitlab`. `new` still renders `defaultForge`; the
 `--forge` flag is Stage 4.
 
-### Per file: the delta and its xy source
+### Per file: the delta and its source in the source tool
 
-- **`.gitlab-ci.yml`** (xy `.gitlab-ci.yml`; xmr's agrees on the lines they
-  share). Kept from xy: `workflow: rules` (no pipeline for `bin-v*`), the
+- **`.gitlab-ci.yml`** (the source tool's `.gitlab-ci.yml`; the origin tool's agrees on the lines they
+  share). Kept from the source tool: `workflow: rules` (no pipeline for `bin-v*`), the
   release-tag regex `^v\d+\.\d+\.\d+$`, the `.nix` base with the digest-pinned
   `nixos/nix`, the Nix-store and Go-module caches, `GIT_DEPTH: "0"`,
   `CGO_ENABLED: "0"`, the digest-pinned `golang` (upload) and `release-cli`
@@ -309,39 +310,39 @@ start, and only the GitLab delta was applied, one line at a time from xy
   `release` (`release-cli`, `direct_asset_path`, body from
   `CI_COMMIT_TAG_MESSAGE`, fallback `Release <tag>`) jobs, and the
   `unstable` job behind `TOOLNAME_UNSTABLE=1` with `resource_group`.
-  Changed: one binary (no `xyl`); one `check` job runs the GitHub gate
-  (`pre-commit run --all-files`, `make check`, `make race`) in place of xy's
+  Changed: one binary (no second binary); one `check` job runs the GitHub gate
+  (`pre-commit run --all-files`, `make check`, `make race`) in place of the source tool's
   `lint` and `test`, each line through `nix develop --profile … --command`;
   `nix-build` smoke-tests `./result/bin/toolname version`; `cross-compile`
   stages `toolname-install.sh` and writes SHA256SUMS over the two named
-  binaries (the installer stays outside the sums, as in xy and xmr).
+  binaries (the installer stays outside the sums, as in the source tool and the origin tool).
   Dropped: the `ky`-specific comments. Not added: a `CHANGELOG.md` asset.
   GitHub attaches one, but on GitLab the notes come from the tag (finding
   5) and git-cliff never runs in CI; adding it is a separate decision.
-- **`scripts/install.sh`** (xy `scripts/install.sh`, commit `db8be49`). Only
+- **`scripts/install.sh`** (the source tool's `scripts/install.sh`, commit `db8be49`). Only
   the two `download_url` lines (`/-/releases/<tag>/downloads` and
   `/-/releases/permalink/latest/downloads`) and the header comment differ
   from the GitHub copy. The default base URL line is still the module
   placeholder spelling (`https://github.com/procrastivity/toolname`), which
   `new` turns into `https://<module>`. A comment says so, because the literal
   is odd to read in a GitLab file.
-- **`contrib/release`** (xy `contrib/release`, commits `09be7b2`, `367e849`).
+- **`contrib/release`** (the source tool's `contrib/release`, commits `09be7b2`, `367e849`).
   `--unstable` and `--force-unstable` run
   `glab ci run -b main --variables TOOLNAME_UNSTABLE:1`, with
   `--variables TOOLNAME_UNSTABLE_FORCE:1` for force; the pipeline and
   release URLs are `/-/pipelines` and `/-/releases/<tag>`. Everything else
   (fast-forward check, `undo_tag`, pre-commit, `make race`, `DIST`,
-  `web_url`, `v[0-9]*` describe) is the GitHub driver's. Not taken from xy:
+  `web_url`, `v[0-9]*` describe) is the GitHub driver's. Not taken from the source tool:
   its explicit-first-release rule and its stricter describe pair, which
   are Stage 6, for both forges.
-- **`contrib/publish-unstable`** (xy `contrib/publish-unstable`, commit
+- **`contrib/publish-unstable`** (the source tool's `contrib/publish-unstable`, commit
   `1a6ee83`). Guards: `GITLAB_CI`, `CI_DEFAULT_BRANCH` (also required to be
-  non-empty; xy passed when both were empty), the CI variables the script
+  non-empty; the source tool passed when both were empty), the CI variables the script
   reads, and `TOOLNAME_UNSTABLE_TOKEN`. The token (a project access token,
   Maintainer, `write_repository` and `api`) does the push, the rollback and
   the prune. `JOB-TOKEN` does the uploads, because a job token cannot
   delete a package. Upload goes to package `<tool>-unstable`, version
-  `unstable-<UTC yyyymmddHHMM>-<sha7>` (xy had no prefix; the prefix lets the
+  `unstable-<UTC yyyymmddHHMM>-<sha7>` (the source tool had no prefix; the prefix lets the
   prune and the shared `PKG` line match the GitHub copy). The install ref is
   `git+https://<host>/<path>?ref=unstable`. The prune goes through the
   packages API and `jq`, which the flake's dev shell has. Dropped: the Ky
@@ -434,8 +435,8 @@ Stage 5 implements D4 and the step-38 audit in
   `nix develop --command true && make y` also passes. The file must frame
   at least one command this way. There is no job model: `extends` and
   `!reference` stay unresolved. `nix build` lines are not framed (as on
-  GitHub). A reported line is the decoded line, without its `- `. xy and
-  xmr both pass.
+  GitHub). A reported line is the decoded line, without its `- `. The source tool and
+  the origin tool both pass.
 - **C6.5 images.** Every `image:` key is read, as a scalar or as a mapping
   whose `name:` is the reference; either may be an alias. It must contain
   `@sha256:` and 64 hex digits. `services:` images are not read.
@@ -443,8 +444,8 @@ Stage 5 implements D4 and the step-38 audit in
   (`.gitlab-ci.yml is not valid YAML; framing and image pins not
   checked`) and nothing else. C1.1 falls back to the line pattern.
 - **Not audited.** The publish-job rule is read, not checked, so no
-  `rules:` text is inspected. xmr's bare `if: '$CI_COMMIT_TAG'` therefore
-  passes `check` (finding 3 stands). The corpus fixture `gitlab` uses xy's
+  `rules:` text is inspected. The origin tool's bare `if: '$CI_COMMIT_TAG'` therefore
+  passes `check` (finding 3 stands). The corpus fixture `gitlab` uses the source tool's
   tag rule instead.
 - **Tags for the C6.2 legacy-pattern audit.** `git -C <dir> tag --list
   'bin-v*'`, run in the checked directory. A non-git directory, a missing
@@ -463,11 +464,11 @@ Stage 5 implements D4 and the step-38 audit in
 
 Applied after the Stage 3 review, as new commits.
 
-- **Empty tag message.** xy's fallback `printf '%s\n' "$CI_COMMIT_TAG_MESSAGE"
+- **Empty tag message.** The source tool's fallback `printf '%s\n' "$CI_COMMIT_TAG_MESSAGE"
   > RELEASE_NOTES.md` followed by `test -s` never fires, because `printf`
   writes a newline. The skeleton's `release` job tests the variable with
   `[ -n … ]` and writes `Release <tag>` itself. D3 and T42 now say the
-  fallback is the skeleton's, and that xy's is broken. xy keeps its bug
+  fallback is the skeleton's, and that the source tool's is broken. The source tool keeps its bug
   (no backport here).
 - **Prune has no `KEEP` limit.** The GitHub prune lists up to 1000 releases;
   the GitLab one first read one page of 100, so a `KEEP` of 100 or more
@@ -546,7 +547,7 @@ The numbered steps are unchanged. A GitLab tool gets one extra block after
 them (after step 9 in in-place mode): the one-time project setup (public
 releases and package registry for anonymous installs; protected refs (tags
 `v*` and `bin-v*`; branches `unstable` and `stable`, push Maintainers, merge
-no one, no force push, per xy `docs/tooling.md`; `unstable` and `stable` are
+no one, no force push, per the source tool's tooling doc; `unstable` and `stable` are
 branches, not tags); the minimum role for pipeline variables (the
 `no_one_allowed` default came in GitLab 17.7 for new projects in new
 namespaces on GitLab.com, self-managed instances set their own default
@@ -588,9 +589,9 @@ pins the JSON payload. Existing goldens did not change.
 - The GitLab installer comment above the default base URL was reworded so
   it reads correctly after substitution.
 
-## Stage 6: reverse backports from xy, both forges
+## Stage 6: reverse backports from the source tool, both forges
 
-Three xy items now ship in both overlays and in toolsmith's own root files
+Three items from the source tool now ship in both overlays and in toolsmith's own root files
 (the drift gate compares them with the skeleton plus the GitHub overlay).
 Shared-region changes are identical in both forges' copies, so the Stage 3
 parity tests still pass.
@@ -598,9 +599,9 @@ parity tests still pass.
 ### The explicit first release
 
 `contrib/release --major`, `--minor` or `--patch` refuse when no release
-tag exists. The message is xy's: `no release tag exists yet; cut the first
+tag exists. The message is the source tool's: `no release tag exists yet; cut the first
 one explicitly: contrib/release v0.0.0`. The usage text says the same
-(xy `09be7b2`). The check sits in the bump branch only, so the explicit
+(the source tool's `09be7b2`). The check sits in the bump branch only, so the explicit
 `vX.Y.Z` form still cuts a first release.
 
 T33's flow still works: a local, unpushed `v0.0.0` baseline is a release
@@ -616,7 +617,7 @@ only `v0.0.1`) and rc/`bin-` tags being ignored when bumping.
 
 Every `git describe` that picks the version or the latest tag takes
 `--match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*'` and no
-`--always` (xy `9d41d5a`): the shared Makefile, both `contrib/release`
+`--always` (the source tool's `9d41d5a`): the shared Makefile, both `contrib/release`
 copies, and both `contrib/publish-unstable` copies. The shared
 `contrib/promote-stable` runs no `git describe`; only its comment about
 the `bin-` tags named the old glob, and that is updated. The skeleton and
@@ -651,7 +652,7 @@ changes what an untagged repo stamps, and C6.2 guards the namespace. The
 playbook names the untagged-stamp change as an advisory item. The finding
 text names both forms. CONTRACT.md v1.8 C6.2 already described the pair,
 so the contract text did not change. D11 is in
-`docs/binary/parity-divergences.md`. `toolsmith check ~/Code/xy` no longer
+`docs/binary/parity-divergences.md`. `toolsmith check` on the source tool no longer
 reports C6.2.
 
 Rejected: accept the glob without the exclude. It lets `v1.2.3-rc1`
@@ -661,7 +662,7 @@ adoption for no gain in C6.2's terms.
 
 ### CI caches on GitHub
 
-GitLab already has xy's caches from Stage 3: `.nix-cache/` keyed on
+GitLab already has the source tool's caches from Stage 3: `.nix-cache/` keyed on
 `flake.lock`, `.go-mod-cache/` keyed on `go.sum`, and a pre-commit cache.
 That is confirmed, and unchanged.
 
@@ -764,7 +765,7 @@ exception: see the end of this section.
 - Not added: a pre-commit cache on GitHub (GitLab has one). A later change.
 - **GitLab exception.** The GitLab `cross-compile` and `unstable` jobs
   extend `.nix`, which restores and saves `.nix-cache/` (with
-  `require-sigs = false`) and `.go-mod-cache/`. Stage 3 kept xy's design and
+  `require-sigs = false`) and `.go-mod-cache/`. Stage 3 kept the source tool's design and
   this Stage does not change the pipeline. The no-cache rule is GitHub's.
   What protects the GitLab publish jobs is GitLab's separate caches for
   protected refs (on by default): a tag or `main` pipeline reads only a
@@ -799,9 +800,11 @@ What the docs now cover:
 - `assets/playbook/bootstrap.md`, `intake.md`, `migrate.md` and
   `README.md` name `--forge github|gitlab` and the `--module` rule. The
   intake sheet has a `Forge` line.
-- `backport/xy.md` and `backport/xmr.md`: what each tool would adopt from
-  the skeleton, file by file. The known history of xmr's v0.1.1 to v0.1.7
-  release bodies is recorded there as history, not as work.
+- Backport notes for the source tool and the origin tool: what each tool
+  would adopt from the skeleton, file by file. The known history of the
+  origin tool's v0.1.1 to v0.1.7 release bodies is recorded there as
+  history, not as work. The notes are kept in those private tools, not in
+  this repository.
 - The shared `flake.nix` comment (`nix build github:OWNER/<tool>/v0.1.0`)
   now names both forms of a tag ref. This changes GitHub output by comment
   lines only, and toolsmith's root `flake.nix` carries the same text, as
@@ -848,9 +851,9 @@ Deliberately left out:
 
 - No change to any pipeline. Stage 7 writes docs, plus the one `flake.nix`
   comment and the `promote-stable` https-origin fix and its test (below).
-- No change to xy or xmr. The backport notes list work for their own
+- No change to the source tool or the origin tool. The backport notes list work for their own
   sessions.
-- No repair of xmr's published v0.1.1 to v0.1.7 bodies (the owner's
+- No repair of the origin tool's published v0.1.1 to v0.1.7 bodies (the owner's
   decision).
 - No GitLab text about a `CHANGELOG.md` asset: the GitLab release attaches
   none (Stage 3).
@@ -882,7 +885,7 @@ does not wait for the build and forwards no global variables. The tag
 pusher must meet `ci_pipeline_variables_minimum_override_role`.
 
 The original same-project `trigger:project` proposal passed lint and dry
-runs but failed live in xwf v0.0.6 and v0.0.7 with
+runs but failed live in two releases of a private GitLab tool with
 `invalid_bridge_trigger`. GitLab rejects same-project bridge pipelines;
 child pipelines keep the parent's ref. The job-token trigger API is the
 corrected approach for another ref in the same project, without a stored
@@ -894,7 +897,7 @@ failure, but do not establish that a production release handoff succeeded.
 ## Stage 8: dogfood
 
 The run is recorded in `evidence/2026-12-10-gitlab-forge-dogfood.md`: a
-public scratch project on `gitlab.xes-mad.com` (GitLab 19.5.3-ee), the first
+public scratch project on a self-hosted GitLab instance (GitLab 19.5.3-ee), the first
 release, `promote-stable`, one unstable build, and curl and Nix installs.
 These choices came out of it.
 
@@ -910,8 +913,8 @@ These choices came out of it.
     ancestors of the test directory. It keeps the shared
     `installedTestCommand` unchanged. The trade-off: it changes the mode of
     directories outside the test while the test runs. LIFO cleanup restores
-    them, but a killed process does not. The alternative, which xmr took, is
-    a `/tmp` prefix when root (`feedback/xmr.md`, item 2).
+    them, but a killed process does not. The alternative, which the origin tool took, is
+    a `/tmp` prefix when root (that tool's own feedback, item 2).
 - **Observed instance defaults.** The minimum role for pipeline variables
   was Developer on this self-managed instance, not Maintainer. `main` was
   protected only when the first push created it; an empty project had no
