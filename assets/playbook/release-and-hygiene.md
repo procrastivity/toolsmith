@@ -165,16 +165,22 @@ branch. For an older release, or one not made from the default branch,
 **`contrib/release` guards the branch.** Before it makes a tag, and before
 the gate, the driver reads the current branch's upstream
 (`branch.<name>.remote` and `branch.<name>.merge`) and the default branch of
-that remote (`git ls-remote --symref <remote> HEAD`). It never assumes
-`origin` or `main`: the checks and both pushes use the upstream remote. It
-refuses, and creates no tag, in these cases:
+that remote (`git ls-remote --symref <remote> HEAD`). `contrib/release` does
+not assume `origin` or `main`: the checks and both pushes use the upstream
+remote, and the branch it compares with the default branch is the upstream
+branch it pushes to, not the local branch name. `contrib/promote-stable`
+still assumes `origin` and `main` (a follow-up), so a tool whose default
+branch is not `main`, or whose upstream remote is not `origin`, cannot move
+`stable` yet. `contrib/release` refuses, and creates no tag, in these cases:
 
-- the branch has no upstream. The message names
-  `git branch --set-upstream-to=<remote>/<branch>`;
+- the branch has no upstream. The message names `git push -u <remote>
+  <branch>` (the branch is not on the remote yet) and
+  `git branch --set-upstream-to=<remote>/<branch>` (it is);
 - the default branch cannot be read from the remote;
-- the branch is not the remote's default branch. Pass `--allow-branch` to
-  release from it anyway (a maintenance branch). Such a release never moves
-  `stable`;
+- the branch's upstream branch is not the remote's default branch. Pass
+  `--allow-branch` to release from it anyway (a maintenance branch). Such a
+  release never moves `stable`. The flag has no effect on the default
+  branch, and `--unstable` refuses it;
 - the branch is behind its upstream branch or has diverged from it. The
   message names `git pull --ff-only`.
 

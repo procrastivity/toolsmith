@@ -26,7 +26,7 @@
 #
 # Both paths then watch the CI run with glab, unless
 # --no-watch is given or glab cannot find or watch the run. A run that fails
-# stops the script at once. A release from main then runs
+# stops the script at once. A release from the default branch then runs
 # contrib/promote-stable. It waits until CI has published the release
 # binaries, then writes a generated flake that installs them, tags it
 # `bin-vX.Y.Z`, and moves the `stable` branch to it, so a nix install of the
@@ -105,16 +105,22 @@ upstream_remote() {
 	git config --get "branch.${name}.remote" || true
 }
 
-# read_default_branch REMOTE — print the name of REMOTE's default branch, read
+# read_default_branch REMOTE — set DEFAULT_BRANCH to the name of REMOTE's default branch, read
 # from its HEAD symref with git ls-remote (read-only, no fetch). Fails when
-# the remote cannot be reached or reports no symref.
+# the remote cannot be reached or reports no symref; git's own message is then
+# in DEFAULT_BRANCH_ERR, for the caller to print after its error line.
 read_default_branch() {
 	local out name
-	out=$(git ls-remote --symref "$1" HEAD 2>/dev/null) || return 1
+	DEFAULT_BRANCH=""
+	DEFAULT_BRANCH_ERR=""
+	out=$(git ls-remote --symref "$1" HEAD 2>&1) || {
+		DEFAULT_BRANCH_ERR=$out
+		return 1
+	}
 	name=$(sed -n 's|^ref: refs/heads/\(.*\)[[:space:]]HEAD$|\1|p' <<<"$out")
 	name=${name%%$'\n'*}
 	[[ -n "$name" ]] || return 1
-	printf '%s\n' "$name"
+	DEFAULT_BRANCH=$name
 }
 
 # --- Watching the CI run (shared with the other forge's copy) ---
@@ -315,6 +321,10 @@ case "${1:-}" in
 --unstable | --force-unstable)
 	MODE="$1"
 	shift
+	((!ALLOW_BRANCH)) || {
+		echo "error: --allow-branch has no meaning with ${MODE}; it applies to a release" >&2
+		usage
+	}
 	KEEP=""
 	case "${1:-}" in
 	"") ;;
@@ -336,8 +346,9 @@ case "${1:-}" in
 	# tracks nothing (this track needs no branch of its own).
 	REMOTE=$(upstream_remote)
 	[[ -n "$REMOTE" && "$REMOTE" != . ]] || REMOTE=origin
-	DEFAULT_BRANCH=$(read_default_branch "$REMOTE") || {
+	read_default_branch "$REMOTE" || {
 		echo "error: could not read the default branch of ${REMOTE} (git ls-remote --symref ${REMOTE} HEAD failed)" >&2
+		[[ -z "$DEFAULT_BRANCH_ERR" ]] || printf '%s\n' "$DEFAULT_BRANCH_ERR" >&2
 		exit 1
 	}
 	git fetch -q --no-tags "$REMOTE" "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/${REMOTE}/${DEFAULT_BRANCH}" || {
@@ -461,16 +472,19 @@ BRANCH=$(git symbolic-ref -q --short HEAD) || {
 REMOTE=$(git config --get "branch.${BRANCH}.remote" || true)
 UPSTREAM_REF=$(git config --get "branch.${BRANCH}.merge" || true)
 if [[ -z "$REMOTE" || "$REMOTE" == . || "$UPSTREAM_REF" != refs/heads/?* ]]; then
-	echo "error: branch '${BRANCH}' has no upstream on a remote; set one first: git branch --set-upstream-to=<remote>/<branch> ${BRANCH}" >&2
+	echo "error: branch '${BRANCH}' has no upstream on a remote; set one first: git push -u <remote> ${BRANCH} (the branch is not on the remote yet), or git branch --set-upstream-to=<remote>/<branch> ${BRANCH} (it is)" >&2
 	exit 1
 fi
 UPSTREAM_BRANCH=${UPSTREAM_REF#refs/heads/}
-DEFAULT_BRANCH=$(read_default_branch "$REMOTE") || {
+read_default_branch "$REMOTE" || {
 	echo "error: could not read the default branch of ${REMOTE} (git ls-remote --symref ${REMOTE} HEAD failed or named no branch)" >&2
+	[[ -z "$DEFAULT_BRANCH_ERR" ]] || printf '%s\n' "$DEFAULT_BRANCH_ERR" >&2
 	exit 1
 }
-if [[ "$BRANCH" != "$DEFAULT_BRANCH" ]] && ((!ALLOW_BRANCH)); then
-	echo "error: '${BRANCH}' is not the default branch of ${REMOTE} (${DEFAULT_BRANCH}); a release from it does not move stable. Pass --allow-branch to release from it anyway." >&2
+# The release pushes the branch to UPSTREAM_BRANCH, so that is the name that
+# must be the default branch, not the local name.
+if [[ "$UPSTREAM_BRANCH" != "$DEFAULT_BRANCH" ]] && ((!ALLOW_BRANCH)); then
+	echo "error: '${BRANCH}' tracks ${REMOTE}/${UPSTREAM_BRANCH}, not the default branch of ${REMOTE} (${DEFAULT_BRANCH}); a release from it does not move stable. Pass --allow-branch to release from it anyway." >&2
 	exit 1
 fi
 
@@ -616,7 +630,7 @@ git push --no-follow-tags "$REMOTE" "$TAG" || {
 }
 
 WEB_URL=$(web_url "$(git remote get-url "$REMOTE")")
-[[ -n "$WEB_URL" ]] || WEB_URL="(origin's project page)"
+[[ -n "$WEB_URL" ]] || WEB_URL="(the remote's project page)"
 
 RUNS_URL="${WEB_URL}/-/pipelines?scope=tags"
 RELEASE_URL="${WEB_URL}/-/releases/${TAG}"
@@ -638,7 +652,7 @@ EOF
 # can resume with promote-stable: it refuses a tag that is not on it.
 PROMOTE_WAIT=1800
 RESUME=""
-if [[ "$BRANCH" == "$DEFAULT_BRANCH" ]]; then
+if [[ "$UPSTREAM_BRANCH" == "$DEFAULT_BRANCH" ]]; then
 	RESUME="contrib/promote-stable --wait ${PROMOTE_WAIT} ${TAG}"
 	INTERRUPT_HINT="Resume once the run passes:
   ${RESUME}"
@@ -695,9 +709,9 @@ trap - INT
 # Last, because the binaries exist only once CI has published the release.
 # Only a release from the default branch moves stable, so a release from a
 # maintenance branch cannot pull it onto a side line.
-if [[ "$BRANCH" == "$DEFAULT_BRANCH" ]]; then
+if [[ "$UPSTREAM_BRANCH" == "$DEFAULT_BRANCH" ]]; then
 	echo
 	contrib/promote-stable --wait "$PROMOTE_WAIT" "$TAG"
 else
-	echo "note: released from '${BRANCH}', not ${DEFAULT_BRANCH}, so stable was not moved" >&2
+	echo "note: released from '${BRANCH}' (${REMOTE}/${UPSTREAM_BRANCH}), not the default branch ${DEFAULT_BRANCH}, so stable was not moved" >&2
 fi

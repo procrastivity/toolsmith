@@ -753,7 +753,7 @@ func TestReleaseWatchFromSideBranch(t *testing.T) {
 				if code != 0 {
 					t.Fatalf("exit %d, want 0:\n%s", code, out)
 				}
-				wantContains(t, out, "released from 'side', not main, so stable was not moved")
+				wantContains(t, out, "released from 'side' (origin/side), not the default branch main, so stable was not moved")
 			}
 		})
 	}
@@ -1058,7 +1058,7 @@ func TestReleaseSideBranchNeedsAllowBranch(t *testing.T) {
 	r := guardRepo(t)
 	r.sideBranch("side")
 	out, code := r.release("--patch")
-	r.wantRefused(out, code, "'side' is not the default branch of origin (main)", "--allow-branch")
+	r.wantRefused(out, code, "'side' tracks origin/side, not the default branch of origin (main)", "--allow-branch")
 	if !strings.Contains(out, "error:") || strings.Contains(out, "warning:") {
 		t.Errorf("want an error, not a warning:\n%s", out)
 	}
@@ -1086,7 +1086,7 @@ func TestReleaseSideBranchWithAllowBranch(t *testing.T) {
 			if got := r.promoteLog(); got != "" {
 				t.Errorf("promote-stable ran for a side-branch release: %q", got)
 			}
-			wantContains(t, out, "released from 'side', not main, so stable was not moved")
+			wantContains(t, out, "released from 'side' (origin/side), not the default branch main, so stable was not moved")
 		})
 	}
 }
@@ -1095,7 +1095,7 @@ func TestReleaseRefusesWithoutUpstream(t *testing.T) {
 	r := guardRepo(t)
 	git(t, r.env, r.work, "checkout", "-q", "-b", "local-only")
 	out, code := r.release("--allow-branch", "--patch")
-	r.wantRefused(out, code, "has no upstream", "git branch --set-upstream-to=<remote>/<branch>")
+	r.wantRefused(out, code, "has no upstream", "git branch --set-upstream-to=<remote>/<branch>", "git push -u <remote> local-only")
 	// The default branch with its upstream removed is refused too.
 	git(t, r.env, r.work, "checkout", "-q", "main")
 	git(t, r.env, r.work, "branch", "--unset-upstream")
@@ -1179,16 +1179,26 @@ func TestReleaseNeverFetches(t *testing.T) {
 	writeExecutable(t, filepath.Join(r.bin, "git"), "#!/bin/sh\n"+
 		"for a in \"$@\"; do case \"$a\" in fetch|pull) echo \"git $*\" >> '"+filepath.Join(r.state, "fetches")+"';; esac; done\n"+
 		"exec "+realGit+" \"$@\"\n")
-	for _, setup := range []string{"equal", "ahead", "behind"} {
+	// Equal and ahead pass. The last case has a new local commit on top of a
+	// commit pushed from elsewhere, so it is diverged, reaches the up-to-date
+	// check (there are commits since the last tag) and refuses there.
+	for _, setup := range []string{"equal", "ahead", "diverged"} {
+		wantCode, wantOut := 0, ""
 		switch setup {
 		case "equal":
 			git(t, r.env, r.work, "push", "-q", "origin", "main")
 		case "ahead":
 			r.commit("feat: more")
-		case "behind":
+		case "diverged":
 			r.pushFromOtherClone("main", "feat: elsewhere")
+			r.commit("feat: local")
+			wantCode, wantOut = 1, "git pull --ff-only"
 		}
-		r.release("--patch")
+		out, code := r.release("--patch")
+		if code != wantCode {
+			t.Fatalf("%s: exit %d, want %d:\n%s", setup, code, wantCode, out)
+		}
+		wantContains(t, out, wantOut)
 	}
 	if b, _ := os.ReadFile(filepath.Join(r.state, "fetches")); len(b) != 0 {
 		t.Errorf("the script fetched or pulled:\n%s", b)
@@ -1199,7 +1209,7 @@ func TestReleaseRefusesWhenRemoteUnreachable(t *testing.T) {
 	r := guardRepo(t)
 	git(t, r.env, r.work, "remote", "set-url", "origin", filepath.Join(filepath.Dir(r.work), "gone.git"))
 	out, code := r.release("--patch")
-	r.wantRefused(out, code, "could not read the default branch of origin")
+	r.wantRefused(out, code, "could not read the default branch of origin", "does not appear to be a git repository")
 }
 
 // A remote that answers for HEAD but fails for the branch (the second read)
@@ -1254,7 +1264,7 @@ func TestReleaseDefaultBranchNotMain(t *testing.T) {
 		git(t, r.env, r.work, "push", "-q", "origin", ":main")
 		return r
 	}
-	t.Run("release from it moves stable", func(t *testing.T) {
+	t.Run("promote-stable is called for a release from it (stubbed)", func(t *testing.T) {
 		r := setup(t)
 		out, code := r.release("--patch")
 		if code != 0 {
@@ -1271,7 +1281,7 @@ func TestReleaseDefaultBranchNotMain(t *testing.T) {
 		r := setup(t)
 		r.sideBranch("main")
 		out, code := r.release("--patch")
-		r.wantRefused(out, code, "'main' is not the default branch of origin (trunk)", "--allow-branch")
+		r.wantRefused(out, code, "'main' tracks origin/main, not the default branch of origin (trunk)", "--allow-branch")
 	})
 }
 
@@ -1282,4 +1292,50 @@ func TestReleaseUsageNamesAllowBranch(t *testing.T) {
 		t.Fatalf("exit %d, want 0:\n%s", code, out)
 	}
 	wantContains(t, out, "--allow-branch", "--set-upstream-to", "git pull --ff-only")
+}
+
+// The branch the release updates is the upstream branch, so that is the name
+// compared with the default branch, not the local name.
+func TestReleaseGuardComparesTheUpstreamBranch(t *testing.T) {
+	t.Run("local main tracking another branch is refused", func(t *testing.T) {
+		r := guardRepo(t)
+		git(t, r.env, r.work, "push", "-q", "origin", "HEAD:refs/heads/feat")
+		git(t, r.env, r.work, "config", "branch.main.merge", "refs/heads/feat")
+		out, code := r.release("--patch")
+		r.wantRefused(out, code, "'main' tracks origin/feat, not the default branch of origin (main)", "--allow-branch")
+		if got := r.promoteLog(); got != "" {
+			t.Errorf("promote-stable ran: %q", got)
+		}
+	})
+	t.Run("another local name tracking the default branch passes", func(t *testing.T) {
+		r := guardRepo(t)
+		git(t, r.env, r.work, "push", "-q", "origin", "main")
+		git(t, r.env, r.work, "checkout", "-q", "-b", "release-wt", "origin/main")
+		out, code := r.release("--patch")
+		if code != 0 {
+			t.Fatalf("exit %d, want 0:\n%s", code, out)
+		}
+		if got := r.originTags(); strings.Join(got, " ") != "v0.0.1" {
+			t.Errorf("origin tags = %v, want [v0.0.1]", got)
+		}
+		if got := r.promoteLog(); !strings.Contains(got, "v0.0.1") {
+			t.Errorf("promote-stable was not called: %q", got)
+		}
+		wantAbsent(t, out, "stable was not moved")
+	})
+}
+
+// --allow-branch means nothing for --unstable, which releases nothing.
+func TestReleaseUnstableRefusesAllowBranch(t *testing.T) {
+	for _, flag := range []string{"--unstable", "--force-unstable"} {
+		r := newReleaseRepo(t)
+		out, code := r.release("--allow-branch", flag)
+		if code != 1 {
+			t.Fatalf("%s: exit %d, want 1:\n%s", flag, code, out)
+		}
+		wantContains(t, out, "--allow-branch has no meaning with "+flag, "Usage: contrib/release")
+		if c := r.calls(); c != "" {
+			t.Errorf("%s called the CLI:\n%s", flag, c)
+		}
+	}
 }
