@@ -13,8 +13,9 @@
 # commit; this script creates no commit of its own.
 #
 # Before it makes a tag the script reads the current branch's upstream and the
-# default branch of that remote, and refuses to release from a branch that is
-# not the default branch (unless --allow-branch is given), from a branch with
+# default branch of that remote, and refuses to release from a branch whose
+# upstream is not the remote's default branch (unless --allow-branch is
+# given), from a branch with
 # no upstream, or from a branch that is behind or has diverged from its
 # upstream. Every check only reads the remote: none fetches. Both pushes go to
 # the upstream remote.
@@ -51,10 +52,11 @@ usage() {
 	echo
 	echo "Before any tag the script reads the current branch's upstream and the"
 	echo "default branch of the upstream remote. It refuses to run when the branch"
-	echo "has no upstream (set one: git branch --set-upstream-to=<remote>/<branch>),"
-	echo "when the branch is not that default branch, and when the branch is behind"
+	echo "has no upstream (set one: git push -u <remote> <branch> when the branch is"
+	echo "not on the remote yet, or git branch --set-upstream-to=<remote>/<branch>),"
+	echo "when the branch's upstream is not that default branch, and when the branch is behind"
 	echo "or has diverged from its upstream (git pull --ff-only). --allow-branch"
-	echo "releases from a branch that is not the default branch (a maintenance"
+	echo "releases from a branch whose upstream is not the default branch (a maintenance"
 	echo "branch); stable does not move for such a release. A branch that is ahead"
 	echo "of its upstream passes, because the script pushes the branch before the"
 	echo "tag. The checks read the remote with git ls-remote and fetch nothing."
@@ -347,7 +349,7 @@ case "${1:-}" in
 	REMOTE=$(upstream_remote)
 	[[ -n "$REMOTE" && "$REMOTE" != . ]] || REMOTE=origin
 	read_default_branch "$REMOTE" || {
-		echo "error: could not read the default branch of ${REMOTE} (git ls-remote --symref ${REMOTE} HEAD failed)" >&2
+		echo "error: could not read the default branch of ${REMOTE} (git ls-remote --symref ${REMOTE} HEAD failed or named no branch)" >&2
 		[[ -z "$DEFAULT_BRANCH_ERR" ]] || printf '%s\n' "$DEFAULT_BRANCH_ERR" >&2
 		exit 1
 	}
@@ -476,7 +478,13 @@ if [[ -z "$REMOTE" || "$REMOTE" == . || "$UPSTREAM_REF" != refs/heads/?* ]]; the
 	exit 1
 fi
 UPSTREAM_BRANCH=${UPSTREAM_REF#refs/heads/}
-read_default_branch "$REMOTE" || {
+# Read the repository the release pushes to: git push uses remote.<name>.pushurl
+# when it is set, and git ls-remote on the remote name would read the fetch URL.
+PUSH_URL=$(git remote get-url --push "$REMOTE") || {
+	echo "error: could not find the push URL of remote ${REMOTE}" >&2
+	exit 1
+}
+read_default_branch "$PUSH_URL" || {
 	echo "error: could not read the default branch of ${REMOTE} (git ls-remote --symref ${REMOTE} HEAD failed or named no branch)" >&2
 	[[ -z "$DEFAULT_BRANCH_ERR" ]] || printf '%s\n' "$DEFAULT_BRANCH_ERR" >&2
 	exit 1
@@ -548,7 +556,7 @@ fi
 # (a side branch not pushed yet, which passes); any other failure (128 for a
 # network or auth error) must not pass for "absent".
 set +e
-UPSTREAM_OUT=$(git ls-remote --exit-code "$REMOTE" "refs/heads/${UPSTREAM_BRANCH}" 2>/dev/null)
+UPSTREAM_OUT=$(git ls-remote --exit-code "$PUSH_URL" "refs/heads/${UPSTREAM_BRANCH}" 2>/dev/null)
 LS_REMOTE_STATUS=$?
 set -e
 if [[ "$LS_REMOTE_STATUS" -ne 0 && "$LS_REMOTE_STATUS" -ne 2 ]]; then
@@ -657,7 +665,7 @@ if [[ "$UPSTREAM_BRANCH" == "$DEFAULT_BRANCH" ]]; then
 	INTERRUPT_HINT="Resume once the run passes:
   ${RESUME}"
 else
-	INTERRUPT_HINT="Stable does not move for a release from '${BRANCH}'."
+	INTERRUPT_HINT="Stable does not move for a release from '${BRANCH}' (${REMOTE}/${UPSTREAM_BRANCH})."
 fi
 WATCHED=0
 if ((WATCH)); then
@@ -695,7 +703,7 @@ if ((WATCHED)); then
 			echo "  The tag ${TAG} is pushed. Once the run passes, resume with:" >&2
 			echo "  ${RESUME}" >&2
 		else
-			echo "  The tag ${TAG} is pushed. Stable does not move for a release from '${BRANCH}'." >&2
+			echo "  The tag ${TAG} is pushed. Stable does not move for a release from '${BRANCH}' (${REMOTE}/${UPSTREAM_BRANCH})." >&2
 		fi
 		exit 1
 		;;

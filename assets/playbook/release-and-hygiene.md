@@ -327,8 +327,8 @@ Assets are named explicitly, as on GitHub. The installer is not in
 **The release driver.** `contrib/release` runs the same steps as on
 GitHub, in this order:
 
-1. refuse a dirty tree, a branch with no upstream, a branch that is not the
-   remote's default branch (unless `--allow-branch`), a tag that exists,
+1. refuse a dirty tree, a branch with no upstream, a branch whose upstream is not
+   the remote's default branch (unless `--allow-branch`), a tag that exists,
    and a branch that is behind or has diverged from its upstream (see
    "`contrib/release` guards the branch");
 2. run `pre-commit run --all-files`, `make check` and `make race`;

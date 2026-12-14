@@ -748,7 +748,7 @@ func TestReleaseWatchFromSideBranch(t *testing.T) {
 				if code != 1 {
 					t.Fatalf("exit %d, want 1:\n%s", code, out)
 				}
-				wantContains(t, out, "Stable does not move for a release from 'side'.")
+				wantContains(t, out, "Stable does not move for a release from 'side' (origin/side).")
 			} else {
 				if code != 0 {
 					t.Fatalf("exit %d, want 0:\n%s", code, out)
@@ -1291,7 +1291,7 @@ func TestReleaseUsageNamesAllowBranch(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, want 0:\n%s", code, out)
 	}
-	wantContains(t, out, "--allow-branch", "--set-upstream-to", "git pull --ff-only")
+	wantContains(t, out, "--allow-branch", "--set-upstream-to", "git push -u <remote> <branch>", "git pull --ff-only", "whose upstream is not")
 }
 
 // The branch the release updates is the upstream branch, so that is the name
@@ -1338,4 +1338,63 @@ func TestReleaseUnstableRefusesAllowBranch(t *testing.T) {
 			t.Errorf("%s called the CLI:\n%s", flag, c)
 		}
 	}
+}
+
+// The resume text and the stable hint follow the upstream branch: a local
+// branch that tracks the default branch gets the resume command, and a side
+// branch gets "Stable does not move".
+func TestReleaseResumeFollowsTheUpstreamBranch(t *testing.T) {
+	f := currentForge(t)
+	t.Run("local name tracking the default branch", func(t *testing.T) {
+		r := stableRepo(t, f)
+		git(t, r.env, r.work, "push", "-q", "origin", "main")
+		git(t, r.env, r.work, "checkout", "-q", "-b", "release-wt", "origin/main")
+		f.watchFail(r)
+		out, code := r.release("--patch")
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		wantContains(t, out, "contrib/promote-stable --wait 1800 v0.0.1")
+		wantAbsent(t, out, "Stable does not move")
+	})
+	t.Run("side branch", func(t *testing.T) {
+		r := stableRepo(t, f)
+		r.sideBranch("side")
+		f.watchFail(r)
+		out, code := r.release("--allow-branch", "--patch")
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		wantContains(t, out, "Stable does not move for a release from 'side' (origin/side).")
+		wantAbsent(t, out, "contrib/promote-stable")
+	})
+}
+
+// git push uses remote.<name>.pushurl, so the checks read that repository,
+// not the fetch URL. Here the fetch URL is an empty repository whose default
+// branch differs, and a read of it would refuse or pass wrongly.
+func TestReleaseChecksReadThePushURL(t *testing.T) {
+	r := guardRepo(t)
+	git(t, r.env, r.work, "push", "-q", "origin", "main")
+	other := filepath.Join(filepath.Dir(r.work), "fetchonly.git")
+	git(t, r.env, filepath.Dir(r.work), "init", "-q", "--bare", "-b", "elsewhere", other)
+	git(t, r.env, r.work, "remote", "set-url", "origin", other)
+	git(t, r.env, r.work, "remote", "set-url", "--push", "origin", r.origin)
+	out, code := r.release("--patch")
+	if code != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", code, out)
+	}
+	if got := r.originTags(); strings.Join(got, " ") != "v0.0.1" {
+		t.Errorf("push repository tags = %v, want [v0.0.1]", got)
+	}
+	// A push repository that is behind is refused through the same read.
+	r2 := guardRepo(t)
+	git(t, r2.env, r2.work, "push", "-q", "origin", "main")
+	r2.pushFromOtherClone("main", "feat: elsewhere")
+	other2 := filepath.Join(filepath.Dir(r2.work), "fetchonly.git")
+	git(t, r2.env, filepath.Dir(r2.work), "init", "-q", "--bare", "-b", "main", other2)
+	git(t, r2.env, r2.work, "remote", "set-url", "origin", other2)
+	git(t, r2.env, r2.work, "remote", "set-url", "--push", "origin", r2.origin)
+	out, code = r2.release("--patch")
+	r2.wantRefused(out, code, "git pull --ff-only")
 }
