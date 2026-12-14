@@ -28,7 +28,7 @@ Walk the source and list every part into one of these bins:
 | Foreign-file edits | install steps that append to CLAUDE.md, edit settings.json, set an output style | Splice targets (C4.8) — marker blocks, gjson/sjson, byte-golden tests |
 | Config | per-user tunables | Tool config (C5.2); per-project facts go to the tool's own store, never XDG |
 | Install machinery | install.sh, marketplace manifest, plugin.json | Replaced wholesale by `<tool> install <harness>` (C4.1); the plugin/marketplace layer is not ported, it is regenerated |
-| MCP server | a stdio server with tools | Kind `control-plane`; keep the server, but the CLI verb surface stays primary (duo is the worked example) |
+| MCP server | a stdio server with tools | Kind `control-plane`; keep the server, but the CLI verb surface stays primary |
 
 ## Step 2 — recognize the shape
 
@@ -51,7 +51,7 @@ Walk the source and list every part into one of these bins:
 - **Output style / register**: a splice-and-settings install (C4.8),
   with per-target variants if harnesses differ.
 - **TS/MCP tool**: the contract's conventions apply even where Go
-  doesn't (duo main). Decide language honestly: an MCP-centric tool may
+  doesn't. Decide language honestly: an MCP-centric tool may
   stay TS; everything else converts (T3).
 
 ## Step 3 — decide what the old implementation is

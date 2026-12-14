@@ -497,7 +497,6 @@ var rootPathExemptions = []pathExemption{
 	{prefix: "TOOLS.md", reason: "the fleet register; exists once, in toolsmith"},
 	{prefix: "assets/playbook/", reason: "the migration playbook toolsmith ships; a generated tool ships no playbook"},
 	{prefix: "assets/handoff-kit/", reason: "the sidecar templates toolsmith ships; a generated tool ships none"},
-	{prefix: "backport/", reason: "the punch list for duo, a retired tool, until its removal; other tools keep theirs in .toolsmith/"},
 	{prefix: "docs/binary/", reason: "the toolsmith-binary Matter's port spec and divergences (C7.2); a tool writes its own"},
 	{prefix: "docs/contract-v1-2-reconcile/", reason: "the contract-v1-2-reconcile Matter's decisions (C7.1); a tool writes its own"},
 	{prefix: "docs/shared-directory-ownership/", reason: "BDS-295's implementation decisions and scoped reconciliation (C7.1); a tool writes its own"},

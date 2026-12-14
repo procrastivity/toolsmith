@@ -117,7 +117,6 @@ Kind usage across the four Go tools (surveyed 2026-09-11):
 | Tool | `plumbing` | `llm` | `control-plane` | Notes |
 |---|---|---|---|---|
 | wip | 60 | 0 | 0 | `ask`/`intake` from the architecture doc were never built |
-| duo | 22 | 0 | 0 | parallel `human_llm_porcelain` projectability class: **zero rows** (`duo/internal/registry/table.go`) |
 | ste9 | — | — | — | never adopted kinds at all (no `internal/surface`) |
 | toolsmith | 8 | 0 | 0 | |
 
