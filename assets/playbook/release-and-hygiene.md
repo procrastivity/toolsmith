@@ -221,7 +221,7 @@ The details are load-bearing:
 
 Rejected: a `stable` branch that is the release commit itself (the flake
 then builds from source on every install, the trap
-xes-harness-models-updater fell into first); a binary cache (a consumer
+an internal tool fell into first); a binary cache (a consumer
 that sets `inputs.nixpkgs.follows` evaluates a different derivation and
 misses the cache, then compiles anyway); a moving `latest` tag (git
 treats tags as fixed, and a clone that has the tag does not update it).
@@ -823,8 +823,8 @@ own audit (T17). When you audit a tool, list the ones it lacks:
   `readEvidence`, `receiptHas` and their callers in `Inspect` and
   `prepare` from the skeleton's `internal/harness`, with the
   `TestGeneratedOwnershipAddedComponent` and `added-boundary` cases of
-  `ownership_e2e_test.go`. ky-tavily, lds and xwf carry this code; a tool
-  with only legacy tree targets does not. xwf then drops its "Adding a
+  `ownership_e2e_test.go`. ky-tavily, lds and a private GitLab tool carry this code; a tool
+  with only legacy tree targets does not. That GitLab tool then drops its "Adding a
   skill later" limit and changes
   `TestLifecycle_AddedSkillMakesTheReceiptIncompatible` to expect
   `stale`. Advisory only: `check` does not audit C4 ownership.

@@ -885,7 +885,7 @@ does not wait for the build and forwards no global variables. The tag
 pusher must meet `ci_pipeline_variables_minimum_override_role`.
 
 The original same-project `trigger:project` proposal passed lint and dry
-runs but failed live in xwf v0.0.6 and v0.0.7 with
+runs but failed live in two releases of a private GitLab tool with
 `invalid_bridge_trigger`. GitLab rejects same-project bridge pipelines;
 child pipelines keep the parent's ref. The job-token trigger API is the
 corrected approach for another ref in the same project, without a stored
@@ -897,7 +897,7 @@ failure, but do not establish that a production release handoff succeeded.
 ## Stage 8: dogfood
 
 The run is recorded in `evidence/2026-12-10-gitlab-forge-dogfood.md`: a
-public scratch project on `gitlab.xes-mad.com` (GitLab 19.5.3-ee), the first
+public scratch project on a self-hosted GitLab instance (GitLab 19.5.3-ee), the first
 release, `promote-stable`, one unstable build, and curl and Nix installs.
 These choices came out of it.
 
