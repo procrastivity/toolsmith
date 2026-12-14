@@ -42,16 +42,16 @@ Points for the decision:
 - the marker is a folder that the tool owns, not Git metadata or an
   environment variable;
 - the refusal when no marker exists. lds uses `not-found.project-root`.
-  xmr item 7 asks for the code family of C5.5's refusal, so one decision
-  can settle both;
+  an earlier tool's feedback also asks for the code family of C5.5's
+  refusal, so one decision can settle both;
 - whether the walk stops at a filesystem boundary or at the home folder.
 
 This relaxes C5.5, so it needs a DECISIONS.md entry first.
 
 ## Skeleton and chassis
 
-**2. A fresh skeleton is stale at birth (C3.10, T25).** A second witness
-for xmr item 1. Under contract v1.7, a skeleton from `toolsmith new`
+**2. A fresh skeleton is stale at birth (C3.10, T25).** A second witness:
+an earlier tool reported it first. Under contract v1.7, a skeleton from `toolsmith new`
 v0.0.7 still writes `ContractReconciledMinor: 2`. Its first
 `toolsmith check` reports one finding:
 

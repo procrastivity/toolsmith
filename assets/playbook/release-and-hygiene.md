@@ -744,7 +744,7 @@ own audit (T17). When you audit a tool, list the ones it lacks:
   `.gitlab-ci.yml` caches `.nix-cache/` keyed on `flake.lock` and
   `.go-mod-cache/` keyed on `go.sum`, and its publishing jobs
   (`cross-compile`, `unstable`) use them too. That is the one deliberate
-  exception to the no-cache rule: it is xy's design, and GitLab keeps
+  exception to the no-cache rule: it comes from the tool the GitLab kit was ported from, and GitLab keeps
   separate caches for protected refs (on by default), so tag and `main`
   pipelines read only a cache that protected refs wrote, provided `v*`
   tags and `main` are protected. Advisory only: on GitHub, a cache added

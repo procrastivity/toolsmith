@@ -445,7 +445,7 @@ var cliffLegacyPattern = regexp.MustCompile(`(?m)^[ \t]*tag_pattern *= *"v\[0-9\
 // cliffLegacyFinding is the C6.2 message for the legacy pattern when the
 // repo has bin-v* tags. The pattern is a regex, so it matches inside
 // bin-v0.1.3 and git-cliff spans every earlier release in one set of
-// notes (the xmr release-notes bug, step-38).
+// notes (the bin-v release-notes bug, step-38).
 const cliffLegacyFinding = `cliff.toml tag_pattern "v[0-9]*" also matches this repo's bin-v tags, so release notes span every earlier release; use the anchored ^v[0-9]+\.[0-9]+\.[0-9]+$`
 
 // cliffPatternFinding is the C6.2 message for a rejected tag_pattern.
@@ -455,7 +455,7 @@ const cliffPatternFinding = `cliff.toml tag_pattern is neither "v[0-9]*" nor the
 // describe form.
 const describeFinding = "Makefile git describe lacks --match 'v[0-9]*' (or the pair --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*')"
 
-// describeStrictMatch and describeStrictExclude are xy's stricter pair
+// describeStrictMatch and describeStrictExclude are the stricter pair from the GitLab kit's source tool
 // (parity-divergences.md D11, T42). The glob alone is not enough: it still
 // matches v1.2.3-rc1, so the pair is accepted only together.
 const (

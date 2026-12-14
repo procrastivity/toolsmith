@@ -289,8 +289,8 @@ uses a glob, which `bin-v...` tags do not match.
 
 **Amended by T42 (partial reversal).** When the repo has `bin-v*` tags,
 the legacy unanchored `tag_pattern = "v[0-9]*"` is now a C6.2 finding, on
-both forges. The release-notes bug above happened in xmr: every release
-body from v0.1.1 to v0.1.7 spanned every earlier release. When the repo
+both forges. The release-notes bug above happened in a private GitLab tool: seven
+consecutive release bodies spanned every earlier release. When the repo
 has no `bin-v*` tags, the tolerance described here stays. Stage 5 of
 the `gitlab-forge` Matter implements the change.
 
@@ -351,9 +351,9 @@ shipped skeleton drops it (an untagged build stamps `dev`), and the
 playbook's audit list names the change as an advisory item, so `check`
 reports nothing for it. The cliff.toml `tag_pattern` audit is unchanged.
 
-**Why.** `xy` uses the pair (its Makefile and `contrib/release`, commits
-`9d41d5a` and `09be7b2`). It also drops rc tags (`v1.2.3-rc1`) and two-part
-tags (`v1.2`) from the stamp, which the plain glob does not, and `check` reported `xy` as a C6.2
+**Why.** The source tool of the GitLab kit uses the pair (its Makefile
+and `contrib/release`). It also drops rc tags (`v1.2.3-rc1`) and two-part
+tags (`v1.2`) from the stamp, which the plain glob does not, and `check` reported that tool as a C6.2
 finding for it. The rule is the one in §1: diverge from an accident that
 misreports conformance. The skeleton now ships the pair, so the shipped
 form must pass its own audit.
@@ -404,8 +404,8 @@ were not checked for a digest. The `uses:` line audit also reported every
 **Why.** The supply-chain reason for `image:` holds for a service or a
 job container: a tag can move. The contract text said "every `image:`",
 and a `services:` entry is not an `image:` key, so v1.9 states the wider
-rule (T43). Every existing tool conforms with no change: the skeleton, xy,
-xmr and wip use no `services:`, `container:` or `docker://` in `ci.yml` or
+rule (T43). Every existing tool conforms with no change: the skeleton, wip and
+the private GitLab tools use no `services:`, `container:` or `docker://` in `ci.yml` or
 `release.yml`.
 
 **Known gaps.** A `<<` merge key directly under `jobs:` or `services:` is
