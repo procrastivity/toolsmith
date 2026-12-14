@@ -789,7 +789,23 @@ own audit (T17). When you audit a tool, list the ones it lacks:
   watch (`gh run watch --exit-status`, or the `glab ci get` poll on
   GitLab), the `--no-watch` flag, the Ctrl-C message and the short `--wait`
   after a run that passed. Keep the fallback to the
-  asset poll when `gh` or `glab` is missing or not logged in;
+  asset poll when `gh` or `glab` is missing or not logged in (T46);
+- an unstable track with no release handoff. `stable` moves on each
+  release, but `unstable` moves only on its schedule or a manual start, so
+  for up to a day after a release the unstable track is older than
+  `stable`. On GitHub, add a `workflow_run` trigger for the completed
+  `Release` workflow to `unstable.yml`, and add
+  `(github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')`
+  to the job's default-branch condition. On GitLab, add the tag-only
+  `unstable-after-release` job (`needs: [release]`, `allow_failure: true`),
+  which calls `POST projects/:id/trigger/pipeline` with `CI_JOB_TOKEN`, and
+  let the `unstable` job accept the `pipeline` source. Do not use a
+  same-project `trigger:project` bridge: GitLab rejects it with
+  `invalid_bridge_trigger`. The tag pusher must meet
+  `ci_pipeline_variables_minimum_override_role`. After the first release,
+  read the handoff job's own status, because an allowed failure leaves the
+  pipeline green. A tool with no unstable track adds the track first.
+  Advisory only (T47);
 - a `contrib/promote-stable` readiness probe that uses HEAD (`curl -fsILo`,
   or `curl -fsSLI` in the older inline kit), or asset downloads with no
   retry window (plain `curl -fsSL` in the inline kit; the earlier library
