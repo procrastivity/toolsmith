@@ -707,7 +707,12 @@ alone.
 These are advisory backport items, not `toolsmith check` findings, except
 where an item says `check` reports it. Each tool adopts them through its
 own audit (T17). When you audit a tool, list the ones it lacks in the
-tool's `.toolsmith/backport.md`:
+tool's `.toolsmith/backport.md`. `contrib/fleet-audit` in toolsmith reports
+which tools lack which of these, read from each default branch (T49). Mark
+each item with a status line directly under its heading
+(`**N. Title (Cx.y).**`): `Status: open`, `Status: landed <commit>` or
+`Status: declined — <reason>`, optionally followed by `; backlog <entry-id>`.
+An item without a status line counts as `unmarked`.
 
 - no stable track and no `bin-` tags (no `contrib/promote-stable`);
 - the old stable kit: `contrib/stable-flake.nix.in` and no
