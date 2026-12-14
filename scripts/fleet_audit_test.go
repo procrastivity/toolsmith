@@ -350,12 +350,19 @@ func TestFleetAuditMissingAndNonGitReposAreErrorRows(t *testing.T) {
 	}
 }
 
+const (
+	// A real-looking pinned hash and the skeleton's placeholder (43 A's).
+	pinnedHash    = "sha256-0123456789abcdefghijklmnopqrstuvwxyzABCDEFG="
+	placeholder   = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	cliffAnchored = `tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"` + "\n"
+	cliffLegacy   = "tag_pattern = \"v[0-9]*\"\n"
+)
+
 var fullKit = map[string]string{
 	"go.mod":                         "module x\n",
 	"scripts/install.sh":             "#!/bin/sh\n",
 	".github/workflows/release.yml":  "run: cp x dist/x-install.sh\n",
-	"vendor/modules.txt":             "# x\n",
-	"flake.nix":                      "{ vendorHash = \"sha256-x\"; }\n",
+	"flake.nix":                      "{\n  vendorHash = \"" + pinnedHash + "\";\n}\n",
 	"contrib/update-vendor-hash":     "#!/bin/sh\n",
 	".pre-commit-config.yaml":        "repos:\n  - hooks:\n      - id: vendor-hash\n",
 	"contrib/promote-stable":         "#!/bin/sh\n",
@@ -363,7 +370,7 @@ var fullKit = map[string]string{
 	"contrib/binary-flake.nix.in":    "x\n",
 	"contrib/publish-unstable":       "#!/bin/sh\n",
 	".github/workflows/unstable.yml": "name: Unstable\n",
-	"cliff.toml":                     "[git]\ntag_pattern = \"^v[0-9]+$\"\n",
+	"cliff.toml":                     "[git]\n" + cliffAnchored,
 }
 
 func TestFleetAuditFeatureColumns(t *testing.T) {
@@ -380,14 +387,41 @@ func TestFleetAuditFeatureColumns(t *testing.T) {
 	}
 	f.tool("lab", gl)
 	f.tool("nongo", map[string]string{"README.md": "x\n"})
-	f.register("full", "bare", "lab", "nongo")
+	// T36 forms are not T44: committed vendor/, or vendorHash = null.
+	f.tool("t36a", map[string]string{
+		"go.mod": "module a\n", "vendor/modules.txt": "# x\n", "flake.nix": "{\n  vendorHash = \"" + pinnedHash + "\";\n}\n",
+		"contrib/update-vendor-hash": "#!/bin/sh\n", ".pre-commit-config.yaml": "- id: vendor-hash\n",
+	})
+	f.tool("t36b", map[string]string{
+		"go.mod": "module b\n", "flake.nix": "{\n  vendorHash = null;\n}\n",
+		"contrib/update-vendor-hash": "#!/bin/sh\n", ".pre-commit-config.yaml": "- id: vendor-hash\n",
+	})
+	f.tool("placeholder", map[string]string{
+		"go.mod": "module c\n", "flake.nix": "{\n  vendorHash = \"" + placeholder + "\";\n}\n",
+		"contrib/update-vendor-hash": "#!/bin/sh\n", ".pre-commit-config.yaml": "- id: vendor-hash\n",
+	})
+	// C6.2: legacy with bin-v tags fails, legacy without them is accepted.
+	f.tool("legacybin", map[string]string{"cliff.toml": cliffLegacy}, "bin-v1.0.0")
+	f.tool("legacynobin", map[string]string{"cliff.toml": cliffLegacy}, "v1.0.0")
+	f.tool("otherbin", map[string]string{"cliff.toml": "tag_pattern = \"^v.*$\"\n"}, "bin-v1.0.0")
+	f.tool("othernobin", map[string]string{"cliff.toml": "tag_pattern = \"^v.*$\"\n"})
+	f.tool("literal", map[string]string{"cliff.toml": "tag_pattern = '^v[0-9]+\\.[0-9]+\\.[0-9]+$' # c\n"}, "bin-v1.0.0")
+	f.register("full", "bare", "lab", "nongo", "t36a", "t36b", "placeholder", "legacybin", "legacynobin", "otherbin", "othernobin", "literal")
 	rows := f.audit()
 
 	want := map[string]map[string]string{
-		"full":  {"T37/T42": "yes", "T44": "yes", "T39": "yes", "T41": "yes", "C6.2": "yes"},
-		"bare":  {"T37/T42": "no", "T44": "no", "T39": "no", "T41": "no", "C6.2": "no"},
-		"lab":   {"T37/T42": "yes", "T44": "no", "T39": "partial", "T41": "yes", "C6.2": "no"},
-		"nongo": {"T44": "n/a"},
+		"full":        {"T37/T42": "yes", "T44": "yes", "T39": "yes", "T41": "yes", "C6.2": "yes"},
+		"bare":        {"T37/T42": "no", "T44": "no", "T39": "no", "T41": "no", "C6.2": "no"},
+		"lab":         {"T37/T42": "yes", "T44": "no", "T39": "partial", "T41": "yes", "C6.2": "no"},
+		"nongo":       {"T44": "n/a"},
+		"t36a":        {"T44": "no"},
+		"t36b":        {"T44": "no"},
+		"placeholder": {"T44": "partial"},
+		"legacybin":   {"C6.2": "no"},
+		"legacynobin": {"C6.2": "yes"},
+		"otherbin":    {"C6.2": "no"},
+		"othernobin":  {"C6.2": "partial"},
+		"literal":     {"C6.2": "yes"},
 	}
 	for tool, cols := range want {
 		for col, v := range cols {
@@ -401,6 +435,15 @@ func TestFleetAuditFeatureColumns(t *testing.T) {
 	}
 	if rows["bare"].Release != nil {
 		t.Errorf("bare release = %v, want null", *rows["bare"].Release)
+	}
+	if d := rows["t36a"].Checks["T44"].Detail; !strings.Contains(d, "T36") || !strings.Contains(d, "vendor/ is committed") {
+		t.Errorf("t36a T44 detail does not name the T36 form: %s", d)
+	}
+	if d := rows["t36b"].Checks["T44"].Detail; !strings.Contains(d, "vendorHash = null") {
+		t.Errorf("t36b T44 detail: %s", d)
+	}
+	if d := rows["legacybin"].Checks["C6.2"].Detail; !strings.Contains(d, "legacy") || !strings.Contains(d, "anchored") {
+		t.Errorf("legacybin C6.2 detail: %s", d)
 	}
 	if d := rows["lab"].Checks["T39"].Detail; !strings.Contains(d, "stable-flake.nix.in") {
 		t.Errorf("lab T39 detail does not flag the old kit: %s", d)
@@ -419,15 +462,36 @@ func TestFleetAuditPartialInstaller(t *testing.T) {
 // The check reads the default branch, not the working tree.
 func TestFleetAuditReadsDefaultBranchNotWorkingTree(t *testing.T) {
 	f := newFleet(t)
-	work := f.tool("alpha", nil)
+	work := f.tool("alpha", map[string]string{"cliff.toml": cliffLegacy}, "bin-v1.0.0")
+	// The working tree and an unpushed local commit both look compliant; the
+	// default branch (origin/main) does not.
+	f.write(filepath.Join(work, "cliff.toml"), cliffAnchored)
+	git(t, f.env, work, "add", "cliff.toml")
 	f.write(filepath.Join(work, "contrib", "publish-unstable"), "#!/bin/sh\n")
-	f.write(filepath.Join(work, "cliff.toml"), "tag_pattern = \"x\"\n")
+	git(t, f.env, work, "add", "contrib/publish-unstable")
+	git(t, f.env, work, "commit", "-q", "-m", "feat: local only")
+	f.write(filepath.Join(work, "cliff.toml"), cliffAnchored+"# edited\n")
 	f.register("alpha")
-	if got := f.audit()["alpha"].Checks["T41"].Value; got != "no" {
-		t.Errorf("T41 = %q, want no: an untracked working-tree file counted", got)
+	snap := func() string {
+		fi, err := os.Stat(filepath.Join(work, ".git", "index"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join([]string{
+			git(t, f.env, work, "--no-optional-locks", "status", "--porcelain"), git(t, f.env, work, "rev-parse", "HEAD"),
+			git(t, f.env, work, "for-each-ref"), fi.ModTime().String(), fmt.Sprint(fi.Size()),
+		}, "\n--\n")
 	}
-	if _, err := os.Stat(filepath.Join(work, "README.md")); err != nil {
-		t.Errorf("the working tree changed: %v", err)
+	before := snap()
+	row := f.audit()["alpha"]
+	if got := row.Checks["C6.2"].Value; got != "no" {
+		t.Errorf("C6.2 = %q, want no: the column followed the working tree or a local commit", got)
+	}
+	if got := row.Checks["T41"].Value; got != "no" {
+		t.Errorf("T41 = %q, want no: an unpushed local commit counted", got)
+	}
+	if after := snap(); after != before {
+		t.Errorf("the repo changed:\n%s\n=== after ===\n%s", before, after)
 	}
 }
 
@@ -473,6 +537,16 @@ Body only, no status line.
 Status: open; backlog 01DEF
 
 **6. Sixth (C6.1).**
+
+**7. A heading that wraps
+onto a second line (C7.1).**
+
+Status: landed beef123
+
+` + "```" + `
+**8. An example inside a fence.**
+Status: open
+` + "```" + `
 `
 
 func TestFleetAuditCountsItemStatus(t *testing.T) {
@@ -485,8 +559,8 @@ func TestFleetAuditCountsItemStatus(t *testing.T) {
 	f.register("alpha", "beta")
 	rows := f.audit()
 	bp := rows["alpha"].Notes.Backport
-	if bp == nil || (*bp)["open"] != 2 || (*bp)["landed"] != 1 || (*bp)["declined"] != 1 || (*bp)["unmarked"] != 2 {
-		t.Errorf("alpha backport = %v, want open 2 landed 1 declined 1 unmarked 2", bp)
+	if bp == nil || (*bp)["open"] != 2 || (*bp)["landed"] != 2 || (*bp)["declined"] != 1 || (*bp)["unmarked"] != 2 {
+		t.Errorf("alpha backport = %v, want open 2 landed 2 declined 1 unmarked 2", bp)
 	}
 	fb := rows["alpha"].Notes.Feedback
 	if fb == nil || (*fb)["landed"] != 1 || (*fb)["open"] != 0 || (*fb)["unmarked"] != 0 {
@@ -496,8 +570,8 @@ func TestFleetAuditCountsItemStatus(t *testing.T) {
 		t.Errorf("beta has no notes files, want null counts")
 	}
 	out, _, _ := f.run()
-	if !strings.Contains(out, "o2 l1 d1 u2") {
-		t.Errorf("the table lacks the compact counts o2 l1 d1 u2:\n%s", out)
+	if !strings.Contains(out, "o2 l2 d1 u2") {
+		t.Errorf("the table lacks the compact counts o2 l2 d1 u2:\n%s", out)
 	}
 }
 
@@ -525,7 +599,7 @@ func TestFleetAuditVerboseShowsEvidence(t *testing.T) {
 	f.register("alpha")
 	for _, flag := range []string{"--verbose", "--details"} {
 		out, _, code := f.run(flag)
-		if code != 0 || !strings.Contains(out, "== alpha (register)") || !strings.Contains(out, "lack: vendor/modules.txt") {
+		if code != 0 || !strings.Contains(out, "== alpha (register)") || !strings.Contains(out, "lack: pinned-vendorHash") {
 			t.Errorf("%s: exit %d\n%s", flag, code, out)
 		}
 	}
@@ -562,4 +636,125 @@ func TestFleetAuditUsageErrors(t *testing.T) {
 	if out, _, code := f.run("--help"); code != 0 || !strings.Contains(out, "Usage: contrib/fleet-audit") {
 		t.Errorf("--help: exit %d", code)
 	}
+}
+
+func TestFleetAuditFutureReconciledMinor(t *testing.T) {
+	f := newFleet(t)
+	f.tool("fut", map[string]string{".fake-check": "C3.10: manifest --json records future contractReconciledMinor 99; current minor is 10\n"})
+	f.register("fut")
+	if got := f.audit()["fut"].C310.Value; got != "future" {
+		t.Errorf("C3.10 = %q, want future", got)
+	}
+}
+
+func TestFleetAuditDanglingOriginHeadFallsBack(t *testing.T) {
+	f := newFleet(t)
+	work := f.tool("alpha", map[string]string{"contrib/publish-unstable": "#!/bin/sh\n"})
+	git(t, f.env, work, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
+	f.register("alpha")
+	row := f.audit()["alpha"]
+	if row.Error != nil || row.Checks["T41"].Value != "partial" {
+		t.Errorf("alpha = %+v, want the origin/main fallback", row)
+	}
+}
+
+func TestFleetAuditSkipsLinkedWorktrees(t *testing.T) {
+	f := newFleet(t)
+	work := f.tool("alpha", map[string]string{".toolsmith/backport.md": "# b\n"})
+	git(t, f.env, work, "worktree", "add", "-q", "-b", "topic", filepath.Join(f.code, "alpha-topic"))
+	f.register()
+	rows := f.audit()
+	if got := names(rows); got != "alpha" {
+		t.Fatalf("tools = %s, want alpha only (the linked worktree is the same repo)", got)
+	}
+}
+
+func TestFleetAuditConfigRefusesMoreWrongForms(t *testing.T) {
+	for name, body := range map[string]string{
+		"nested tools":  "fleet:\n  sub:\n    tools:\n      - ~/Code/a\n",
+		"mapping item":  "fleet:\n  tools:\n    - /abs/a: x\n",
+		"top flow map":  "{fleet: {tools: [~/Code/a]}}\n",
+		"top flow list": "[a, b]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFleet(t)
+			f.register()
+			f.config(body)
+			out, errOut, code := f.run()
+			if name == "nested tools" {
+				// not read as fleet.tools: accepted but contributes nothing, and the
+				// empty register leaves no tools, which is a discovery error.
+				if code != 2 || !strings.Contains(errOut, "no tools") {
+					t.Fatalf("exit %d, stderr: %s", code, errOut)
+				}
+				return
+			}
+			if code != 2 || !strings.Contains(errOut, "config.yaml") || out != "" {
+				t.Fatalf("exit %d, want a refusal naming the file:\nstdout: %s\nstderr: %s", code, out, errOut)
+			}
+		})
+	}
+}
+
+func TestFleetAuditRegisterTolerance(t *testing.T) {
+	f := newFleet(t)
+	f.tool("alpha", nil)
+	other := "| Name | Note |\n|---|---|\n| x | y |\n\n"
+	table := strings.ReplaceAll(registerHeader, "\n", " \r\n") + strings.TrimRight(registerRow("alpha"), " \n") + "  \r\n"
+	f.write(filepath.Join(f.ts, "TOOLS.md"), "# Register\n\n"+other+table)
+	if got := names(f.audit()); got != "alpha" {
+		t.Errorf("tools = %s, want alpha (another table first, CR and trailing blanks)", got)
+	}
+}
+
+func TestFleetAuditRegisterRepoPathMustBeAbsoluteOrHome(t *testing.T) {
+	f := newFleet(t)
+	f.write(filepath.Join(f.ts, "TOOLS.md"), registerHeader+"| a | `Code/a` (branch `main`) | x | Go | x | x | x | x |\n")
+	if _, errOut, code := f.run(); code != 2 || !strings.Contains(errOut, "does not start with") {
+		t.Errorf("exit %d, stderr: %s", code, errOut)
+	}
+}
+
+// C3.10 picks FLEET_AUDIT_TOOLSMITH, then a build of this checkout, then PATH.
+func TestFleetAuditToolsmithSelection(t *testing.T) {
+	stub := func(path, line string) {
+		writeExecutable(t, path, "#!/bin/sh\necho '"+line+"'\nexit 1\n")
+	}
+	t.Run("built from the checkout beats PATH", func(t *testing.T) {
+		f := newFleet(t)
+		f.tool("alpha", nil)
+		f.register("alpha")
+		if err := os.MkdirAll(filepath.Join(f.ts, "cmd", "toolsmith"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		built := "#!/bin/sh\necho \"C3.10: manifest --json reconciliation is stale at v1.4; current minor is v1.10\"\nexit 1\n"
+		bin := filepath.Join(f.root, "bin")
+		// the go shim writes the binary named by -o
+		writeExecutable(t, filepath.Join(bin, "go"), "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=$2; shift; done\nprintf '%s' '"+built+"' > \"$out\"\nchmod +x \"$out\"\n")
+		if got := f.audit()["alpha"].C310.Value; got != "stale v4" {
+			t.Errorf("C3.10 = %q, want the checkout build (stale v4), not the PATH stub", got)
+		}
+	})
+	t.Run("override beats the build", func(t *testing.T) {
+		f := newFleet(t)
+		f.tool("alpha", nil)
+		f.register("alpha")
+		if err := os.MkdirAll(filepath.Join(f.ts, "cmd", "toolsmith"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ov := filepath.Join(f.root, "override")
+		stub(ov, "C3.10: manifest --json carries no contractReconciledMinor")
+		f.env = append(f.env, "FLEET_AUDIT_TOOLSMITH="+ov)
+		if got := f.audit()["alpha"].C310.Value; got != "missing" {
+			t.Errorf("C3.10 = %q, want missing from the override", got)
+		}
+	})
+	t.Run("falls back to PATH", func(t *testing.T) {
+		f := newFleet(t)
+		f.tool("alpha", nil)
+		f.register("alpha")
+		if got := f.audit()["alpha"].C310.Value; got != "current" {
+			t.Errorf("C3.10 = %q, want current from the PATH stub", got)
+		}
+	})
 }

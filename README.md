@@ -137,7 +137,7 @@ toolsmith's contract, skeleton, playbook or checker. This repo holds
 neither file for any other tool. `.toolsmith/assets/` is also toolsmith's
 project-local asset directory (T38), so the notes share the `.toolsmith/`
 directory. Each item heading (`**N. Title (Cx.y).**`) may carry a status
-line directly under it: `Status: open`, `Status: landed <commit>` or
+line on the first non-blank line after it: `Status: open`, `Status: landed <commit>` or
 `Status: declined — <reason>`, optionally followed by `; backlog <entry-id>`;
 an item without one is `unmarked` (T49).
 
@@ -146,8 +146,8 @@ tool, read from each default branch, with the release, installer, vendoring,
 stable and unstable features, the C3.10 result and the notes counts by
 status. It finds tools from the TOOLS.md register, from the sibling checkouts
 that hold per-tool notes, and from `fleet.tools` in
-`$XDG_CONFIG_HOME/toolsmith/config.yaml` (T49). Run
-`contrib/fleet-audit --help`.
+`${XDG_CONFIG_HOME:-~/.config}/toolsmith/config.yaml` (T49). It needs bash 4+
+and GNU coreutils, so run it in the dev shell. Run `contrib/fleet-audit --help`.
 
 ## Using it
 

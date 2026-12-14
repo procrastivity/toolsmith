@@ -518,7 +518,6 @@ var rootExcludedPairs = []excludedPair{
 
 var rootTextExemptions = []textExemption{
 	{path: "Makefile", present: "\ninclude toolname.mk\n", replacement: "", reason: "pulls in toolsmith.mk, the toolsmith-only targets; the one line that lets the rest of the Makefile stay shared"},
-	{path: "Makefile", present: " contrib/fleet-audit", replacement: "", reason: "the fleet audit (T49) is toolsmith-only, but its shellcheck coverage rides in the shared SHELLCHECK_FILES list"},
 	{path: "assets/config.default.yaml", present: "#\n# fleet.tools: extra tool checkouts for contrib/fleet-audit (T49), in addition\n# to the TOOLS.md register and the sibling scan. A list of absolute or ~/ paths.\n# contrib/fleet-audit reads only this block form; it refuses any other.\n#\n# fleet:\n#   tools:\n#     - ~/Code/some-tool\n#     - /abs/path/other-tool\n", replacement: "", reason: "documents the fleet.tools key that only contrib/fleet-audit (T49) reads; a generated tool has no fleet audit"},
 	{path: ".gitignore", present: "# wip's per-clone render tree. Ignored by decision, not by\n# .git/info/exclude (C6.8): wip's doctor refuses to render into a\n# tracked .wip/, and the Matters themselves live in wip, not here.\n/.wip/\n\n", replacement: "", reason: "toolsmith uses wip (H8); not every tool does, and C6.8 asks each tool to decide its own posture"},
 	{path: ".gitignore", present: "# Instantiation smoke-test output\n/tmp/\n\n", replacement: "", reason: "names the directory toolsmith's smoke target writes; a generated tool has no smoke target"},

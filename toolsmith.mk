@@ -5,6 +5,10 @@
 
 .PHONY: smoke
 
+# contrib/fleet-audit (T49) is toolsmith-only, so its shellcheck coverage is
+# added here, not in the shared list in Makefile.
+SHELLCHECK_FILES += contrib/fleet-audit
+
 # The skeleton must stay a working Go module: instantiate it into a scratch
 # directory with the `new` verb, then lint, build, vet, and test the result. A
 # green smoke run means the next tool bootstraps green too.
