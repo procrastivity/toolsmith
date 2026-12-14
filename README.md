@@ -128,8 +128,7 @@ since the last unstable build; they never copy the stable branch.
 | [assets/_skeleton/](assets/_skeleton/) | A compiling Go module with `toolname` placeholders: the shared files (chassis, manifest, one worked harness target, hygiene). |
 | [assets/_forge/](assets/_forge/) | Whole-file forge overlays laid over the skeleton by `new` (`github/`: CI workflows, installer, release and unstable drivers, their tests; `gitlab/`: the same for GitLab, with `.gitlab-ci.yml` in place of the workflows). |
 | [cmd/toolsmith](cmd/toolsmith) | The binary: its `new` verb instantiates the skeleton, its `check` verb audits a repo against the contract's mechanical clauses. |
-| [backport/](backport/) | Punch lists of fixes flowing back into existing tools (wip first). |
-| [feedback/](feedback/) | The other direction: gaps a tool found in the contract, skeleton, playbook or checker, pending a fix or a decision here. |
+| [backport/](backport/) | The punch list for duo, a retired tool, until its removal. Every other tool keeps its notes in its own repo: `.toolsmith/backport.md` for fixes that flow from here into the tool, and `.toolsmith/feedback.md` for gaps the tool found in the contract, skeleton, playbook or checker. |
 | [evidence/](evidence/) | Conformance runs and skeleton smoke-test records. |
 
 ## Using it

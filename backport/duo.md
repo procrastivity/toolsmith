@@ -43,7 +43,7 @@ the workflow structure conforms — four jobs, each through the flake
 (`nix develop --command`, with `nix build` as the flake entry point),
 and CI never publishes.
 
-`backport/wip.md` item 3 says "duo's main branch already does this
+wip's `.toolsmith/backport.md` item 3 says "duo's main branch already does this
 (T16); copy its lines." That means duo's TypeScript `main` branch, not
 this Go line — the Go line being fixed here. The source to copy is
 still main's, same repository, so the instruction in wip.md stands; it
@@ -56,7 +56,7 @@ duo as pre-v1, so nothing is currently lying. Fix: add `"contract":
 "toolsmith/v1"` to the struct and to
 `contracts/schemas/duo-manifest-v1.schema.json` — additive, since the
 schema root is `additionalProperties: true`, breaking no consumer. Same
-as `backport/wip.md` item 5: conformance should be readable from the
+as wip's `.toolsmith/backport.md` item 5: conformance should be readable from the
 tool, not asserted from memory.
 
 **3. `toolsmith check` cannot audit duo's manifest (C3.1, via C2.3) — and the fix is toolsmith's, not duo's.**
@@ -104,7 +104,7 @@ hermetic env forces every `DUO_*_DIR` seam to a temp dir.
 
 **6. `OutputSchema` is declared and never set (C3.7).**
 `manifest/verbs.go:21-29` — `SetOutputSchema` has zero callers, field
-always omitted. Same shape as `backport/wip.md` item 10; decide both
+always omitted. Same shape as wip's `.toolsmith/backport.md` item 10; decide both
 together. Both keep and drop conform — the undecided third state is the
 defect, reading as an unfinished feature. duo's `verbs.go:21-23` comment
 — "No verb calls this yet … not filled speculatively" — already reads
@@ -162,7 +162,7 @@ missing | stale | modified | unowned_conflict | incompatible`. The
 chassis `drift.go:11-14` still speaks wip's three-way
 `added/removed/changed` floor: duo contributed the six states to the
 contract (T6), and duo's own chassis doesn't speak them. Same item as
-`backport/wip.md` #7 from the opposite direction — wip never had the six
+wip's `.toolsmith/backport.md` #7 from the opposite direction — wip never had the six
 states, duo has them and left them in an adapter. Fix: hoist to the
 chassis; the per-file report survives as the detail under `modified`.
 
@@ -264,7 +264,7 @@ here.** A prior finding recorded the bare `pre-commit install` form on
 `go`. It is stale: commit `949aa0b` (2026-09-05) added `--hook-type
 pre-commit --hook-type commit-msg`, two weeks before the 2026-09-18
 confirmation that repeated the finding. No clone carries the bare form.
-The confirmation most plausibly carried over from `backport/wip.md` item
+The confirmation most plausibly carried over from wip's `.toolsmith/backport.md` item
 2, which is the same defect in wip and is still open there. BDS-214
 names C6.6 and duo carries a matching entry in its own tracker, so it is
 recorded here rather than dropped — closed, with the fixing commit, so
@@ -327,7 +327,7 @@ activates and this entry expires.
 - CHANGELOG.md absent from the index. Correct (C6.3). The checker skips
   this on a non-git export; verified by hand.
 - `.wip/` ignored by a committed, commented `.gitignore` rule
-  (`:15-16`). Correct (C6.8) — and it is the posture `backport/wip.md`
+  (`:15-16`). Correct (C6.8) — and it is the posture wip's `.toolsmith/backport.md`
   item 9 asks wip to adopt. duo got this right; do not touch it.
 - `--version` alongside the `version` verb (`root.go:27-31`). A
   deliberate departure, noted in place.
