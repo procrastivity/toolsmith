@@ -130,6 +130,13 @@ since the last unstable build; they never copy the stable branch.
 | [cmd/toolsmith](cmd/toolsmith) | The binary: its `new` verb instantiates the skeleton, its `check` verb audits a repo against the contract's mechanical clauses. |
 | [evidence/](evidence/) | Conformance runs and skeleton smoke-test records. |
 
+Per-tool notes live in each tool's own repo, not here. A tool's
+`.toolsmith/backport.md` holds the fixes that flow from toolsmith into the
+tool, and its `.toolsmith/feedback.md` holds the gaps the tool found in
+toolsmith's contract, skeleton, playbook or checker. This repo holds
+neither file for any other tool. `.toolsmith/` is also the project-local
+asset root (T38, `.toolsmith/assets/`), so the notes share that directory.
+
 ## Using it
 
 ```
