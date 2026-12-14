@@ -149,4 +149,6 @@ v1.0 is a release process debugged in public.
 Add a row to toolsmith's TOOLS.md with the contract version the manifest
 declares, and run `toolsmith check` against the repo. A fresh
 tool built from the skeleton should report no findings; anything it does
-report is either a real gap or a checker defect worth fixing here.
+report is either a real gap or a checker defect. Record it in the new
+tool's `.toolsmith/feedback.md`, or fix it in toolsmith when you are working
+there.

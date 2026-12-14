@@ -706,8 +706,8 @@ alone.
 
 These are advisory backport items, not `toolsmith check` findings, except
 where an item says `check` reports it. Each tool adopts them through its
-own audit (T17). When you audit a tool, list the ones it lacks, and record
-each item you backport in the tool's `.toolsmith/backport.md`:
+own audit (T17). When you audit a tool, list the ones it lacks in the
+tool's `.toolsmith/backport.md`:
 
 - no stable track and no `bin-` tags (no `contrib/promote-stable`);
 - the old stable kit: `contrib/stable-flake.nix.in` and no
