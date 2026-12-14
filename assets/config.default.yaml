@@ -1,4 +1,13 @@
 # Shipped default tool config. The user override lives at
 # $XDG_CONFIG_HOME/toolsmith/config.yaml and merges over this key-by-key.
 # No keys yet — verbs add their own as they earn tool-config scope.
+#
+# fleet.tools: extra tool checkouts for contrib/fleet-audit (T49), in addition
+# to the TOOLS.md register and the sibling scan. A list of absolute or ~/ paths.
+# contrib/fleet-audit reads only this block form; it refuses any other.
+#
+# fleet:
+#   tools:
+#     - ~/Code/some-tool
+#     - /abs/path/other-tool
 {}
