@@ -18,7 +18,7 @@
 # no git fetch unless --fetch is given, and that only updates remote-tracking
 # refs. The one tool it runs is `toolsmith check`, on a git archive export in a
 # temporary directory.
-set -Eeuo pipefail
+set -euo pipefail
 
 usage() {
   cat <<'USAGE'
@@ -41,7 +41,8 @@ Discovery: the union, de-duplicated by real path, of
             .toolsmith/backport.md, .toolsmith/feedback.md or .toolsmith/evidence/
             (a .toolsmith/ with only assets/ does not count)
   config    fleet.tools in ${XDG_CONFIG_HOME:-~/.config}/toolsmith/config.yaml,
-            in this restricted form (anything else is refused):
+            in this form. Only this form is read; other forms are refused or
+            ignored:
               fleet:
                 tools:
                   - ~/Code/some-tool
@@ -50,13 +51,15 @@ Discovery: the union, de-duplicated by real path, of
 Columns:
   tool, source, branch@tip, release (latest vX.Y.Z tag)
   T37/T42   scripts/install.sh, and the release workflow publishes *-install.sh
-  T44       vendor/ not committed, a pinned flake vendorHash (not null, not the
+  T44       n/a when the repo has no go.mod or its flake builds no Go package;
+            else: vendor/ not committed, a pinned flake vendorHash (not null, not the
             placeholder), contrib/update-vendor-hash, the vendor-hash hook; the
             T36 form (vendor/ committed, or vendorHash = null) is `no`
   T39       promote-stable, lib/binary-flake.sh, binary-flake.nix.in (old kit flagged)
   T41       publish-unstable, and unstable.yml or a GitLab unstable: job
-  C6.2      cliff.toml tag_pattern: the anchored form is yes; the legacy
-            v[0-9]* is yes only when the repo has no bin-v* tags
+  C6.2      cliff.toml tag_pattern, read as `toolsmith check` reads it: the
+            anchored form is yes; the legacy "v[0-9]*" is yes only when the
+            repo has no bin-v* tags; any other spelling is no
   C3.10     `toolsmith check` on an export of the branch: current, stale vN, missing,
             or n/a when the tool has no usable manifest (a C3.1 finding)
   other     count of the other `toolsmith check` findings (the export is not a git
@@ -265,8 +268,16 @@ discover_config
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/fleet-audit.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+CHECK_PID=""
+# A signal stops the running check at once (timeout forwards it to the whole
+# process group), then the EXIT trap removes the temp exports.
+# shellcheck disable=SC2317  # runs from the INT and TERM traps
+on_signal() {
+  if [ -n "$CHECK_PID" ]; then kill -TERM "$CHECK_PID" 2>/dev/null || true; fi
+  exit "$1"
+}
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 JSONL=$TMP/rows.jsonl
 TSV=$TMP/rows.tsv
 DETAILS=$TMP/details.txt
@@ -312,14 +323,18 @@ tri() {
 count_items() {
   awk '
     function flush() { if (inItem) c[st]++ }
-    /^[[:space:]]*(```|~~~)/ { waiting = 0; fence = !fence; next }
+    match($0, /^[ \t]*(```+|~~~+)/) {
+      f = substr($0, RSTART, RLENGTH); sub(/^[ \t]+/, "", f)
+      if (!fence) { fence = 1; fch = substr(f, 1, 1); fn = length(f); waiting = 0; inHead = 0; next }
+      if (substr(f, 1, 1) == fch && length(f) >= fn && $0 ~ /^[ \t]*[`~]+[ \t]*$/) { fence = 0; next }
+    }
     fence { next }
-    inHead { if ($0 ~ /\*\*/) { inHead = 0; waiting = 1 } next }
     /^\*\*[0-9]+\. / {
-      flush(); inItem = 1; st = "unmarked"
+      flush(); inItem = 1; st = "unmarked"; inHead = 0; waiting = 0
       if (substr($0, 3) ~ /\*\*/) waiting = 1; else inHead = 1
       next
     }
+    inHead { if ($0 ~ /\*\*/) { inHead = 0; waiting = 1 } next }
     waiting && /^[[:space:]]*$/ { next }
     waiting {
       waiting = 0
@@ -370,10 +385,11 @@ emit_row() { # name sources path error
   done
   if ! row=$(jq -nc --arg tool "$name" --arg path "$path" --arg sources "$sources" --arg branch "$BRANCH" --arg tip "$TIP" \
     --arg release "$TAG" --argjson checks "$checks" --arg c310 "${V[c310]}" --arg c310d "${D[c310]:-}" \
-    --arg other "${V[other]}" --argjson bp "${NOTEJ[backport]}" --argjson fb "${NOTEJ[feedback]}" '
+    --arg other "${V[other]}" --arg tsbin "${TS_BIN:-}" --argjson bp "${NOTEJ[backport]}" --argjson fb "${NOTEJ[feedback]}" '
     {tool:$tool, path:$path, sources:($sources|split(",")), error:null, defaultBranch:$branch, tip:$tip,
      release:(if $release == "" then null else $release end), checks:$checks,
      "C3.10":{value:$c310, detail:$c310d},
+     toolsmith:(if $tsbin == "" then null else $tsbin end),
      otherFindings:(if $other == "-" or $other == "" then null else ($other|tonumber) end),
      notes:{backport:$bp, feedback:$fb}}'); then
     emit_row "$name" "$sources" "$path" "internal error: jq failed building this row"
@@ -435,6 +451,8 @@ audit_one() { # name path sources
 
   if [ "$(has go.mod)" = no ]; then
     V[vend]=n/a D[vend]="no go.mod"
+  elif ! show flake.nix | grepq 'buildGoModule|^[[:space:]]*vendorHash[[:space:]]*='; then
+    V[vend]=n/a D[vend]="the flake builds no Go package (no buildGoModule, no vendorHash line)"
   else
     # T44: vendor/ is not committed and the flake pins a real vendorHash.
     # The T36 form (vendor/ committed, or vendorHash = null) is `no`.
@@ -445,7 +463,7 @@ audit_one() { # name path sources
     elif [[ $vline =~ =[[:space:]]*\"sha256-[A-Za-z0-9+/]{43}=\" ]]; then vstate=pinned; vh=yes
     elif [ -n "$vline" ]; then vstate=other
     fi
-    show .pre-commit-config.yaml | grepq 'id: vendor-hash' && hook=yes
+    show .pre-commit-config.yaml | grepq '^[[:space:]]*(-[[:space:]]+)?id:[[:space:]]*vendor-hash' && hook=yes
     if [ "$(has vendor)" = yes ] || [ "$vstate" = null ]; then
       V[vend]=no
       D[vend]="T36 form:"
@@ -470,30 +488,40 @@ audit_one() { # name path sources
   show .gitlab-ci.yml | grepq '^unstable:' && ymlu=yes
   tri unst "contrib/publish-unstable=$(has contrib/publish-unstable)" "unstable-workflow-or-job=$ymlu"
 
-  # C6.2: with bin-v* tags, tag_pattern must be the anchored form; the legacy
-  # v[0-9]* is accepted only when the repo has none.
-  local tp tv nbin anchored='^v[0-9]+\.[0-9]+\.[0-9]+$' class
-  tp=$(show cliff.toml | { grep -m1 -E '^[[:space:]]*tag_pattern[[:space:]]*=' || true; })
+  # C6.2, read the way `toolsmith check` reads it (internal/verbs/check): the
+  # accepted spellings are the legacy basic string "v[0-9]*", the anchored
+  # pattern as a basic string (doubled backslashes) and as a literal string
+  # (single backslashes). Anything else, a literal 'v[0-9]*' or a single
+  # backslash in a basic string included, is neither. With bin-v* tags the
+  # legacy spelling is not accepted.
+  local tpl nbin class=missing rhs cliff_legacy='"v[0-9]*"' cliff_basic cliff_lit
+  cliff_basic='"^v[0-9]+\\.[0-9]+\\.[0-9]+$"'
+  cliff_lit="'^v[0-9]+\.[0-9]+\.[0-9]+\$'"
   nbin=$(git -C "$REPO" tag -l 'bin-v*' | wc -l)
   nbin=${nbin//[[:space:]]/}
-  if [ -z "$tp" ]; then
-    V[cliff]=no D[cliff]="no tag_pattern line in cliff.toml"
+  if [ "$(has cliff.toml)" = no ]; then
+    class=nofile
   else
-    tv=$(trim "${tp#*=}")
-    if [[ $tv =~ ^\"([^\"]*)\" ]]; then tv=${BASH_REMATCH[1]}; tv=${tv//\\\\/\\}
-    elif [[ $tv =~ ^\'([^\']*)\' ]]; then tv=${BASH_REMATCH[1]}
-    fi
-    if [ "$tv" = "$anchored" ]; then class=anchored
-    elif [ "$tv" = 'v[0-9]*' ]; then class=legacy
-    else class=other
-    fi
-    D[cliff]="tag_pattern is $class ($(trim "$tp")); $nbin bin-v tag(s)"
-    case $class in
-      anchored) V[cliff]=yes ;;
-      legacy) if [ "$nbin" -gt 0 ]; then V[cliff]=no; D[cliff]+="; C6.2 wants the anchored pattern when bin-v tags exist"; else V[cliff]=yes; fi ;;
-      *) if [ "$nbin" -gt 0 ]; then V[cliff]=no; D[cliff]+="; C6.2 wants the anchored pattern when bin-v tags exist"; else V[cliff]=partial; D[cliff]+="; not a form C6.2 names, check by hand"; fi ;;
-    esac
+    while IFS= read -r tpl; do
+      rhs=${tpl#*=}
+      rhs=${rhs# }
+      while [[ $rhs == " "* ]]; do rhs=${rhs# }; done
+      if [[ $rhs == "$cliff_basic"* || $rhs == "$cliff_lit"* ]]; then class=anchored
+      elif [[ $rhs == "$cliff_legacy"* && $class != anchored ]]; then class=legacy
+      elif [ "$class" = missing ]; then class=neither
+      fi
+    done < <(show cliff.toml | { grep -E '^[[:space:]]*tag_pattern *=' || true; })
   fi
+  case $class in
+    nofile) V[cliff]=no D[cliff]="no cliff.toml" ;;
+    missing) V[cliff]=no D[cliff]="no tag_pattern line in cliff.toml" ;;
+    anchored) V[cliff]=yes D[cliff]="tag_pattern is anchored; $nbin bin-v tag(s)" ;;
+    legacy)
+      D[cliff]="tag_pattern is the legacy \"v[0-9]*\"; $nbin bin-v tag(s)"
+      if [ "$nbin" -gt 0 ]; then V[cliff]=no; D[cliff]+="; C6.2 wants the anchored pattern when bin-v tags exist"; else V[cliff]=yes; fi
+      ;;
+    *) V[cliff]=no D[cliff]="tag_pattern is neither the legacy nor the anchored spelling that toolsmith check accepts; $nbin bin-v tag(s)" ;;
+  esac
 
   # C3.10 and the other findings: toolsmith check on an export of the branch.
   V[c310]=n/a V[other]=-
@@ -503,10 +531,18 @@ audit_one() { # name path sources
     local ex out rc=0
     ex=$(mktemp -d "$TMP/export.XXXXXX")
     if git -C "$REPO" archive --format=tar "$REF" | tar -x -C "$ex" 2>/dev/null; then
-      out=$(cd "$ex" && timeout "${FLEET_AUDIT_CHECK_TIMEOUT:-600}" "$TS_BIN" check . 2>/dev/null) || rc=$?
+      local outf=$ex.out
+      ( cd "$ex" && exec timeout "${FLEET_AUDIT_CHECK_TIMEOUT:-600}" "$TS_BIN" check . >"$outf" 2>/dev/null ) &
+      CHECK_PID=$!
+      wait "$CHECK_PID" || rc=$?
+      CHECK_PID=""
+      out=$(cat "$outf")
       if [ $rc -gt 1 ]; then
         V[c310]=error
         D[c310]="toolsmith check failed to run (exit $rc)"
+      elif [ $rc -eq 1 ] && ! grep -qE '^C[0-9]+\.[0-9]+: ' <<<"$out"; then
+        V[c310]=error
+        D[c310]="toolsmith check exited 1 and printed no findings"
       else
         local f310 f31 n=0 line
         f310=$({ grep -E '^C3\.10: ' <<<"$out" || true; } | sed -n 1p)

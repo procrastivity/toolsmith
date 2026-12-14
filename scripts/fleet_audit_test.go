@@ -56,8 +56,15 @@ func newFleet(t *testing.T) *fleet {
 	}
 	writeExecutable(t, filepath.Join(bin, "git"), "#!/bin/sh\necho \"$*\" >> \"$FLEET_GIT_LOG\"\nexec \""+realGit+"\" \"$@\"\n")
 	writeExecutable(t, filepath.Join(bin, "toolsmith"),
-		"#!/bin/sh\nif [ -s .fake-check ]; then cat .fake-check; exit 1; fi\nexit 0\n")
-	f.env = append(gitTestEnv(root), "HOME="+f.home, "XDG_CONFIG_HOME="+f.xdg,
+		"#!/bin/sh\nif [ -e .fake-fail ]; then exit 1; fi\nif [ -s .fake-check ]; then cat .fake-check; exit 1; fi\nexit 0\n")
+	var base []string
+	for _, kv := range gitTestEnv(root) {
+		// FLEET_AUDIT_*: a developer's override must not steer the cases.
+		if !strings.HasPrefix(kv, "FLEET_AUDIT_") {
+			base = append(base, kv)
+		}
+	}
+	f.env = append(base, "HOME="+f.home, "XDG_CONFIG_HOME="+f.xdg,
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FLEET_GIT_LOG="+f.gitlg)
 
 	script, err := os.ReadFile(filepath.Join("..", "contrib", "fleet-audit"))
@@ -358,6 +365,9 @@ const (
 	cliffLegacy   = "tag_pattern = \"v[0-9]*\"\n"
 )
 
+// goFlake is a flake that builds a Go package; vendorHash lines are separate.
+const goFlake = "{\n  pkg = buildGoModule { };\n}\n"
+
 var fullKit = map[string]string{
 	"go.mod":                         "module x\n",
 	"scripts/install.sh":             "#!/bin/sh\n",
@@ -376,9 +386,17 @@ var fullKit = map[string]string{
 func TestFleetAuditFeatureColumns(t *testing.T) {
 	f := newFleet(t)
 	f.tool("full", fullKit, "v0.1.0", "v1.2.3", "v1.10.0", "v1.2.3-rc1", "bin-v9.0.0")
-	f.tool("bare", map[string]string{"go.mod": "module y\n"})
+	f.tool("bare", map[string]string{"go.mod": "module y\n", "flake.nix": goFlake})
+	f.tool("devshell", map[string]string{"go.mod": "module d\n", "flake.nix": "{\n  devShell = mkShell { };\n}\n"})
+	f.tool("commented", map[string]string{
+		"go.mod": "module e\n", "flake.nix": "{\n  vendorHash = \"" + pinnedHash + "\";\n}\n",
+		"contrib/update-vendor-hash": "#!/bin/sh\n", ".pre-commit-config.yaml": "repos:\n  # - id: vendor-hash\n",
+	})
+	f.tool("literallegacy", map[string]string{"cliff.toml": "tag_pattern = 'v[0-9]*'\n"})
+	f.tool("badbackslash", map[string]string{"cliff.toml": "tag_pattern = \"^v[0-9]+\\.[0-9]+\\.[0-9]+$\"\n"})
 	gl := map[string]string{
 		"go.mod":                      "module z\n",
+		"flake.nix":                   goFlake,
 		"scripts/install.sh":          "#!/bin/sh\n",
 		".gitlab-ci.yml":              "release:\n  script: [upload x-install.sh]\nunstable:\n  script: [true]\n",
 		"contrib/publish-unstable":    "#!/bin/sh\n",
@@ -406,22 +424,26 @@ func TestFleetAuditFeatureColumns(t *testing.T) {
 	f.tool("otherbin", map[string]string{"cliff.toml": "tag_pattern = \"^v.*$\"\n"}, "bin-v1.0.0")
 	f.tool("othernobin", map[string]string{"cliff.toml": "tag_pattern = \"^v.*$\"\n"})
 	f.tool("literal", map[string]string{"cliff.toml": "tag_pattern = '^v[0-9]+\\.[0-9]+\\.[0-9]+$' # c\n"}, "bin-v1.0.0")
-	f.register("full", "bare", "lab", "nongo", "t36a", "t36b", "placeholder", "legacybin", "legacynobin", "otherbin", "othernobin", "literal")
+	f.register("full", "bare", "lab", "nongo", "t36a", "t36b", "placeholder", "legacybin", "legacynobin", "otherbin", "othernobin", "literal", "devshell", "commented", "literallegacy", "badbackslash")
 	rows := f.audit()
 
 	want := map[string]map[string]string{
-		"full":        {"T37/T42": "yes", "T44": "yes", "T39": "yes", "T41": "yes", "C6.2": "yes"},
-		"bare":        {"T37/T42": "no", "T44": "no", "T39": "no", "T41": "no", "C6.2": "no"},
-		"lab":         {"T37/T42": "yes", "T44": "no", "T39": "partial", "T41": "yes", "C6.2": "no"},
-		"nongo":       {"T44": "n/a"},
-		"t36a":        {"T44": "no"},
-		"t36b":        {"T44": "no"},
-		"placeholder": {"T44": "partial"},
-		"legacybin":   {"C6.2": "no"},
-		"legacynobin": {"C6.2": "yes"},
-		"otherbin":    {"C6.2": "no"},
-		"othernobin":  {"C6.2": "partial"},
-		"literal":     {"C6.2": "yes"},
+		"full":          {"T37/T42": "yes", "T44": "yes", "T39": "yes", "T41": "yes", "C6.2": "yes"},
+		"bare":          {"T37/T42": "no", "T44": "no", "T39": "no", "T41": "no", "C6.2": "no"},
+		"lab":           {"T37/T42": "yes", "T44": "no", "T39": "partial", "T41": "yes", "C6.2": "no"},
+		"nongo":         {"T44": "n/a"},
+		"t36a":          {"T44": "no"},
+		"t36b":          {"T44": "no"},
+		"placeholder":   {"T44": "partial"},
+		"legacybin":     {"C6.2": "no"},
+		"legacynobin":   {"C6.2": "yes"},
+		"otherbin":      {"C6.2": "no"},
+		"othernobin":    {"C6.2": "no"},
+		"devshell":      {"T44": "n/a"},
+		"commented":     {"T44": "partial"},
+		"literallegacy": {"C6.2": "no"},
+		"badbackslash":  {"C6.2": "no"},
+		"literal":       {"C6.2": "yes"},
 	}
 	for tool, cols := range want {
 		for col, v := range cols {
@@ -444,6 +466,15 @@ func TestFleetAuditFeatureColumns(t *testing.T) {
 	}
 	if d := rows["legacybin"].Checks["C6.2"].Detail; !strings.Contains(d, "legacy") || !strings.Contains(d, "anchored") {
 		t.Errorf("legacybin C6.2 detail: %s", d)
+	}
+	if d := rows["devshell"].Checks["T44"].Detail; !strings.Contains(d, "builds no Go package") {
+		t.Errorf("devshell T44 detail: %s", d)
+	}
+	if d := rows["commented"].Checks["T44"].Detail; !strings.Contains(d, "lack: vendor-hash-hook") {
+		t.Errorf("a commented-out hook counted: %s", d)
+	}
+	if d := rows["bare"].Checks["C6.2"].Detail; d != "no cliff.toml" {
+		t.Errorf("bare C6.2 detail = %q, want no cliff.toml", d)
 	}
 	if d := rows["lab"].Checks["T39"].Detail; !strings.Contains(d, "stable-flake.nix.in") {
 		t.Errorf("lab T39 detail does not flag the old kit: %s", d)
@@ -547,6 +578,18 @@ Status: landed beef123
 **8. An example inside a fence.**
 Status: open
 ` + "```" + `
+
+` + "````" + `
+` + "```" + `
+**9. Still inside the long fence.**
+Status: open
+` + "````" + `
+
+**10. A heading that never closes
+Status: open
+
+**11. Eleventh (C11.1).**
+Status: declined — no
 `
 
 func TestFleetAuditCountsItemStatus(t *testing.T) {
@@ -559,8 +602,8 @@ func TestFleetAuditCountsItemStatus(t *testing.T) {
 	f.register("alpha", "beta")
 	rows := f.audit()
 	bp := rows["alpha"].Notes.Backport
-	if bp == nil || (*bp)["open"] != 2 || (*bp)["landed"] != 2 || (*bp)["declined"] != 1 || (*bp)["unmarked"] != 2 {
-		t.Errorf("alpha backport = %v, want open 2 landed 2 declined 1 unmarked 2", bp)
+	if bp == nil || (*bp)["open"] != 2 || (*bp)["landed"] != 2 || (*bp)["declined"] != 2 || (*bp)["unmarked"] != 3 {
+		t.Errorf("alpha backport = %v, want open 2 landed 2 declined 2 unmarked 3", bp)
 	}
 	fb := rows["alpha"].Notes.Feedback
 	if fb == nil || (*fb)["landed"] != 1 || (*fb)["open"] != 0 || (*fb)["unmarked"] != 0 {
@@ -570,8 +613,8 @@ func TestFleetAuditCountsItemStatus(t *testing.T) {
 		t.Errorf("beta has no notes files, want null counts")
 	}
 	out, _, _ := f.run()
-	if !strings.Contains(out, "o2 l2 d1 u2") {
-		t.Errorf("the table lacks the compact counts o2 l2 d1 u2:\n%s", out)
+	if !strings.Contains(out, "o2 l2 d2 u3") {
+		t.Errorf("the table lacks the compact counts o2 l2 d2 u3:\n%s", out)
 	}
 }
 
@@ -595,7 +638,7 @@ func TestFleetAuditJSONOneObjectPerTool(t *testing.T) {
 
 func TestFleetAuditVerboseShowsEvidence(t *testing.T) {
 	f := newFleet(t)
-	f.tool("alpha", map[string]string{"go.mod": "module a\n"})
+	f.tool("alpha", map[string]string{"go.mod": "module a\n", "flake.nix": goFlake})
 	f.register("alpha")
 	for _, flag := range []string{"--verbose", "--details"} {
 		out, _, code := f.run(flag)
@@ -757,4 +800,45 @@ func TestFleetAuditToolsmithSelection(t *testing.T) {
 			t.Errorf("C3.10 = %q, want current from the PATH stub", got)
 		}
 	})
+}
+
+func TestFleetAuditCheckExitOneWithoutOutputIsError(t *testing.T) {
+	f := newFleet(t)
+	f.tool("silent", map[string]string{".fake-fail": "x\n"})
+	f.tool("fine", nil)
+	f.register("silent", "fine")
+	rows := f.audit()
+	if got := rows["silent"].C310.Value; got != "error" {
+		t.Errorf("silent C3.10 = %q, want error", got)
+	}
+	if got := rows["fine"].C310.Value; got != "current" {
+		t.Errorf("fine C3.10 = %q, want current", got)
+	}
+}
+
+func TestFleetAuditJSONNamesTheToolsmithBinary(t *testing.T) {
+	f := newFleet(t)
+	f.tool("alpha", nil)
+	f.register("alpha")
+	out, _, _ := f.run("--json")
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := rows[0]["toolsmith"].(string)
+	if !strings.HasSuffix(got, "/bin/toolsmith") {
+		t.Errorf("toolsmith = %q, want the PATH stub", got)
+	}
+}
+
+// An exported override in the developer's shell must not reach the cases.
+func TestFleetAuditTestEnvDropsFleetAuditVariables(t *testing.T) {
+	t.Setenv("FLEET_AUDIT_TOOLSMITH", "/bin/true")
+	t.Setenv("FLEET_AUDIT_CHECK_TIMEOUT", "1")
+	f := newFleet(t)
+	for _, kv := range f.env {
+		if strings.HasPrefix(kv, "FLEET_AUDIT_") {
+			t.Errorf("the test env carries %s", kv)
+		}
+	}
 }
