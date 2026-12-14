@@ -22,3 +22,9 @@ When a tool needs a contract-minor review, start with
 Do not reach for it to make one-off edits inside a tool's generated
 harness projection — that projection is regenerated from the tool's own
 manifest, not from toolsmith.
+
+When a toolsmith change has to flow into a tool (a backport), add an item
+to that tool's `.toolsmith/backport.md`. When work in a tool finds a gap in
+toolsmith (the contract, the skeleton, the playbook or the checker), add an
+item to that tool's `.toolsmith/feedback.md`. Create the file when it does
+not exist. Never record another tool's items in toolsmith's repo.

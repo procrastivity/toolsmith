@@ -325,7 +325,7 @@ func checkCases(t *testing.T) []checkCase {
 	t.Helper()
 	var cases []checkCase
 
-	for _, name := range []string{"wip", "duo", "ste9", "toolsmith", "gitlab"} {
+	for _, name := range []string{"wip", "ste9", "toolsmith", "gitlab"} {
 		exitStr := strings.TrimSpace(readCorpusFile(t, name, "manifest.exit"))
 		exit, err := strconv.Atoi(exitStr)
 		if err != nil {
@@ -1145,7 +1145,7 @@ func TestCheckJSON(t *testing.T) {
 	})
 
 	t.Run("findings", func(t *testing.T) {
-		tc := findCheckCase(t, "corpus-duo")
+		tc := findCheckCase(t, "corpus-ste9")
 		dir := t.TempDir()
 		tc.setup(t, dir)
 

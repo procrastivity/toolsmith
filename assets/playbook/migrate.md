@@ -363,6 +363,9 @@ outside a conversion.
 - if the conversion taught the contract something new, that is a
   DECISIONS.md entry in toolsmith plus a clause — not a comment in your
   repo (README, "Evolving the conventions");
+- if the conversion met a gap in toolsmith itself (contract, skeleton,
+  playbook or checker) that is not yet a decision, record it in the tool's
+  `.toolsmith/feedback.md`, not in toolsmith's repo;
 - add the tool to toolsmith's TOOLS.md with its contract version;
 - write `evidence/` records for the parity gate's final run and the
   conformance run (C7.3).

@@ -18,9 +18,9 @@ including clarifications that did not add a history row. The history table is
 a navigation aid, not a rule that every listed change applies to every tool;
 any history-table applicability or conformance assurance is a hypothesis to
 verify against actual behavior, never a verdict to inherit. For example,
-toolsmith's `backport/duo.md` item 17 documents a hand-authored skill that
-contradicts a v1.3 history note's assurance that no existing tool shipped that
-shape.
+one tool already in the fleet when v1.3 landed shipped an LLM-shaped
+workflow as a hand-authored skill, which contradicts the v1.3 history note's
+assurance that no existing tool ships that shape.
 
 ## Inspect and record each clause
 
@@ -31,7 +31,9 @@ Record exactly one verdict per clause:
 - **holds** — evidence demonstrates the applicable requirement;
 - **holds with a note** — it holds, with a material qualification recorded;
 - **diverges** — it does not hold; record a disposition: fix now, tracked
-  follow-up, or explicit owner decision;
+  follow-up (a fix the tool owes: its `.toolsmith/backport.md`; a clause that
+  does not fit the tool: its `.toolsmith/feedback.md`), or explicit owner
+  decision;
 - **not applicable** — explain why the clause does not apply to this target.
 
 Do not turn unresolved divergences into holds. Distinguish the scope covered
@@ -53,7 +55,7 @@ checks, and output in `evidence/` as required by C7.1 and C7.3.
 
 | Clause | Applicability / verdict | Evidence (path, command, output) | Divergence disposition / owner |
 | --- | --- | --- | --- |
-| Cx.y | applicable / holds, holds with a note, diverges, or not applicable (why) | exact path or command and observed result | fix now, tracked follow-up, owner decision, or — |
+| Cx.y | applicable / holds, holds with a note, diverges, or not applicable (why) | exact path or command and observed result | fix now, tracked follow-up (`.toolsmith/backport.md` or `feedback.md`), owner decision, or — |
 
 ### Example enumeration (not verdicts)
 

@@ -9,8 +9,9 @@ import (
 )
 
 // State is one of the six drift states a harness target can be in (C4.5,
-// T6). The string values are exactly duo's spellings, since they are the
-// vocabulary doctor and the refusal codes surface to a human unchanged.
+// T6). The string values are exactly the spellings T6 fixes,
+// since they are the vocabulary doctor and the refusal codes surface to a
+// human unchanged.
 type State string
 
 const (
@@ -57,7 +58,8 @@ const (
 //     build a manifest just to ask this, and a stale tree then reads as
 //     Current.
 //  5. The directory is absent, or present but empty, and there is no
-//     stamp: Missing (duo's "no projection present").
+//     stamp: Missing (T6; meaning recorded in
+//     docs/contract-v1-2-reconcile/decisions.md).
 //  6. Otherwise: Current.
 //
 // The stamp's toolVersion is never compared: a version bump whose
