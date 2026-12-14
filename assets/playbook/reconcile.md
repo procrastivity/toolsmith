@@ -18,8 +18,9 @@ including clarifications that did not add a history row. The history table is
 a navigation aid, not a rule that every listed change applies to every tool;
 any history-table applicability or conformance assurance is a hypothesis to
 verify against actual behavior, never a verdict to inherit. For example,
-a tool can ship a hand-authored skill, which contradicts a v1.3 history
-note's assurance that no existing tool shipped that shape.
+one tool already in the fleet when v1.3 landed shipped an LLM-shaped
+workflow as a hand-authored skill, which contradicts the v1.3 history note's
+assurance that no existing tool ships that shape.
 
 ## Inspect and record each clause
 
