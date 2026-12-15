@@ -702,6 +702,15 @@ nix profile add 'git+https://<host>/<path>?ref=refs/tags/bin-vX.Y.Z'
 nix profile add 'git+https://<host>/<path>?ref=unstable'
 ```
 
+Write the path without `.git`. With Nix 2.35, an entry added from
+`git+https://<host>/<path>.git?ref=stable` gets the full URL as its name,
+so `nix profile upgrade <tool>` prints "Package name '<tool>' does not
+match any packages in the profile" and exits 0 without an upgrade. Without
+`.git`, the entry is named `<tool>`. The cost is a harmless "redirecting
+to …/<path>.git/" warning. `promote-stable` and `publish-unstable` drop a
+trailing `.git` from the remote URL for this reason. Keep the single
+quotes too: zsh reads an unquoted `?` as a glob.
+
 `stable` is the latest release, `refs/tags/bin-vX.Y.Z` pins one, and
 `unstable` is the newest unstable build. The generated flakes fetch the
 binaries from the registry, so the project must be public (step c of
