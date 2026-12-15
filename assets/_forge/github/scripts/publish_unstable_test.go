@@ -379,7 +379,12 @@ esac
 	if !strings.HasPrefix(source, "toolname "+rev+"\n") {
 		t.Errorf("unstable SOURCE = %q, want it to record %s", source, rev)
 	}
-	assertReadmeBranch(t, git(t, env, work, "--git-dir", origin, "show", "unstable:README.md"), "trunk")
+	readme := git(t, env, work, "--git-dir", origin, "show", "unstable:README.md")
+	assertReadmeBranch(t, readme, "trunk")
+	// `nix profile add` is the current name; `install` is its old alias.
+	if !strings.Contains(readme, "nix profile add 'github:") {
+		t.Errorf("README lacks the nix profile add command:\n%s", readme)
+	}
 }
 
 // A dry run outside CI reads the default branch for the README from origin's

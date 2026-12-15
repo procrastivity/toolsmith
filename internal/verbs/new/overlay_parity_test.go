@@ -447,7 +447,7 @@ func TestGitLabOverlayRendersForSelfHostedModule(t *testing.T) {
 	readme := files["README.md"]
 	for _, want := range []string{
 		"curl -fsSL https://gitlab.example.com/grp/sub/acme-tool/-/releases/permalink/latest/downloads/acme-tool-install.sh | sh",
-		"nix profile install 'git+https://gitlab.example.com/grp/sub/acme-tool?ref=stable'",
+		"nix profile add 'git+https://gitlab.example.com/grp/sub/acme-tool?ref=stable'",
 		"'git+https://gitlab.example.com/grp/sub/acme-tool?ref=unstable'",
 	} {
 		if !strings.Contains(readme, want) {

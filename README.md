@@ -79,12 +79,12 @@ the installer script or guarantee a benign origin.
 With Nix, install the same release binary from the `stable` branch:
 
 ```sh
-nix profile install github:procrastivity/toolsmith/stable
+nix profile add github:procrastivity/toolsmith/stable
 ```
 
 `stable` names the latest release. To pin one release, use its
 `bin-vX.Y.Z` tag, for example
-`nix profile install github:procrastivity/toolsmith/bin-v0.0.3`. Both
+`nix profile add github:procrastivity/toolsmith/bin-v0.0.3`. Both
 hold a generated flake that installs the release's prebuilt binary, so
 Nix compiles nothing. `contrib/promote-stable` writes them after each
 release. The `vX.Y.Z` tags and `main` build from source.
@@ -93,7 +93,7 @@ To follow `main` between releases, install the newest unstable build
 (a prebuilt binary, not a release):
 
 ```sh
-nix profile install 'github:procrastivity/toolsmith?ref=unstable'
+nix profile add 'github:procrastivity/toolsmith?ref=unstable'
 ```
 
 Only the newest 10 unstable builds stay downloadable, so pin `stable` or a

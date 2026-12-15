@@ -10,11 +10,11 @@ that projects itself into agent harnesses as generated, stamped skills.
 
 ```
 curl -fsSL https://github.com/OWNER/toolname/releases/latest/download/toolname-install.sh | sh
-nix profile install github:OWNER/toolname/stable   # alternative: the same binary, through Nix
+nix profile add github:OWNER/toolname/stable   # alternative: the same binary, through Nix
 ```
 
 `stable` names the latest release. To pin one release, use its
-`bin-vX.Y.Z` tag: `nix profile install github:OWNER/toolname/bin-v1.2.3`.
+`bin-vX.Y.Z` tag: `nix profile add github:OWNER/toolname/bin-v1.2.3`.
 Both hold a generated flake that installs the release's prebuilt binary
 (Linux amd64, macOS arm64), so Nix compiles nothing.
 `contrib/promote-stable` writes them after each release. The `vX.Y.Z`
@@ -22,7 +22,7 @@ tags and `main` build from source.
 
 To follow `main` between releases, install the newest unstable build (a
 prebuilt binary, not a release):
-`nix profile install 'github:OWNER/toolname?ref=unstable'`. Only the
+`nix profile add 'github:OWNER/toolname?ref=unstable'`. Only the
 newest 10 unstable builds stay downloadable, so pin `stable` or a
 `bin-vX.Y.Z` tag when a pin must last.
 

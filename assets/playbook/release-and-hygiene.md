@@ -426,11 +426,11 @@ and release-asset URLs differ, and both branches accept only fast-forwards.
 Install the newest build with:
 
 ```
-nix profile install 'github:OWNER/toolname?ref=unstable'
+nix profile add 'github:OWNER/toolname?ref=unstable'
 ```
 
 On GitLab, the install ref is
-`nix profile install 'git+https://<host>/<path>?ref=unstable'`. The rest of
+`nix profile add 'git+https://<host>/<path>?ref=unstable'`. The rest of
 this section describes the GitHub script and workflow. The GitLab copy
 follows it in "Unstable track on GitLab".
 
@@ -697,9 +697,9 @@ binaries and run no `go` command.
 `git+https` form, with the same host and path as the module:
 
 ```
-nix profile install 'git+https://<host>/<path>?ref=stable'
-nix profile install 'git+https://<host>/<path>?ref=refs/tags/bin-vX.Y.Z'
-nix profile install 'git+https://<host>/<path>?ref=unstable'
+nix profile add 'git+https://<host>/<path>?ref=stable'
+nix profile add 'git+https://<host>/<path>?ref=refs/tags/bin-vX.Y.Z'
+nix profile add 'git+https://<host>/<path>?ref=unstable'
 ```
 
 `stable` is the latest release, `refs/tags/bin-vX.Y.Z` pins one, and
