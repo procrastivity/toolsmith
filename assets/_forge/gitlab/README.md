@@ -19,17 +19,20 @@ its safety rule here: what it never does without a person's approval.
 
 ```sh
 curl -fsSL https://github.com/procrastivity/toolname/-/releases/permalink/latest/downloads/toolname-install.sh | sh
+# or, in place of the installer, the stable track from Nix:
+nix profile add 'git+https://github.com/procrastivity/toolname?ref=stable'
 toolname install    # project into every detected harness
 toolname doctor     # report stale or drifted projections
 ```
 
 The installer puts `toolname` in `~/.local/bin`. That directory must be on
-`PATH`. Run `toolname install` again after each upgrade, so the projected
+`PATH`. With Nix, `nix profile upgrade toolname` moves to the newest
+release. Run `toolname install` again after each upgrade, so the projected
 skills match the new binary.
 
 [docs/install.md](docs/install.md) covers the rest: the installer's
-`TOOLNAME_VERSION` and `TOOLNAME_INSTALL_DIR`, Nix (`stable` and pinned
-`bin-vX.Y.Z` releases), the unstable track, and a build from source.
+`TOOLNAME_VERSION` and `TOOLNAME_INSTALL_DIR`, pinned Nix releases
+(`bin-vX.Y.Z`), the unstable track, and a build from source.
 
 ## Develop
 

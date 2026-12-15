@@ -322,7 +322,7 @@ func TestDocsDifferOnlyInInstallLines(t *testing.T) {
 		rel  string
 		want []string
 	}{
-		{"README.md", []string{installer}},
+		{"README.md", []string{installer, "'git+https://" + modulePlaceholder + "?ref=stable'"}},
 		{"docs/install.md", []string{
 			installer,
 			"'git+https://" + modulePlaceholder + "?ref=stable'",
@@ -454,8 +454,10 @@ func TestGitLabOverlayRendersForSelfHostedModule(t *testing.T) {
 		}
 	}
 	curl := "curl -fsSL https://gitlab.example.com/grp/sub/acme-tool/-/releases/permalink/latest/downloads/acme-tool-install.sh | sh"
-	if !strings.Contains(files["README.md"], curl) {
-		t.Errorf("rendered README lacks %q", curl)
+	for _, want := range []string{curl, "nix profile add 'git+https://gitlab.example.com/grp/sub/acme-tool?ref=stable'"} {
+		if !strings.Contains(files["README.md"], want) {
+			t.Errorf("rendered README lacks %q", want)
+		}
 	}
 	guide := files["docs/install.md"]
 	for _, want := range []string{
