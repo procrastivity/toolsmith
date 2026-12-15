@@ -1,0 +1,93 @@
+# Install toolsmith
+
+The [README](../README.md) has the quick install. This guide has the other
+ways to install toolsmith: a pinned release, Nix, the unstable track and a
+build from source.
+
+Prebuilt binaries exist for Linux amd64 and macOS arm64. On another
+platform, build from source.
+
+Installing the binary is separate from projecting its skills into a
+harness. After each install or upgrade, run:
+
+```sh
+toolsmith install    # project into every detected harness
+toolsmith doctor     # report stale or drifted projections
+```
+
+`toolsmith install <harness>` targets one harness, and
+`toolsmith uninstall <harness>` removes exactly what install wrote.
+
+## The installer
+
+```sh
+curl -fsSL https://github.com/procrastivity/toolsmith/releases/latest/download/toolsmith-install.sh | sh
+```
+
+The installer downloads the binary for this platform, checks it against
+the release's `SHA256SUMS` and puts it in `~/.local/bin`. That directory
+must be on `PATH`. Two environment variables change what it does:
+
+- `TOOLSMITH_VERSION=v1.2.3` installs that release instead of the latest.
+- `TOOLSMITH_INSTALL_DIR=<dir>` installs into `<dir>` instead of
+  `~/.local/bin`.
+
+Set them for `sh`, not for `curl`:
+
+```sh
+curl -fsSL https://github.com/procrastivity/toolsmith/releases/latest/download/toolsmith-install.sh | TOOLSMITH_VERSION=v1.2.3 sh
+```
+
+`curl | sh` runs the fetched installer before any checksum check. The
+checksum check covers the binary; it does not authenticate the installer
+script. To upgrade, run the installer again.
+
+## Nix
+
+The `stable` branch holds a generated flake that installs the latest
+release's prebuilt binary, so Nix compiles nothing:
+
+```sh
+nix profile add 'github:procrastivity/toolsmith/stable'
+nix profile upgrade toolsmith    # later, to move to the newest release
+```
+
+To pin one release, use its `bin-vX.Y.Z` tag, which holds the same kind of
+flake:
+
+```sh
+nix profile add 'github:procrastivity/toolsmith/bin-v1.2.3'
+```
+
+`contrib/promote-stable` writes both after each release.
+
+## Unstable builds
+
+To follow `main` between releases, install the newest unstable build (a
+prebuilt binary, not a release):
+
+```sh
+nix profile add 'github:procrastivity/toolsmith?ref=unstable'
+```
+
+Only the newest 10 unstable builds stay downloadable, so pin `stable` or a
+`bin-vX.Y.Z` tag when a pin must last.
+
+Unstable builds run daily, after each successful release, and by hand with
+`contrib/release --unstable`. They build current `main` only when it changed
+since the last unstable build; they never copy the stable branch.
+
+## Build from source
+
+The `vX.Y.Z` tags and `main` build from source:
+
+```sh
+nix profile add 'github:procrastivity/toolsmith/v1.2.3'
+```
+
+Without Nix, build in a checkout with Go installed. `make build` writes
+`bin/toolsmith`, stamped from the nearest `vX.Y.Z` tag:
+
+```sh
+make build
+```
