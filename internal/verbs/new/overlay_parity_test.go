@@ -88,8 +88,9 @@ func TestPublishUnstableSharedRegions(t *testing.T) {
 	gh := strings.Split(forgeAsset(t, "github", "contrib/publish-unstable"), "\n")
 	gl := strings.Split(forgeAsset(t, "gitlab", "contrib/publish-unstable"), "\n")
 
-	// The one line of the render region that names the forge's install ref.
-	normalizeRef := strings.NewReplacer("'github:${REPO_PATH}", "'<REF>${REPO_PATH}", "'git+https://${REPO_PATH}", "'<REF>${REPO_PATH}")
+	// The one line of the render region that names the forge's install ref:
+	// the path form on GitHub, the query form on GitLab.
+	normalizeRef := strings.NewReplacer("'github:${REPO_PATH}/${BRANCH}'", "'<REF>'", "'git+https://${REPO_PATH}?ref=${BRANCH}'", "'<REF>'")
 
 	regions := []struct {
 		name       string
@@ -316,6 +317,9 @@ func TestInstallerDiffersOnlyInURLs(t *testing.T) {
 // docs/install.md are the shared files with the installer URLs and Nix refs
 // replaced, line for line: a prose fix made in one copy must be made in the
 // other, and this test fails until it is.
+// githubQueryRef matches a GitHub flake ref in the query form.
+var githubQueryRef = regexp.MustCompile(`github:[^'\s]*\?ref=`)
+
 func TestDocsDifferOnlyInInstallLines(t *testing.T) {
 	installer := modulePlaceholder + "/-/releases/permalink/latest/downloads/toolname-install.sh"
 	for _, c := range []struct {
@@ -344,6 +348,12 @@ func TestDocsDifferOnlyInInstallLines(t *testing.T) {
 			if !strings.HasPrefix(gitlab[i], "curl -fsSL https://") && !strings.HasPrefix(gitlab[i], "nix profile add ") {
 				t.Errorf("%s line %d differs outside an install command:\n  shared: %s\n  GitLab: %s", c.rel, i+1, shared[i], gitlab[i])
 			}
+		}
+		// The GitHub refs take one form on every track, the path form
+		// github:<owner>/<tool>/<ref> (release-and-hygiene.md, "Unstable
+		// track").
+		if m := githubQueryRef.FindString(strings.Join(shared, "\n")); m != "" {
+			t.Errorf("the shared %s has the query form %q; use github:<owner>/<tool>/<ref>", c.rel, m)
 		}
 		body := strings.Join(gitlab, "\n")
 		// A ref with .git names the profile entry after the whole URL, so

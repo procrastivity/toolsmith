@@ -68,7 +68,7 @@ To follow `main` between releases, install the newest unstable build (a
 prebuilt binary, not a release):
 
 ```sh
-nix profile add 'github:procrastivity/toolsmith?ref=unstable'
+nix profile add 'github:procrastivity/toolsmith/unstable'
 ```
 
 Only the newest 10 unstable builds stay downloadable, so pin `stable` or a
