@@ -716,10 +716,12 @@ trap - INT
 #
 # Last, because the binaries exist only once CI has published the release.
 # Only a release from the default branch moves stable, so a release from a
-# maintenance branch cannot pull it onto a side line.
+# maintenance branch cannot pull it onto a side line. promote-stable gets
+# the remote and default branch checked above; the resume command leaves them
+# out, because a run from this branch reads the same two.
 if [[ "$UPSTREAM_BRANCH" == "$DEFAULT_BRANCH" ]]; then
 	echo
-	contrib/promote-stable --wait "$PROMOTE_WAIT" "$TAG"
+	contrib/promote-stable --wait "$PROMOTE_WAIT" --remote "$REMOTE" --default-branch "$DEFAULT_BRANCH" "$TAG"
 else
 	echo "note: released from '${BRANCH}' (${REMOTE}/${UPSTREAM_BRANCH}), not the default branch ${DEFAULT_BRANCH}, so stable was not moved" >&2
 fi

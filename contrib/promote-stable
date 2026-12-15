@@ -15,10 +15,15 @@
 #
 # By default the commit becomes the next commit on `stable`, a child of
 # the previous one, so every push is a plain fast-forward: this script
-# never forces. That mode refuses a tag that is not on main, and a tag
-# that is not newer than what stable names now. --tag-only writes only the
+# never forces. That mode refuses a tag that is not on the remote's default
+# branch, and a tag that is not newer than what stable names now. --tag-only writes only the
 # `bin-vX.Y.Z` tag, for any release, so older and maintenance releases get
 # one too. Neither tree has CI config, so pushing starts no pipeline.
+#
+# The remote and its default branch are not fixed names: contrib/release
+# passes the ones it checked (--remote, --default-branch), and a run without
+# them reads them the way contrib/release does (the current branch's upstream
+# remote, else origin; that remote's HEAD).
 set -Eeuo pipefail
 
 DIR=$(cd "$(dirname "${0}")" && pwd)
@@ -30,9 +35,10 @@ cd "$PROJECT_ROOT"
 # Project-specific names. Asset names and the identity-line check live in
 # lib/binary-flake.sh (BF_ASSETS, BF_BINARIES).
 NAME=toolsmith
-# Overrides for a remote the origin URL cannot identify (an ssh host alias
-# such as github-personal:owner/repo). FORGE is github or gitlab; FORGE_HOST
-# and FORGE_REPO_PATH replace the host and path parsed from origin.
+# Overrides for a remote whose push URL the script cannot identify (an ssh
+# host alias such as github-personal:owner/repo). FORGE is github or gitlab;
+# FORGE_HOST and FORGE_REPO_PATH replace the host and path parsed from the
+# URL. When all three are set, the URL is not parsed at all.
 FORGE=${TOOLSMITH_FORGE:-}
 FORGE_HOST=${TOOLSMITH_FORGE_HOST:-}
 FORGE_REPO_PATH=${TOOLSMITH_REPO_PATH:-}
@@ -41,7 +47,8 @@ POLL_SECONDS=20
 
 usage() {
 	cat <<'EOF'
-Usage: contrib/promote-stable [--wait SECONDS] [--tag-only] [--dry-run [--assets-dir DIR]] vX.Y.Z
+Usage: contrib/promote-stable [--wait SECONDS] [--tag-only] [--remote NAME]
+                              [--default-branch NAME] [--dry-run [--assets-dir DIR]] vX.Y.Z
 
 Reads the release's SHA256SUMS, checks every release binary against it,
 renders contrib/binary-flake.nix.in, builds it, commits it, tags that
@@ -50,7 +57,17 @@ commit bin-vX.Y.Z, and pushes it as the next commit on the stable branch.
   --wait SECONDS  poll until the release assets are downloadable, for at
                   most SECONDS (contrib/release uses this after a tag push)
   --tag-only      push only the bin-vX.Y.Z tag; leave stable where it is
-                  (for an older release, or one not made from main)
+                  (for an older release, or one not made from the default
+                  branch)
+  --remote NAME   the remote that has the release tag and gets stable and
+                  the bin- tag. Default: the remote the current branch
+                  tracks, else origin
+  --default-branch NAME
+                  the remote's default branch: only a release on it moves
+                  stable, and a release older than its flake.lock takes
+                  the nixpkgs pin from it. Default: read from the remote's
+                  HEAD with git ls-remote --symref (contrib/release passes
+                  both options)
   --dry-run       stop after the build; print the rendered flake's path
   --assets-dir DIR
                   with --dry-run only: use the files in DIR instead of a
@@ -58,9 +75,9 @@ commit bin-vX.Y.Z, and pushes it as the next commit on the stable branch.
                   and a SHA256SUMS over them; `make cross-compile` writes
                   the binaries only, so add the sums, for example
                   (cd dist && sha256sum toolsmith-* > SHA256SUMS), or fetch a
-                  release's assets with `gh release download`. Skips every origin, tag and stable check, and
-                  takes the nixpkgs pin from HEAD's flake.lock. For testing
-                  before a release exists.
+                  release's assets with `gh release download`. Skips every remote, tag and stable check, reads
+                  no remote, and takes the nixpkgs pin from HEAD's
+                  flake.lock. For testing before a release exists.
 EOF
 }
 
@@ -76,6 +93,8 @@ WAIT=0
 TAG_ONLY=0
 DRY_RUN=0
 ASSETS_DIR=""
+REMOTE=""
+DEFAULT_BRANCH=""
 TAG=""
 while (($#)); do
 	case "$1" in
@@ -96,6 +115,16 @@ while (($#)); do
 		DRY_RUN=1
 		shift
 		;;
+	--remote)
+		[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || usage_error "--remote needs a remote name"
+		REMOTE=$2
+		shift 2
+		;;
+	--default-branch)
+		[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || usage_error "--default-branch needs a branch name"
+		DEFAULT_BRANCH=$2
+		shift 2
+		;;
 	--assets-dir)
 		[[ $# -ge 2 && -n "$2" ]] || usage_error "--assets-dir needs a directory"
 		[[ -d "$2" ]] || usage_error "--assets-dir: not a directory: $2"
@@ -114,6 +143,13 @@ done
 [[ -n "$TAG" ]] || usage_error "exactly one release tag is required"
 [[ -z "$ASSETS_DIR" || "$DRY_RUN" == 1 ]] || usage_error "--assets-dir is only valid with --dry-run"
 VERSION=${TAG#v}
+# The options the user passed, repeated in every command the script prints
+# for a rerun. A value the script reads itself is left out: a rerun from the
+# same place reads it the same way, and the hint for a run with neither
+# option stays what contrib/release prints as its resume command.
+HINT_OPTS=""
+[[ -z "$REMOTE" ]] || HINT_OPTS+=" --remote ${REMOTE}"
+[[ -z "$DEFAULT_BRANCH" ]] || HINT_OPTS+=" --default-branch ${DEFAULT_BRANCH}"
 # The bin- prefix keeps these tags out of the release namespace: the
 # Makefile's `git describe --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude
 # 'v*[!0-9.]*'` cannot see them (a glob matches the whole tag name).
@@ -131,25 +167,48 @@ done
 
 # --- Where the release lives ---
 
-# A local --assets-dir dry run uses no forge: its assets are file:// URLs and
-# nothing is pushed, so an origin the script cannot classify is no obstacle.
+# A local --assets-dir dry run uses no forge and no remote: its assets are
+# file:// URLs and nothing is pushed, so a remote the script cannot classify,
+# or cannot reach, is no obstacle. Its README names the default branch given
+# with --default-branch, else main: the dry run reads no remote to learn it.
 if [[ -n "$ASSETS_DIR" ]]; then
 	STABLE_REF="(no forge: local dry run)"
 	PIN_REF="(no forge: local dry run)"
+	DEFAULT_BRANCH=${DEFAULT_BRANCH:-main}
 else
-	ORIGIN_URL=$(git remote get-url --push origin)
-	if [[ "$ORIGIN_URL" =~ ^ssh://([^/@]+@)?([^/:]+)(:[0-9]+)?/(.+)$ ]]; then
+	# The remote: --remote, else the one the current branch tracks (not `.`,
+	# the local repository), else origin. contrib/release reads it the same way.
+	if [[ -z "$REMOTE" ]]; then
+		if BRANCH=$(git symbolic-ref -q --short HEAD); then
+			REMOTE=$(git config --get "branch.${BRANCH}.remote" || true)
+		fi
+		[[ -n "$REMOTE" && "$REMOTE" != . ]] || REMOTE=origin
+	fi
+
+	# The push URL names the repository the push below writes to (git push
+	# uses remote.<name>.pushurl when it is set).
+	PUSH_URL=$(git remote get-url --push "$REMOTE") || {
+		echo "error: could not find the push URL of remote ${REMOTE}" >&2
+		exit 1
+	}
+	if [[ -n "$FORGE" && -n "$FORGE_HOST" && -n "$FORGE_REPO_PATH" ]]; then
+		# All three overrides replace everything the parse below would
+		# give, so a URL it cannot parse (a local path, an alias) is no
+		# obstacle. The script's tests use this with a local bare remote.
+		HOST=$FORGE_HOST
+		REPO_PATH=$FORGE_REPO_PATH
+	elif [[ "$PUSH_URL" =~ ^ssh://([^/@]+@)?([^/:]+)(:[0-9]+)?/(.+)$ ]]; then
 		HOST=${BASH_REMATCH[2]}
 		REPO_PATH=${BASH_REMATCH[4]}
-	elif [[ "$ORIGIN_URL" =~ ^https://([^/@]+@)?([^/:]+)(:[0-9]+)?/(.+)$ ]]; then
+	elif [[ "$PUSH_URL" =~ ^https://([^/@]+@)?([^/:]+)(:[0-9]+)?/(.+)$ ]]; then
 		# Userinfo is dropped; an https port is the web port and stays.
 		HOST=${BASH_REMATCH[2]}${BASH_REMATCH[3]}
 		REPO_PATH=${BASH_REMATCH[4]}
-	elif [[ "$ORIGIN_URL" =~ ^([^/@:]+@)?([^/:]+):(.+)$ ]]; then
+	elif [[ "$PUSH_URL" =~ ^([^/@:]+@)?([^/:]+):(.+)$ ]]; then
 		HOST=${BASH_REMATCH[2]}
 		REPO_PATH=${BASH_REMATCH[3]}
 	else
-		echo "error: unsupported origin URL: $ORIGIN_URL" >&2
+		echo "error: unsupported URL of remote ${REMOTE}: $PUSH_URL" >&2
 		exit 1
 	fi
 	HOST=${HOST,,}
@@ -166,8 +225,8 @@ else
 		github.com) FORGE=github ;;
 		gitlab.* | *.gitlab.* | gitlab-*) FORGE=gitlab ;;
 		*)
-			echo "error: cannot tell which forge hosts '${HOST}' (origin: ${ORIGIN_URL})" >&2
-			echo "set TOOLSMITH_FORGE=github or TOOLSMITH_FORGE=gitlab, and if the host or path in the origin URL is an alias," >&2
+			echo "error: cannot tell which forge hosts '${HOST}' (${REMOTE}: ${PUSH_URL})" >&2
+			echo "set TOOLSMITH_FORGE=github or TOOLSMITH_FORGE=gitlab, and if the host or path in the URL of ${REMOTE} is an alias," >&2
 			echo "TOOLSMITH_FORGE_HOST=<real host> and TOOLSMITH_REPO_PATH=<owner/repo>" >&2
 			exit 1
 			;;
@@ -193,9 +252,26 @@ else
 		exit 1
 		;;
 	esac
+
+	# The default branch: --default-branch, else the remote's HEAD, read from
+	# the push URL as contrib/release reads it. No fetch or push comes before
+	# this refusal.
+	if [[ -z "$DEFAULT_BRANCH" ]]; then
+		if ! LS_REMOTE_OUT=$(git ls-remote --symref "$PUSH_URL" HEAD 2>&1); then
+			echo "error: could not read the default branch of ${REMOTE} (git ls-remote --symref ${REMOTE} HEAD failed); pass --default-branch NAME" >&2
+			printf '%s\n' "$LS_REMOTE_OUT" >&2
+			exit 1
+		fi
+		DEFAULT_BRANCH=$(sed -n 's|^ref: refs/heads/\(.*\)[[:space:]]HEAD$|\1|p' <<<"$LS_REMOTE_OUT")
+		DEFAULT_BRANCH=${DEFAULT_BRANCH%%$'\n'*}
+		[[ -n "$DEFAULT_BRANCH" ]] || {
+			echo "error: could not read the default branch of ${REMOTE} (git ls-remote --symref ${REMOTE} HEAD named no branch); pass --default-branch NAME" >&2
+			exit 1
+		}
+	fi
 fi
 
-# --- Validate the tags against origin, and against the current stable ---
+# --- Validate the tags against the remote, and against the current stable ---
 #
 # Sets RELEASE_COMMIT, PARENT, CURRENT and REUSE. A local --assets-dir dry
 # run has no published release, so it skips all of this.
@@ -206,39 +282,49 @@ CURRENT=""
 REUSE=""
 
 check_refs() {
-	REMOTE_TAGS=$(git ls-remote --tags origin "refs/tags/${TAG}" "refs/tags/${BIN_TAG}") || {
-		echo "error: could not query origin for tags ${TAG} and ${BIN_TAG}" >&2
+	REMOTE_TAGS=$(git ls-remote --tags "$REMOTE" "refs/tags/${TAG}" "refs/tags/${BIN_TAG}") || {
+		echo "error: could not query ${REMOTE} for tags ${TAG} and ${BIN_TAG}" >&2
 		exit 1
 	}
 	REMOTE_TAG=$(awk -v r="refs/tags/${TAG}" '$2 == r { print $1 }' <<<"$REMOTE_TAGS")
 	[[ -n "$REMOTE_TAG" ]] || {
-		echo "error: tag ${TAG} is not on origin; push the release first" >&2
+		echo "error: tag ${TAG} is not on ${REMOTE}; push the release first" >&2
 		exit 1
 	}
 	if awk -v r="refs/tags/${BIN_TAG}" '$2 == r { found = 1 } END { exit !found }' <<<"$REMOTE_TAGS"; then
-		echo "error: ${BIN_TAG} is already on origin; a release's binary flake is written once" >&2
+		echo "error: ${BIN_TAG} is already on ${REMOTE}; a release's binary flake is written once" >&2
 		exit 1
 	fi
-	git fetch -q --no-tags origin "+refs/heads/main:refs/remotes/origin/main" "refs/tags/${TAG}:refs/tags/${TAG}"
+	# The fetch reads the remote's fetch URL, the checks above its push URL;
+	# when the two name repositories that differ, the fetch can fail.
+	if ! FETCH_OUT=$(git fetch -q --no-tags "$REMOTE" "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/${REMOTE}/${DEFAULT_BRANCH}" "refs/tags/${TAG}:refs/tags/${TAG}" 2>&1); then
+		echo "error: could not fetch ${REMOTE}/${DEFAULT_BRANCH} and the tag ${TAG}; nothing was pushed" >&2
+		printf '%s\n' "$FETCH_OUT" >&2
+		exit 1
+	fi
 	[[ "$REMOTE_TAG" == "$(git rev-parse "refs/tags/${TAG}")" ]] || {
-		echo "error: local tag ${TAG} differs from origin's" >&2
+		echo "error: local tag ${TAG} differs from ${REMOTE}'s" >&2
 		exit 1
 	}
 	RELEASE_COMMIT=$(git rev-parse "${TAG}^{commit}")
-	if ((!TAG_ONLY)) && ! git merge-base --is-ancestor "$RELEASE_COMMIT" refs/remotes/origin/main; then
-		echo "error: ${TAG} is not on origin/main; only releases from main move ${STABLE}" >&2
-		echo "to give it a ${BIN_TAG} tag alone, run: contrib/promote-stable --tag-only ${TAG}" >&2
+	if ((!TAG_ONLY)) && ! git merge-base --is-ancestor "$RELEASE_COMMIT" "refs/remotes/${REMOTE}/${DEFAULT_BRANCH}"; then
+		echo "error: ${TAG} is not on ${REMOTE}/${DEFAULT_BRANCH}; only releases from ${DEFAULT_BRANCH} move ${STABLE}" >&2
+		echo "to give it a ${BIN_TAG} tag alone, run: contrib/promote-stable${HINT_OPTS} --tag-only ${TAG}" >&2
 		exit 1
 	fi
 
 	set +e
-	git ls-remote --exit-code --heads origin "refs/heads/${STABLE}" >/dev/null
+	git ls-remote --exit-code --heads "$REMOTE" "refs/heads/${STABLE}" >/dev/null
 	LS_REMOTE_STATUS=$?
 	set -e
 	case "$LS_REMOTE_STATUS" in
 	0)
-		git fetch -q --no-tags origin "+refs/heads/${STABLE}:refs/remotes/origin/${STABLE}"
-		PARENT=$(git rev-parse "refs/remotes/origin/${STABLE}")
+		if ! FETCH_OUT=$(git fetch -q --no-tags "$REMOTE" "+refs/heads/${STABLE}:refs/remotes/${REMOTE}/${STABLE}" 2>&1); then
+			echo "error: could not fetch ${REMOTE}/${STABLE}; nothing was pushed" >&2
+			printf '%s\n' "$FETCH_OUT" >&2
+			exit 1
+		fi
+		PARENT=$(git rev-parse "refs/remotes/${REMOTE}/${STABLE}")
 		CURRENT=$(git show "${PARENT}:flake.nix" | sed -n 's/^ *version = "\(.*\)";$/\1/p')
 		[[ -n "$CURRENT" ]] || {
 			echo "error: ${STABLE}'s flake.nix names no version; this script did not write it" >&2
@@ -247,7 +333,7 @@ check_refs() {
 		;;
 	2) ;;
 	*)
-		echo "error: could not query ${STABLE} on origin (git ls-remote exited ${LS_REMOTE_STATUS})" >&2
+		echo "error: could not query ${STABLE} on ${REMOTE} (git ls-remote exited ${LS_REMOTE_STATUS})" >&2
 		exit 1
 		;;
 	esac
@@ -265,7 +351,7 @@ check_refs() {
 		NEWEST=$(printf '%s\n%s\n' "$CURRENT" "$VERSION" | sort -V | tail -n 1)
 		if [[ "$CURRENT" == "$VERSION" || "$NEWEST" != "$VERSION" ]]; then
 			echo "error: ${STABLE} already names v${CURRENT}; ${TAG} is not newer" >&2
-			echo "to give it a ${BIN_TAG} tag alone, run: contrib/promote-stable --tag-only ${TAG}" >&2
+			echo "to give it a ${BIN_TAG} tag alone, run: contrib/promote-stable${HINT_OPTS} --tag-only ${TAG}" >&2
 			exit 1
 		fi
 		echo "Moving ${STABLE} from v${CURRENT} to ${TAG}"
@@ -281,7 +367,7 @@ else
 	# cannot read, so the assets go into the store under their fixed hashes
 	# first, as fetchurl would have put them there.
 	URL_BASE="file://${ASSETS_DIR}"
-	echo "Local assets from ${ASSETS_DIR}; skipping the origin, tag and ${STABLE} checks"
+	echo "Local assets from ${ASSETS_DIR}; skipping the remote, tag and ${STABLE} checks"
 fi
 
 if [[ -z "$REUSE" ]]; then
@@ -289,7 +375,7 @@ if [[ -z "$REUSE" ]]; then
 
 	RETRY_FLAGS=""
 	((!TAG_ONLY)) || RETRY_FLAGS=" --tag-only"
-	RETRY_HINT="when the release has finished, run: contrib/promote-stable${RETRY_FLAGS} ${TAG}"
+	RETRY_HINT="when the release has finished, run: contrib/promote-stable${HINT_OPTS}${RETRY_FLAGS} ${TAG}"
 
 	# A 1-byte range GET: GitHub answers 206 for a published asset and
 	# 404 (curl exit 22) for one that is not there yet, so the probe
@@ -349,18 +435,18 @@ if [[ -z "$REUSE" ]]; then
 	# --- Render, lock, and build the flake ---
 
 	# Pin the nixpkgs the release itself was built with. A release older
-	# than its flake.lock falls back to main's pin.
+	# than its flake.lock falls back to the default branch's pin.
 	if [[ -n "$ASSETS_DIR" ]]; then
 		NIXPKGS_REV=$(bf_nixpkgs_rev HEAD "$WORK")
 	else
 		NIXPKGS_REV=$(bf_nixpkgs_rev "$TAG" "$WORK")
-		[[ "$NIXPKGS_REV" =~ ^[0-9a-f]{40}$ ]] || NIXPKGS_REV=$(bf_nixpkgs_rev refs/remotes/origin/main "$WORK")
+		[[ "$NIXPKGS_REV" =~ ^[0-9a-f]{40}$ ]] || NIXPKGS_REV=$(bf_nixpkgs_rev "refs/remotes/${REMOTE}/${DEFAULT_BRANCH}" "$WORK")
 	fi
 	[[ "$NIXPKGS_REV" =~ ^[0-9a-f]{40}$ ]] || {
 		if [[ -n "$ASSETS_DIR" ]]; then
 			echo "error: could not read a nixpkgs rev from HEAD's flake.lock" >&2
 		else
-			echo "error: could not read a nixpkgs rev from ${TAG}'s or main's flake.lock" >&2
+			echo "error: could not read a nixpkgs rev from ${TAG}'s or ${DEFAULT_BRANCH}'s flake.lock" >&2
 		fi
 		exit 1
 	}
@@ -372,7 +458,7 @@ if [[ -z "$REUSE" ]]; then
 	cat >"$WORK/flake/README.md" <<EOF
 # ${NAME} ${TAG}, prebuilt
 
-Generated by \`contrib/promote-stable\` on \`main\`. Do not edit.
+Generated by \`contrib/promote-stable\` on \`${DEFAULT_BRANCH}\`. Do not edit.
 
 This flake installs the ${TAG} release's prebuilt binary and compiles
 nothing:
@@ -380,7 +466,7 @@ nothing:
     nix profile install '${PIN_REF}'   # this release
     nix profile install '${STABLE_REF}'   # the latest release
 
-Source, issues, and the flake that builds from source are on \`main\`.
+Source, issues, and the flake that builds from source are on \`${DEFAULT_BRANCH}\`.
 EOF
 
 	# Each binary prints "<name> <tag> (commit ...)" as its first line.
@@ -420,9 +506,11 @@ if ((!TAG_ONLY)); then
 	REFSPECS=("${COMMIT}:refs/heads/${STABLE}" "${REFSPECS[@]}")
 fi
 # --atomic: stable and its bin- tag land together or not at all.
-git push --atomic --no-follow-tags origin "${REFSPECS[@]}"
-if ((!TAG_ONLY)); then
-	git fetch -q --no-tags origin "+refs/heads/${STABLE}:refs/remotes/origin/${STABLE}"
+git push --atomic --no-follow-tags "$REMOTE" "${REFSPECS[@]}"
+# The push is done, so a failed refresh of the remote-tracking ref is only a note.
+if ((!TAG_ONLY)) && ! FETCH_OUT=$(git fetch -q --no-tags "$REMOTE" "+refs/heads/${STABLE}:refs/remotes/${REMOTE}/${STABLE}" 2>&1); then
+	echo "note: pushed, but could not fetch ${REMOTE}/${STABLE} back; run git fetch ${REMOTE}" >&2
+	printf '%s\n' "$FETCH_OUT" >&2
 fi
 
 echo

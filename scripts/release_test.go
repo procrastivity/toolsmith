@@ -559,8 +559,8 @@ func TestReleaseWatchSuccess(t *testing.T) {
 	} else {
 		wantContains(t, out, "gh run watch 4242")
 	}
-	if got := r.promoteLog(); got != "--wait 120 v0.0.1" {
-		t.Errorf("promote-stable ran as %q, want %q", got, "--wait 120 v0.0.1")
+	if got := r.promoteLog(); got != "--wait 120 --remote origin --default-branch main v0.0.1" {
+		t.Errorf("promote-stable ran as %q, want %q", got, "--wait 120 --remote origin --default-branch main v0.0.1")
 	}
 	calls := r.calls()
 	wantContains(t, calls, f.listFlags(r, "v0.0.1")...)
@@ -593,8 +593,8 @@ func TestReleaseWatchWithNoEarlierRun(t *testing.T) {
 		t.Fatalf("exit %d, want 0:\n%s", code, out)
 	}
 	wantContains(t, out, f.blockTitle+"v0.0.1)", "4242")
-	if got := r.promoteLog(); got != "--wait 120 v0.0.1" {
-		t.Errorf("promote-stable ran as %q, want %q", got, "--wait 120 v0.0.1")
+	if got := r.promoteLog(); got != "--wait 120 --remote origin --default-branch main v0.0.1" {
+		t.Errorf("promote-stable ran as %q, want %q", got, "--wait 120 --remote origin --default-branch main v0.0.1")
 	}
 }
 
@@ -634,7 +634,7 @@ func TestReleaseWatchLookupRetries(t *testing.T) {
 		t.Fatalf("exit %d, want 0:\n%s", code, out)
 	}
 	wantContains(t, out, f.blockTitle+"v0.0.1)")
-	if got := r.promoteLog(); got != "--wait 120 v0.0.1" {
+	if got := r.promoteLog(); got != "--wait 120 --remote origin --default-branch main v0.0.1" {
 		t.Errorf("promote-stable ran as %q", got)
 	}
 }
@@ -658,7 +658,7 @@ func TestReleaseWatchIgnoresOlderRunOfTheSameCommit(t *testing.T) {
 	if r.watchCalled(f) {
 		t.Errorf("the old run was watched:\n%s", r.calls())
 	}
-	if got := r.promoteLog(); got != "--wait 1800 v0.0.1" {
+	if got := r.promoteLog(); got != "--wait 1800 --remote origin --default-branch main v0.0.1" {
 		t.Errorf("promote-stable ran as %q, want the long wait", got)
 	}
 }
@@ -698,7 +698,7 @@ func TestReleaseWatchFallsBackToAssetPoll(t *testing.T) {
 				t.Fatalf("exit %d, want 0:\n%s", code, out)
 			}
 			wantContains(t, out, c.note, "Once released:")
-			if got := r.promoteLog(); got != "--wait 1800 v0.0.1" {
+			if got := r.promoteLog(); got != "--wait 1800 --remote origin --default-branch main v0.0.1" {
 				t.Errorf("promote-stable ran as %q, want the long wait", got)
 			}
 		})
@@ -719,7 +719,7 @@ func TestReleaseNoWatch(t *testing.T) {
 	if c := r.calls(); c != "" {
 		t.Errorf("--no-watch called the CLI:\n%s", c)
 	}
-	if got := r.promoteLog(); got != "--wait 1800 v0.0.1" {
+	if got := r.promoteLog(); got != "--wait 1800 --remote origin --default-branch main v0.0.1" {
 		t.Errorf("promote-stable ran as %q, want the long wait", got)
 	}
 }
@@ -996,13 +996,13 @@ func TestReleaseGitLabWatchCannotTell(t *testing.T) {
 		want  string
 		wait  string // promote-stable arguments; empty when it must not run
 	}{
-		{"manual", func(r *releaseRepo) { r.shim("ci-get", status("manual")) }, nil, 0, "waits for a person", "--wait 1800 v0.0.1"},
+		{"manual", func(r *releaseRepo) { r.shim("ci-get", status("manual")) }, nil, 0, "waits for a person", "--wait 1800 --remote origin --default-branch main v0.0.1"},
 		{"canceled", func(r *releaseRepo) { r.shim("ci-get", status("running"), status("canceled")) }, nil, 1, "running -> canceled (", ""},
 		{"skipped", func(r *releaseRepo) { r.shim("ci-get", status("skipped")) }, nil, 1, "status: skipped", ""},
-		{"three glab failures in a row", func(r *releaseRepo) { r.shimRC("ci-get", "1") }, nil, 0, "failed three times in a row", "--wait 1800 v0.0.1"},
+		{"three glab failures in a row", func(r *releaseRepo) { r.shimRC("ci-get", "1") }, nil, 0, "failed three times in a row", "--wait 1800 --remote origin --default-branch main v0.0.1"},
 		{"timeout", func(r *releaseRepo) {
 			r.shim("ci-get", status("running"))
-		}, []string{"RELEASE_WATCH_TIMEOUT=1", "RELEASE_WATCH_INTERVAL=1"}, 0, "still running after 1s", "--wait 1800 v0.0.1"},
+		}, []string{"RELEASE_WATCH_TIMEOUT=1", "RELEASE_WATCH_INTERVAL=1"}, 0, "still running after 1s", "--wait 1800 --remote origin --default-branch main v0.0.1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1246,6 +1246,10 @@ func TestReleaseUsesTheUpstreamRemote(t *testing.T) {
 	if got, want := r.originBranchTip("main"), r.sha("HEAD"); got != want {
 		t.Errorf("remote main = %s, want %s", got, want)
 	}
+	// promote-stable gets the remote too: it does not assume origin.
+	if got := r.promoteLog(); !strings.HasSuffix(got, " --remote upstream --default-branch main v0.0.1") {
+		t.Errorf("promote-stable ran as %q, want --remote upstream --default-branch main", got)
+	}
 	// The same remote refuses a branch that is behind.
 	r2 := guardRepo(t)
 	git(t, r2.env, r2.work, "remote", "rename", "origin", "upstream")
@@ -1273,8 +1277,9 @@ func TestReleaseDefaultBranchNotMain(t *testing.T) {
 		if got := r.originTags(); strings.Join(got, " ") != "v0.0.1" {
 			t.Errorf("origin tags = %v, want [v0.0.1]", got)
 		}
-		if got := r.promoteLog(); !strings.Contains(got, "v0.0.1") {
-			t.Errorf("promote-stable did not run: %q", got)
+		// promote-stable gets the default branch: it does not assume main.
+		if got := r.promoteLog(); !strings.HasSuffix(got, " --remote origin --default-branch trunk v0.0.1") {
+			t.Errorf("promote-stable ran as %q, want --remote origin --default-branch trunk", got)
 		}
 	})
 	t.Run("a branch called main is a side branch", func(t *testing.T) {

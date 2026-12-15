@@ -168,10 +168,11 @@ the gate, the driver reads the current branch's upstream
 that remote (`git ls-remote --symref <remote> HEAD`). `contrib/release` does
 not assume `origin` or `main`: the checks and both pushes use the upstream
 remote, and the branch it compares with the default branch is the upstream
-branch it pushes to, not the local branch name. `contrib/promote-stable`
-still assumes `origin` and `main` (a follow-up), so a tool whose default
-branch is not `main`, or whose upstream remote is not `origin`, cannot move
-`stable` yet. `contrib/release` refuses, and creates no tag, in these cases:
+branch it pushes to, not the local branch name. `contrib/release` passes
+the remote and the default branch to `contrib/promote-stable` with
+`--remote` and `--default-branch`, so `stable` moves for a tool whose
+default branch is not `main` or whose upstream remote is not `origin`.
+`contrib/release` refuses, and creates no tag, in these cases:
 
 - the branch has no upstream. The message names `git push -u <remote>
   <branch>` (the branch is not on the remote yet) and
@@ -234,7 +235,7 @@ The details are load-bearing:
   unanchored `v[0-9]*` matches inside `bin-v0.0.4`. The notes of a
   release then span every earlier release, with no error. The anchored
   `tag_pattern` is what keeps the `bin-` tags out. Each tag is written
-  once: the script refuses a `bin-` tag that origin already has.
+  once: the script refuses a `bin-` tag that the remote already has.
 - **Every asset is checked, not only the host's.** The script downloads
   both binaries and hashes them against `SHA256SUMS` before it commits,
   so a wrong darwin hash cannot ship from a Linux machine. It hashes with
@@ -246,7 +247,8 @@ The details are load-bearing:
 - **Each `stable` commit is a child of the previous one.** Every push is
   a plain fast-forward, pushed atomically with its `bin-` tag; the
   script never forces, and it refuses to move `stable` to a tag that is
-  not on `main` or not newer than the version `stable` names now.
+  not on the remote's default branch or not newer than the version
+  `stable` names now.
 - **The stable tree has no CI config**, so pushing it starts no pipeline
   on any forge.
 - **nixpkgs is pinned to the rev the release was built with**, read from
@@ -264,17 +266,31 @@ from source, and the dev shell is unchanged. Protect `stable` on the
 forge (no force push, no deletion) and the `bin-v*` tags (no update, no
 deletion).
 
-**Forge detection.** `promote-stable` reads the forge from origin's host:
+**The remote and the default branch.** `promote-stable` reads the release
+tag from a remote, and pushes `stable` and the `bin-` tag to it.
+`--remote NAME` and `--default-branch NAME` name them; `contrib/release`
+passes both. Without them the script reads them the way `contrib/release`
+does: the remote is the one the current branch tracks, else `origin`, and
+the default branch is that remote's `HEAD`
+(`git ls-remote --symref <push URL> HEAD`). When it cannot read the default
+branch, it refuses before it fetches or pushes anything. So the resume
+command that `contrib/release` prints, run from the release branch, reads
+the same two. An `--assets-dir` dry run reads no remote.
+
+**Forge detection.** `promote-stable` reads the forge from the host in the
+push URL of the remote:
 `github.com` is GitHub; `gitlab.*`, `*.gitlab.*` and `gitlab-*` are
 GitLab. Any other host is an error, unless one of these applies:
 
 - `TOOLNAME_FORGE=github|gitlab` names the forge, whatever the host;
-- `TOOLNAME_FORGE_HOST` replaces the host parsed from origin (an ssh
+- `TOOLNAME_FORGE_HOST` replaces the host parsed from the URL (an ssh
   alias, for example), and the replacement is a host the script
   recognizes.
 
 `TOOLNAME_REPO_PATH` replaces the `owner/repo` path only. It does not
-choose the forge, so it does not by itself clear the error.
+choose the forge, so it does not by itself clear the error. When all three
+are set, the script does not parse the URL at all, so any URL works (a
+local path, for example).
 
 **Dry run.** `contrib/promote-stable --dry-run --assets-dir DIR vX.Y.Z`
 renders the flake and builds it from the binaries in `DIR`. It needs no
@@ -361,7 +377,7 @@ only through `direct_asset_path`.
 generated and never committed".
 
 **The stable track.** It is the same as on GitHub. `contrib/promote-stable`
-reads the forge from origin and polls
+reads the forge from the remote's push URL and polls
 `https://<host>/<path>/-/releases/<tag>/downloads/`. It writes `bin-vX.Y.Z`
 and the `stable` branch. The install refs are
 `git+https://<host>/<path>?ref=stable` and
@@ -695,9 +711,9 @@ host without the port as the module. Then do these steps:
 - leave `contrib/publish-unstable` as it is. It builds its URLs from
   `CI_SERVER_FQDN` (GitLab 16.10 and later), which keeps the port, and
   falls back to `CI_SERVER_HOST`, which drops it;
-- for `contrib/promote-stable`, an https origin with a port needs no
+- for `contrib/promote-stable`, an https remote URL with a port needs no
   override: the script keeps the port, and drops any `user@` or
-  `user:token@` prefix. An ssh origin loses its port, because the ssh port
+  `user:token@` prefix. An ssh URL loses its port, because the ssh port
   is not the web port, so set `<TOOL>_FORGE_HOST=<host>:<port>` when you
   run it. If the host name does not start with `gitlab.`, also set
   `<TOOL>_FORGE=gitlab`. Set them in the environment of `contrib/release`,
@@ -774,6 +790,14 @@ by `; backlog <entry-id>`. An item without a status line counts as `unmarked`.
   `git ls-remote` (T48), and pushes to the upstream remote. Backport the
   guard, the check, the usage text, and the default branch in the
   unstable dispatch and the `stable` condition;
+- a `contrib/promote-stable` that names `origin` and `main`. It refuses a
+  release from a tool whose default branch or upstream remote has another
+  name, after `contrib/release` has pushed the tag, so `stable` does not
+  move. The skeleton's script takes `--remote` and `--default-branch`,
+  reads them the way `contrib/release` does when they are absent, and uses
+  them for every query, fetch and push (T48). Backport the options, the
+  default-branch read, and the call in `contrib/release` that passes
+  both;
 - a first release that is not explicit: `contrib/release --major`,
   `--minor` or `--patch` with no release tag silently picks `v0.0.1` or
   `v1.0.0`. The skeleton's driver refuses and names the explicit form
