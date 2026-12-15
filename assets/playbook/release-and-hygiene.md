@@ -394,8 +394,8 @@ Nothing in the pipeline works until the one-time setup is done. See
 
 ## Unstable track
 
-`stable` moves only on a release. A Nix user of `main` who wants
-a prebuilt binary between releases uses the unstable track. It is not a
+`stable` moves only on a release. A Nix user of the default branch who
+wants a prebuilt binary between releases uses the unstable track. It is not a
 release: no tag in the `v` namespace, no changelog, never the Latest
 release.
 
@@ -436,7 +436,7 @@ follows it in "Unstable track on GitLab".
 
 **The change gate and `SOURCE`.** The `unstable` tree holds a `SOURCE`
 file: `toolname <sha>`, `version <stamp>`, `release <prerelease>`. The
-gate matches the `toolname <sha>` line, wherever it sits in the file, against `main`'s HEAD. A run on a commit that
+gate matches the `toolname <sha>` line, wherever it sits in the file, against the default branch's HEAD. A run on a commit that
 `unstable` already records exits 0 and builds nothing. `--force` (or
 `TOOLNAME_UNSTABLE_FORCE=1`) builds anyway. A tool may widen the gate in
 its own copy of `publish-unstable`, for example to rebuild when a
@@ -474,6 +474,13 @@ it builds and checks the flake against the local `dist/` and publishes
 nothing. It still applies the change gate, so use `--force` to build an
 unchanged commit anyway. It needs origin reachable, because the gate
 reads `unstable` with `git ls-remote`.
+
+The generated `README.md` names the branch the build came from. In CI
+that is the default branch the job already checks (`TOOLNAME_DEFAULT_BRANCH`
+from the workflow; `CI_DEFAULT_BRANCH` on GitLab). A dry run outside CI
+reads it from origin's `HEAD`, and writes `main` when origin names no
+branch. The script reads and pushes through `origin` only: CI checkouts
+always name the remote `origin`, so a dry run needs the same name.
 
 **First run and default branch.** The first run needs a committed
 `flake.lock`. `toolsmith new` ships one, so a new tool has it from its

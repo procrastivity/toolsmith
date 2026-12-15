@@ -252,8 +252,8 @@ func TestPublishUnstablePublishesAndPrunes(t *testing.T) {
 
 	origin := filepath.Join(root, "origin.git")
 	work := filepath.Join(root, "toolname")
-	git(t, env, root, "init", "-q", "--bare", "-b", "main", origin)
-	git(t, env, root, "init", "-q", "-b", "main", work)
+	git(t, env, root, "init", "-q", "--bare", "-b", "trunk", origin)
+	git(t, env, root, "init", "-q", "-b", "trunk", work)
 	git(t, env, work, "remote", "add", "origin", origin)
 	copyPublishUnstable(t, work)
 	if err := os.WriteFile(filepath.Join(work, "flake.lock"), []byte("{}\n"), 0o644); err != nil {
@@ -262,7 +262,7 @@ func TestPublishUnstablePublishesAndPrunes(t *testing.T) {
 	git(t, env, work, "add", "-A")
 	git(t, env, work, "commit", "-q", "-m", "one")
 	rev := git(t, env, work, "rev-parse", "HEAD")
-	git(t, env, work, "push", "-q", "origin", "HEAD:refs/heads/main")
+	git(t, env, work, "push", "-q", "origin", "HEAD:refs/heads/trunk")
 
 	// 12 builds, newest first by number; a stable release; a draft build.
 	var releases []string
@@ -325,7 +325,7 @@ esac
 	cmd.Dir = work
 	cmd.Env = append(env,
 		"PATH="+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"GITHUB_ACTIONS=true", "GITHUB_REF=refs/heads/main", "TOOLNAME_DEFAULT_BRANCH=main",
+		"GITHUB_ACTIONS=true", "GITHUB_REF=refs/heads/trunk", "TOOLNAME_DEFAULT_BRANCH=trunk",
 		"GITHUB_REPOSITORY=owner/toolname", "GH_TOKEN=fake",
 		"GH_LOG="+ghLog, "GH_RELEASES="+listFile,
 		// Empty means the default of 10, not an error.
@@ -373,10 +373,106 @@ esac
 	}
 
 	// The branch is a fast-forward of nothing: a root commit whose SOURCE
-	// records the built commit, so the next run's gate stops.
+	// records the built commit, so the next run's gate stops, and whose
+	// README names the default branch the build came from.
 	source := git(t, env, work, "--git-dir", origin, "show", "unstable:SOURCE")
 	if !strings.HasPrefix(source, "toolname "+rev+"\n") {
 		t.Errorf("unstable SOURCE = %q, want it to record %s", source, rev)
+	}
+	assertReadmeBranch(t, git(t, env, work, "--git-dir", origin, "show", "unstable:README.md"), "trunk")
+}
+
+// A dry run outside CI reads the default branch for the README from origin's
+// HEAD, says main when origin's HEAD names no branch, and takes
+// TOOLNAME_DEFAULT_BRANCH over origin when it is set.
+func TestPublishUnstableDryRunReadmeBranch(t *testing.T) {
+	for _, tt := range []struct {
+		name, originHead, want string
+		env                    []string
+	}{
+		{"origin HEAD", "refs/heads/trunk", "trunk", nil},
+		{"origin HEAD unborn", "refs/heads/nothing", "main", nil},
+		{"TOOLNAME_DEFAULT_BRANCH wins", "refs/heads/trunk", "release", []string{"TOOLNAME_DEFAULT_BRANCH=release"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			env := gitTestEnv(root)
+
+			origin := filepath.Join(root, "origin.git")
+			work := filepath.Join(root, "toolname")
+			git(t, env, root, "init", "-q", "--bare", "-b", "main", origin)
+			git(t, env, root, "init", "-q", "-b", "trunk", work)
+			git(t, env, work, "remote", "add", "origin", origin)
+			copyPublishUnstable(t, work)
+			if err := os.WriteFile(filepath.Join(work, "flake.lock"), []byte("{}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			git(t, env, work, "add", "-A")
+			git(t, env, work, "commit", "-q", "-m", "one")
+			git(t, env, work, "push", "-q", "origin", "HEAD:refs/heads/trunk")
+			git(t, env, root, "--git-dir", origin, "symbolic-ref", "HEAD", tt.originHead)
+
+			fakeBin := filepath.Join(root, "fakebin")
+			if err := os.Mkdir(fakeBin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeExecutable(t, filepath.Join(fakeBin, "make"), `#!/bin/sh
+case "$1" in
+cross-compile)
+	mkdir -p dist
+	for a in toolname-linux-amd64 toolname-darwin-arm64; do echo "binary $a" > "dist/$a"; done
+	;;
+esac
+`)
+			writeExecutable(t, filepath.Join(fakeBin, "nix"), `#!/bin/sh
+case "$*" in
+*fromJSON*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+*currentSystem*) echo riscv64-linux ;;
+"hash convert"*) echo "sha256-fake" ;;
+esac
+`)
+			writeExecutable(t, filepath.Join(fakeBin, "nix-store"), "#!/bin/sh\nexit 0\n")
+			writeExecutable(t, filepath.Join(fakeBin, "curl"), `#!/bin/sh
+out=""
+while [ $# -gt 1 ]; do
+	[ "$1" = -o ] && out="$2"
+	last="$2"
+	shift
+done
+cp "dist/${last##*/}" "$out"
+`)
+			writeExecutable(t, filepath.Join(fakeBin, "gh"), "#!/bin/sh\necho unexpected gh >&2\nexit 9\n")
+
+			cmd := exec.Command("bash", filepath.Join(work, "contrib", "publish-unstable"), "--dry-run")
+			cmd.Dir = work
+			cmd.Env = append(append(env, "PATH="+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH")), tt.env...)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("publish-unstable --dry-run: %v\n%s", err, out)
+			}
+			readme, err := os.ReadFile(filepath.Join(work, "dist", "unstable-flake", "README.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertReadmeBranch(t, string(readme), tt.want)
+		})
+	}
+}
+
+// assertReadmeBranch checks that every branch the README names is want.
+func assertReadmeBranch(t *testing.T, readme, want string) {
+	t.Helper()
+	for _, w := range []string{
+		"Generated by `contrib/publish-unstable` on `" + want + "`.",
+		"built from\n`" + want + "` at ",
+		"builds from source are on\n`" + want + "`.",
+	} {
+		if !strings.Contains(readme, w) {
+			t.Errorf("README lacks %q:\n%s", w, readme)
+		}
+	}
+	if want != "main" && strings.Contains(readme, "`main`") {
+		t.Errorf("README still names main:\n%s", readme)
 	}
 }
 
