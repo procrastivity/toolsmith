@@ -169,7 +169,7 @@ marked **[check]** are mechanically verifiable.
 ## C4 — The install model
 
 - **C4.1** Distribution is two-step: install the binary system-wide
-  first (`nix profile install`, brew, a release binary), then ask the
+  first (`nix profile add`, brew, a release binary), then ask the
   installed binary to project itself: `<tool> install <harness>`, with
   `uninstall <harness>` and `doctor` beside it.
 - **C4.2** Harness targets live in a registry table

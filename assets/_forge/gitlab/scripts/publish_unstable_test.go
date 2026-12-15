@@ -517,7 +517,7 @@ func TestPublishUnstablePublishesAndPrunes(t *testing.T) {
 	if flake := show("flake.nix"); !strings.Contains(flake, base) {
 		t.Errorf("unstable flake.nix does not fetch from %s:\n%s", base, flake)
 	}
-	if readme := show("README.md"); !strings.Contains(readme, "nix profile install 'git+https://gitlab.example.com/grp/sub/toolname?ref=unstable'") {
+	if readme := show("README.md"); !strings.Contains(readme, "nix profile add 'git+https://gitlab.example.com/grp/sub/toolname?ref=unstable'") {
 		t.Errorf("unstable README lacks the git+https install ref:\n%s", readme)
 	}
 }
@@ -654,7 +654,7 @@ func TestPublishUnstableDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(readme), "nix profile install 'git+https://gitlab.example.com/grp/sub/toolname?ref=unstable'") {
+	if !strings.Contains(string(readme), "nix profile add 'git+https://gitlab.example.com/grp/sub/toolname?ref=unstable'") {
 		t.Errorf("dry-run README lacks the install ref:\n%s", readme)
 	}
 }

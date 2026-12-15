@@ -426,11 +426,11 @@ and release-asset URLs differ, and both branches accept only fast-forwards.
 Install the newest build with:
 
 ```
-nix profile install 'github:OWNER/toolname?ref=unstable'
+nix profile add 'github:OWNER/toolname?ref=unstable'
 ```
 
 On GitLab, the install ref is
-`nix profile install 'git+https://<host>/<path>?ref=unstable'`. The rest of
+`nix profile add 'git+https://<host>/<path>?ref=unstable'`. The rest of
 this section describes the GitHub script and workflow. The GitLab copy
 follows it in "Unstable track on GitLab".
 
@@ -697,23 +697,32 @@ binaries and run no `go` command.
 `git+https` form, with the same host and path as the module:
 
 ```
-nix profile install 'git+https://<host>/<path>?ref=stable'
-nix profile install 'git+https://<host>/<path>?ref=refs/tags/bin-vX.Y.Z'
-nix profile install 'git+https://<host>/<path>?ref=unstable'
+nix profile add 'git+https://<host>/<path>?ref=stable'
+nix profile add 'git+https://<host>/<path>?ref=refs/tags/bin-vX.Y.Z'
+nix profile add 'git+https://<host>/<path>?ref=unstable'
 ```
+
+Write the path without `.git`. With Nix 2.35, an entry added from
+`git+https://<host>/<path>.git?ref=stable` gets the full URL as its name,
+so `nix profile upgrade <tool>` prints "Package name '<tool>' does not
+match any packages in the profile" and exits 0 without an upgrade. Without
+`.git`, the entry is named `<tool>`. The cost is a harmless "redirecting
+to …/<path>.git/" warning. `promote-stable` and `publish-unstable` drop a
+trailing `.git` from the remote URL for this reason. Keep the single
+quotes too: zsh reads an unquoted `?` as a glob.
 
 `stable` is the latest release, `refs/tags/bin-vX.Y.Z` pins one, and
 `unstable` is the newest unstable build. The generated flakes fetch the
 binaries from the registry, so the project must be public (step c of
-"One-time GitLab setup"). The GitLab README that `new` writes uses these refs, with
-`https://<module>` as the base.
+"One-time GitLab setup"). The GitLab `docs/install.md` that `new` writes uses
+these refs, with `https://<module>` as the base.
 
 **A port in the URL.** A Go module path cannot carry a port, so
 `toolsmith new --forge gitlab` refuses `host:8443/group/project`. Use the
 host without the port as the module. Then do these steps:
 
 - edit the default of `<TOOL>_BASE_URL` in `scripts/install.sh`, and the
-  URLs in `README.md`, to include the port, for example
+  URLs in `README.md` and `docs/install.md`, to include the port, for example
   `https://gitlab.example.com:8443/group/project`;
 - leave `contrib/publish-unstable` as it is. It builds its URLs from
   `CI_SERVER_FQDN` (GitLab 16.10 and later), which keeps the port, and

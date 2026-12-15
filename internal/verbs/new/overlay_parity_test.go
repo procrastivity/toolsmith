@@ -312,44 +312,52 @@ func TestInstallerDiffersOnlyInURLs(t *testing.T) {
 	}
 }
 
-// TestReadmeDiffersOnlyInInstallBlock pins that the GitLab README is the
-// shared README with the install block's URLs and Nix refs replaced.
-func TestReadmeDiffersOnlyInInstallBlock(t *testing.T) {
-	split := func(body string) (before, block, after []string) {
-		lines := strings.Split(body, "\n")
-		block = region(t, "README install block", lines, "## Install", "The installer puts the", false)
-		i := len(block)
-		for n, l := range lines {
-			if strings.HasPrefix(l, "## Install") {
-				return lines[:n], block, lines[n+i:]
+// TestDocsDifferOnlyInInstallLines pins that the GitLab README.md and
+// docs/install.md are the shared files with the installer URLs and Nix refs
+// replaced, line for line: a prose fix made in one copy must be made in the
+// other, and this test fails until it is.
+func TestDocsDifferOnlyInInstallLines(t *testing.T) {
+	installer := modulePlaceholder + "/-/releases/permalink/latest/downloads/toolname-install.sh"
+	for _, c := range []struct {
+		rel  string
+		want []string
+	}{
+		{"README.md", []string{installer}},
+		{"docs/install.md", []string{
+			installer,
+			"'git+https://" + modulePlaceholder + "?ref=stable'",
+			"'git+https://" + modulePlaceholder + "?ref=refs/tags/bin-v1.2.3'",
+			"'git+https://" + modulePlaceholder + "?ref=unstable'",
+			"'git+https://" + modulePlaceholder + "?ref=refs/tags/v1.2.3'",
+		}},
+	} {
+		shared := strings.Split(readAsset(t, skeletonPrefix, c.rel), "\n")
+		gitlab := strings.Split(forgeAsset(t, "gitlab", c.rel), "\n")
+		if len(shared) != len(gitlab) {
+			t.Errorf("%s has %d lines in the shared copy and %d in the GitLab one", c.rel, len(shared), len(gitlab))
+			continue
+		}
+		for i := range shared {
+			if shared[i] == gitlab[i] {
+				continue
+			}
+			if !strings.HasPrefix(gitlab[i], "curl -fsSL https://") && !strings.HasPrefix(gitlab[i], "nix profile add ") {
+				t.Errorf("%s line %d differs outside an install command:\n  shared: %s\n  GitLab: %s", c.rel, i+1, shared[i], gitlab[i])
 			}
 		}
-		return nil, nil, nil
-	}
-	shared := readAsset(t, skeletonPrefix, "README.md")
-	gitlab := forgeAsset(t, "gitlab", "README.md")
-	b1, in1, a1 := split(shared)
-	b2, in2, a2 := split(gitlab)
-	if strings.Join(b1, "\n") != strings.Join(b2, "\n") || strings.Join(a1, "\n") != strings.Join(a2, "\n") {
-		t.Error("the GitLab README differs from the shared README outside the install block")
-	}
-	if len(in1) != len(in2) {
-		t.Errorf("the install block has %d lines in the shared README and %d in the GitLab one", len(in1), len(in2))
-	}
-	block := strings.Join(in2, "\n")
-	for _, bad := range []string{"OWNER", "github:", "/releases/latest/download"} {
-		if strings.Contains(block, bad) {
-			t.Errorf("the GitLab install block still has %q", bad)
+		body := strings.Join(gitlab, "\n")
+		// A ref with .git names the profile entry after the whole URL, so
+		// nix profile upgrade <tool> matches nothing (release-and-hygiene.md,
+		// "Nix install refs").
+		for _, bad := range []string{"OWNER", "github:", "/releases/latest/download", ".git?", ".git'"} {
+			if strings.Contains(body, bad) {
+				t.Errorf("the GitLab %s still has %q", c.rel, bad)
+			}
 		}
-	}
-	for _, want := range []string{
-		modulePlaceholder + "/-/releases/permalink/latest/downloads/toolname-install.sh",
-		"'git+https://" + modulePlaceholder + "?ref=stable'",
-		"'git+https://" + modulePlaceholder + "?ref=refs/tags/bin-v1.2.3'",
-		"'git+https://" + modulePlaceholder + "?ref=unstable'",
-	} {
-		if !strings.Contains(block, want) {
-			t.Errorf("the GitLab install block lacks %q", want)
+		for _, want := range c.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("the GitLab %s lacks %q", c.rel, want)
+			}
 		}
 	}
 }
@@ -413,7 +421,8 @@ func renderForge(t *testing.T, forge string) map[string]string {
 
 // TestGitLabOverlayRendersForSelfHostedModule pins that every placeholder in
 // the GitLab overlay is replaced for a GitLab module with a subgroup, and
-// that the installer and README point at that module's web URL.
+// that the installer, README and install guide point at that module's web
+// URL.
 func TestGitLabOverlayRendersForSelfHostedModule(t *testing.T) {
 	files := renderForge(t, "gitlab")
 	for rel, body := range files {
@@ -444,14 +453,19 @@ func TestGitLabOverlayRendersForSelfHostedModule(t *testing.T) {
 			t.Errorf("rendered installer lacks %q", want)
 		}
 	}
-	readme := files["README.md"]
+	curl := "curl -fsSL https://gitlab.example.com/grp/sub/acme-tool/-/releases/permalink/latest/downloads/acme-tool-install.sh | sh"
+	if !strings.Contains(files["README.md"], curl) {
+		t.Errorf("rendered README lacks %q", curl)
+	}
+	guide := files["docs/install.md"]
 	for _, want := range []string{
-		"curl -fsSL https://gitlab.example.com/grp/sub/acme-tool/-/releases/permalink/latest/downloads/acme-tool-install.sh | sh",
-		"nix profile install 'git+https://gitlab.example.com/grp/sub/acme-tool?ref=stable'",
+		curl,
+		"nix profile add 'git+https://gitlab.example.com/grp/sub/acme-tool?ref=stable'",
 		"'git+https://gitlab.example.com/grp/sub/acme-tool?ref=unstable'",
+		"ACME_TOOL_VERSION=v1.2.3",
 	} {
-		if !strings.Contains(readme, want) {
-			t.Errorf("rendered README lacks %q", want)
+		if !strings.Contains(guide, want) {
+			t.Errorf("rendered docs/install.md lacks %q", want)
 		}
 	}
 }

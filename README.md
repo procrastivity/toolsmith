@@ -52,56 +52,21 @@ reader explicitly opts in; see C5.5.
 
 ## Install
 
-Install the binary with the release installer:
+Prebuilt binaries exist for Linux amd64 and macOS arm64. Install the
+binary, then project its skills:
 
 ```sh
 curl -fsSL https://github.com/procrastivity/toolsmith/releases/latest/download/toolsmith-install.sh | sh
+toolsmith install    # project into every detected harness
+toolsmith doctor     # report stale or drifted projections
 ```
 
-It installs `toolsmith` to `~/.local/bin` by default; ensure that directory
-is on `PATH`. Set `TOOLSMITH_VERSION` in the environment to pin a release
-tag instead of using the latest release. Currently supported binaries are
-Linux amd64 and macOS arm64.
+The installer puts `toolsmith` in `~/.local/bin`. That directory must be on
+`PATH`. Run `toolsmith install` again after each upgrade.
 
-This command installs only the binary. Once it is on `PATH`, project its
-skills into detected harnesses, or target one harness, separately:
-
-```sh
-toolsmith install
-toolsmith install <harness>
-```
-
-`curl | sh` executes the fetched installer before any checksum check. The
-installer verifies the selected binary against `SHA256SUMS` fetched from
-the same release before writing the destination; this does not authenticate
-the installer script or guarantee a benign origin.
-
-With Nix, install the same release binary from the `stable` branch:
-
-```sh
-nix profile install github:procrastivity/toolsmith/stable
-```
-
-`stable` names the latest release. To pin one release, use its
-`bin-vX.Y.Z` tag, for example
-`nix profile install github:procrastivity/toolsmith/bin-v0.0.3`. Both
-hold a generated flake that installs the release's prebuilt binary, so
-Nix compiles nothing. `contrib/promote-stable` writes them after each
-release. The `vX.Y.Z` tags and `main` build from source.
-
-To follow `main` between releases, install the newest unstable build
-(a prebuilt binary, not a release):
-
-```sh
-nix profile install 'github:procrastivity/toolsmith?ref=unstable'
-```
-
-Only the newest 10 unstable builds stay downloadable, so pin `stable` or a
-`bin-vX.Y.Z` tag when a pin must last.
-
-Unstable builds run daily, after each successful release, and by hand with
-`contrib/release --unstable`. They build current `main` only when it changed
-since the last unstable build; they never copy the stable branch.
+[docs/install.md](docs/install.md) covers the rest: the installer's
+`TOOLSMITH_VERSION` and `TOOLSMITH_INSTALL_DIR`, Nix (`stable` and pinned
+`bin-vX.Y.Z` releases), the unstable track, and a build from source.
 
 ## Two entry modes
 
@@ -126,7 +91,7 @@ since the last unstable build; they never copy the stable branch.
 | [assets/playbook/](assets/playbook/) | Intake, migrate, bootstrap, port-spec, parity-gate, new-harness-target, release-and-hygiene. |
 | [assets/handoff-kit/](assets/handoff-kit/) | Templates for running a conversion as its own planning sidecar (HANDOFF, seed cards, workplans) — the wip-reboot process, productized. |
 | [assets/_skeleton/](assets/_skeleton/) | A compiling Go module with `toolname` placeholders: the shared files (chassis, manifest, one worked harness target, hygiene). |
-| [assets/_forge/](assets/_forge/) | Whole-file forge overlays laid over the skeleton by `new` (`github/`: CI workflows, installer, release and unstable drivers, their tests; `gitlab/`: the same for GitLab, with `.gitlab-ci.yml` in place of the workflows). |
+| [assets/_forge/](assets/_forge/) | Whole-file forge overlays laid over the skeleton by `new` (`github/`: CI workflows, installer, release and unstable drivers, their tests; `gitlab/`: the same for GitLab, with `.gitlab-ci.yml` in place of the workflows, plus `README.md` and `docs/install.md` with GitLab URLs). |
 | [cmd/toolsmith](cmd/toolsmith) | The binary: its `new` verb instantiates the skeleton, its `check` verb audits a repo against the contract's mechanical clauses. |
 | [evidence/](evidence/) | Conformance runs and skeleton smoke-test records. |
 

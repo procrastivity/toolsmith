@@ -2,68 +2,40 @@
 
 TODO(toolname): one paragraph on what this tool is and who it is for.
 
-Built on the [toolsmith contract](https://github.com/procrastivity/toolsmith)
-(`toolsmith/v1` — the manifest declares it): a single static Go binary
-that projects itself into agent harnesses as generated, stamped skills.
+TODO(toolname): what it does. Name each skill it projects and what the
+skill is for: a table (skill, what it does) when it ships more than one.
+When it writes to an outside service (a tracker, a forge, a chat), state
+its safety rule here: what it never does without a person's approval.
+
+## Prerequisites
+
+- TODO(toolname): the CLIs it calls and how to log in to them, for
+  example `gh auth login` or `glab auth login`. Delete this item when
+  it calls none.
+- Prebuilt binaries exist for Linux amd64 and macOS arm64. On another
+  platform, build from source ([docs/install.md](docs/install.md)).
 
 ## Install
 
-```
-curl -fsSL https://github.com/OWNER/toolname/releases/latest/download/toolname-install.sh | sh
-nix profile install github:OWNER/toolname/stable   # alternative: the same binary, through Nix
-```
-
-`stable` names the latest release. To pin one release, use its
-`bin-vX.Y.Z` tag: `nix profile install github:OWNER/toolname/bin-v1.2.3`.
-Both hold a generated flake that installs the release's prebuilt binary
-(Linux amd64, macOS arm64), so Nix compiles nothing.
-`contrib/promote-stable` writes them after each release. The `vX.Y.Z`
-tags and `main` build from source.
-
-To follow `main` between releases, install the newest unstable build (a
-prebuilt binary, not a release):
-`nix profile install 'github:OWNER/toolname?ref=unstable'`. Only the
-newest 10 unstable builds stay downloadable, so pin `stable` or a
-`bin-vX.Y.Z` tag when a pin must last.
-
-Unstable builds run daily, after each successful release, and by hand with
-`contrib/release --unstable`. They build current `main` only when it changed
-since the last unstable build; they never copy the stable branch.
-
-The installer puts the `toolname` binary in `~/.local/bin` by default.
-Installing the binary is separate from projecting its skills into a
-harness; once the binary is on `PATH`, run:
-
-```
-toolname install                            # project into every detected harness
-```
-
-`toolname install <harness>` targets one harness; `toolname uninstall
-<harness>` removes exactly what install wrote; `toolname doctor` reports
-stale or drifted projections.
-
-## Optional project-local runtime assets
-
-The root command accepts `--project-root PATH`, but that context does not
-make every verb read project files. Only a named runtime reader that opts
-in uses it, for known shipped names under
-`<root>/.<tool>/assets/<name>`; a missing file falls through to the normal
-asset chain, while invalid roots and unsafe or unreadable files refuse.
-The project directory is caller-trusted, and the check is not a sandbox
-against concurrent writers. Keep config, `Tree`, manifest, install,
-doctor, stamps, and embedded `CONTRACT.md` on their existing paths. See
-C5.5 in the toolsmith contract.
-
-For a command whose runtime reader opts in, select the root explicitly:
-
 ```sh
-toolname --project-root /work/acme <runtime-command>
+curl -fsSL https://github.com/procrastivity/toolname/releases/latest/download/toolname-install.sh | sh
+toolname install    # project into every detected harness
+toolname doctor     # report stale or drifted projections
 ```
 
-The generated chassis has no project-aware runtime reader by default; the
-placeholder command must be implemented to call `asset.ResolveIn`.
+The installer puts `toolname` in `~/.local/bin`. That directory must be on
+`PATH`. Run `toolname install` again after each upgrade, so the projected
+skills match the new binary.
+
+[docs/install.md](docs/install.md) covers the rest: the installer's
+`TOOLNAME_VERSION` and `TOOLNAME_INSTALL_DIR`, Nix (`stable` and pinned
+`bin-vX.Y.Z` releases), the unstable track, and a build from source.
 
 ## Develop
+
+Built on the [toolsmith contract](https://github.com/procrastivity/toolsmith)
+(`toolsmith/v1` — the manifest declares it): a single static Go binary
+that projects itself into agent harnesses as generated, stamped skills.
 
 ```
 direnv allow      # or: nix develop
