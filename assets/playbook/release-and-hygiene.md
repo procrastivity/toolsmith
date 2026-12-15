@@ -714,15 +714,15 @@ quotes too: zsh reads an unquoted `?` as a glob.
 `stable` is the latest release, `refs/tags/bin-vX.Y.Z` pins one, and
 `unstable` is the newest unstable build. The generated flakes fetch the
 binaries from the registry, so the project must be public (step c of
-"One-time GitLab setup"). The GitLab README that `new` writes uses these refs, with
-`https://<module>` as the base.
+"One-time GitLab setup"). The GitLab `docs/install.md` that `new` writes uses
+these refs, with `https://<module>` as the base.
 
 **A port in the URL.** A Go module path cannot carry a port, so
 `toolsmith new --forge gitlab` refuses `host:8443/group/project`. Use the
 host without the port as the module. Then do these steps:
 
 - edit the default of `<TOOL>_BASE_URL` in `scripts/install.sh`, and the
-  URLs in `README.md`, to include the port, for example
+  URLs in `README.md` and `docs/install.md`, to include the port, for example
   `https://gitlab.example.com:8443/group/project`;
 - leave `contrib/publish-unstable` as it is. It builds its URLs from
   `CI_SERVER_FQDN` (GitLab 16.10 and later), which keeps the port, and

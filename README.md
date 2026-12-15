@@ -91,7 +91,7 @@ The installer puts `toolsmith` in `~/.local/bin`; that directory must be on
 | [assets/playbook/](assets/playbook/) | Intake, migrate, bootstrap, port-spec, parity-gate, new-harness-target, release-and-hygiene. |
 | [assets/handoff-kit/](assets/handoff-kit/) | Templates for running a conversion as its own planning sidecar (HANDOFF, seed cards, workplans) — the wip-reboot process, productized. |
 | [assets/_skeleton/](assets/_skeleton/) | A compiling Go module with `toolname` placeholders: the shared files (chassis, manifest, one worked harness target, hygiene). |
-| [assets/_forge/](assets/_forge/) | Whole-file forge overlays laid over the skeleton by `new` (`github/`: CI workflows, installer, release and unstable drivers, their tests; `gitlab/`: the same for GitLab, with `.gitlab-ci.yml` in place of the workflows). |
+| [assets/_forge/](assets/_forge/) | Whole-file forge overlays laid over the skeleton by `new` (`github/`: CI workflows, installer, release and unstable drivers, their tests; `gitlab/`: the same for GitLab, with `.gitlab-ci.yml` in place of the workflows, plus `README.md` and `docs/install.md` with GitLab URLs). |
 | [cmd/toolsmith](cmd/toolsmith) | The binary: its `new` verb instantiates the skeleton, its `check` verb audits a repo against the contract's mechanical clauses. |
 | [evidence/](evidence/) | Conformance runs and skeleton smoke-test records. |
 
