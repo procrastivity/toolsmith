@@ -57,16 +57,19 @@ binary, then project its skills:
 
 ```sh
 curl -fsSL https://github.com/procrastivity/toolsmith/releases/latest/download/toolsmith-install.sh | sh
+# or, in place of the installer, the stable track from Nix:
+nix profile add 'github:procrastivity/toolsmith/stable'
 toolsmith install    # project into every detected harness
 toolsmith doctor     # report stale or drifted projections
 ```
 
 The installer puts `toolsmith` in `~/.local/bin`. That directory must be on
-`PATH`. Run `toolsmith install` again after each upgrade.
+`PATH`. With Nix, `nix profile upgrade toolsmith` moves to the newest
+release. Run `toolsmith install` again after each upgrade.
 
 [docs/install.md](docs/install.md) covers the rest: the installer's
-`TOOLSMITH_VERSION` and `TOOLSMITH_INSTALL_DIR`, Nix (`stable` and pinned
-`bin-vX.Y.Z` releases), the unstable track, and a build from source.
+`TOOLSMITH_VERSION` and `TOOLSMITH_INSTALL_DIR`, pinned Nix releases
+(`bin-vX.Y.Z`), the unstable track, and a build from source.
 
 ## Two entry modes
 

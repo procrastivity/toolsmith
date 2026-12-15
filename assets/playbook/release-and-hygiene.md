@@ -426,8 +426,15 @@ and release-asset URLs differ, and both branches accept only fast-forwards.
 Install the newest build with:
 
 ```
-nix profile add 'github:OWNER/toolname?ref=unstable'
+nix profile add 'github:OWNER/toolname/unstable'
 ```
+
+Every GitHub Nix ref uses the path form `github:<owner>/<tool>/<ref>`, on
+every track: `stable`, `unstable`, `bin-vX.Y.Z` and `vX.Y.Z`. Do not write
+`github:<owner>/<tool>?ref=<ref>`. With Nix 2.35, all four path refs
+resolve, and the `stable` and `unstable` entries are named `<tool>`, so
+`nix profile upgrade <tool>` finds them. The README, `docs/install.md` and
+the `publish-unstable` hints all use the path form.
 
 On GitLab, the install ref is
 `nix profile add 'git+https://<host>/<path>?ref=unstable'`. The rest of
