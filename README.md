@@ -61,7 +61,7 @@ toolsmith install    # project into every detected harness
 toolsmith doctor     # report stale or drifted projections
 ```
 
-The installer puts `toolsmith` in `~/.local/bin`; that directory must be on
+The installer puts `toolsmith` in `~/.local/bin`. That directory must be on
 `PATH`. Run `toolsmith install` again after each upgrade.
 
 [docs/install.md](docs/install.md) covers the rest: the installer's

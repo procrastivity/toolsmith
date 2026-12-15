@@ -39,8 +39,9 @@ curl -fsSL https://github.com/procrastivity/toolname/-/releases/permalink/latest
 ```
 
 `curl | sh` runs the fetched installer before any checksum check. The
-checksum check covers the binary; it does not authenticate the installer
-script. To upgrade, run the installer again.
+checksum check covers the binary, not the installer script itself.
+
+To upgrade, run the installer again.
 
 ## Nix
 
@@ -75,7 +76,7 @@ Only the newest 10 unstable builds stay downloadable, so pin `stable` or a
 
 Unstable builds run daily, after each successful release, and by hand with
 `contrib/release --unstable`. They build current `main` only when it changed
-since the last unstable build; they never copy the stable branch.
+since the last unstable build. They never copy the stable branch.
 
 ## Build from source
 

@@ -23,7 +23,7 @@ toolname install    # project into every detected harness
 toolname doctor     # report stale or drifted projections
 ```
 
-The installer puts `toolname` in `~/.local/bin`; that directory must be on
+The installer puts `toolname` in `~/.local/bin`. That directory must be on
 `PATH`. Run `toolname install` again after each upgrade, so the projected
 skills match the new binary.
 
