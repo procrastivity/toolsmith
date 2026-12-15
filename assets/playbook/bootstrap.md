@@ -88,7 +88,11 @@ bytes are unchanged, so parsing and validation remain in the consuming
 verb. Do not route config, `Tree`, manifest, harness generation/install,
 doctor, stamps, or `CONTRACT.md` through this selection. Project files are
 read-only to the tool, and editing one does not require reinstalling a
-harness. The contract and version rationale are in C5.5 and T38.
+harness. The contract and version rationale are in C5.5 and T38. The
+skeleton README does not mention the capability, because a tool that
+never opts in does not have it. A tool that opts in documents
+`--project-root` and its project-aware commands in its own reference
+docs.
 
 ## 2. Instantiate
 
