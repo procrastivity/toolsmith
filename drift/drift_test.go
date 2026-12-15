@@ -503,6 +503,8 @@ var rootPathExemptions = []pathExemption{
 	{prefix: "docs/gitlab-forge/", reason: "the gitlab-forge Matter's design decisions (T42); a tool writes its own"},
 	{prefix: "docs/lineage/", reason: "lineage records behind toolsmith's own T-decisions (C7.1's neighborhood); a tool writes its own"},
 	{prefix: "evidence/", reason: "toolsmith's own verification records (C7.3); the skeleton ships no evidence"},
+	{prefix: "contrib/fleet-audit", reason: "the fleet audit (T49); it reads every tool in the family from toolsmith's register and siblings, so a generated tool ships none"},
+	{prefix: "scripts/fleet_audit_test.go", reason: "the fleet audit's test (T49); toolsmith only, like the script it tests"},
 	{prefix: "drift/", reason: "this gate; it compares toolsmith against the skeleton and has no meaning inside a generated tool"},
 	{prefix: "toolname.mk", reason: "toolsmith.mk (substituted key): the make target only toolsmith needs (smoke), split out so Makefile stays a pure substitution"},
 }
@@ -516,6 +518,7 @@ var rootExcludedPairs = []excludedPair{
 
 var rootTextExemptions = []textExemption{
 	{path: "Makefile", present: "\ninclude toolname.mk\n", replacement: "", reason: "pulls in toolsmith.mk, the toolsmith-only targets; the one line that lets the rest of the Makefile stay shared"},
+	{path: "assets/config.default.yaml", present: "#\n# fleet.tools: extra tool checkouts for contrib/fleet-audit (T49), in addition\n# to the TOOLS.md register and the sibling scan. A list of absolute or ~/ paths.\n# contrib/fleet-audit reads only this block form; it refuses any other.\n#\n# fleet:\n#   tools:\n#     - ~/Code/some-tool\n#     - /abs/path/other-tool\n", replacement: "", reason: "documents the fleet.tools key that only contrib/fleet-audit (T49) reads; a generated tool has no fleet audit"},
 	{path: ".gitignore", present: "# wip's per-clone render tree. Ignored by decision, not by\n# .git/info/exclude (C6.8): wip's doctor refuses to render into a\n# tracked .wip/, and the Matters themselves live in wip, not here.\n/.wip/\n\n", replacement: "", reason: "toolsmith uses wip (H8); not every tool does, and C6.8 asks each tool to decide its own posture"},
 	{path: ".gitignore", present: "# Instantiation smoke-test output\n/tmp/\n\n", replacement: "", reason: "names the directory toolsmith's smoke target writes; a generated tool has no smoke target"},
 	{path: "flake.nix", present: "            description = \"toolname — the conventions repo for procrastivity-style tooling: it instantiates the chassis, audits a tool against the contract, and carries the migration playbook\";\n", replacement: "            description = \"toolname — TODO: one line on what this tool is\";\n", reason: "placeholder: the new-tool checklist names flake meta.description as a marker to fill"},

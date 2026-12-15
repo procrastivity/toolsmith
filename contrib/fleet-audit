@@ -1,0 +1,606 @@
+#!/usr/bin/env bash
+# fleet-audit — a read-only audit of the release and distribution features of
+# every tool in the family, one row per tool (T49). toolsmith-only: it is not in
+# the skeleton or the forge overlays, because it reads the whole fleet.
+#
+# Discovery (T49): the union, de-duplicated by real path, of
+#   register  the table in this checkout's TOOLS.md (Tool and Repo cells);
+#   scan      every sibling directory of this checkout that is a git repo and
+#             holds per-tool notes (.toolsmith/backport.md, .toolsmith/feedback.md
+#             or .toolsmith/evidence/); a .toolsmith/ with only assets/ does not
+#             count, it is the project-local asset directory (T38);
+#   config    fleet.tools in ${XDG_CONFIG_HOME:-$HOME/.config}/toolsmith/config.yaml,
+#             in the restricted form this script documents in usage().
+#
+# Every fact comes from the default-branch ref (origin/HEAD) of each repo,
+# through git cat-file, git show and git archive. The script never reads a
+# working tree, never checks anything out and never writes to a repo. It runs
+# no git fetch unless --fetch is given, and that only updates remote-tracking
+# refs. The one tool it runs is `toolsmith check`, on a git archive export in a
+# temporary directory.
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: contrib/fleet-audit [--fetch] [--verbose] [--json]
+
+Audit every tool in the family, read-only, on each repo's default branch
+(origin/HEAD). One row per tool.
+
+Options:
+  --fetch         run `git fetch -q --tags origin` in each repo first (this only
+                  updates remote-tracking refs); without it nothing is fetched
+  -v, --verbose   after the table, print the evidence for every cell
+      --details   same as --verbose
+      --json      print one JSON array with one object per tool, no table
+  -h, --help      show this text
+
+Discovery: the union, de-duplicated by real path, of
+  register  the table in this checkout's TOOLS.md
+  scan      sibling directories of this checkout that are git repos with
+            .toolsmith/backport.md, .toolsmith/feedback.md or .toolsmith/evidence/
+            (a .toolsmith/ with only assets/ does not count)
+  config    fleet.tools in ${XDG_CONFIG_HOME:-~/.config}/toolsmith/config.yaml,
+            in this form. Only this form is read; other forms are refused or
+            ignored:
+              fleet:
+                tools:
+                  - ~/Code/some-tool
+                  - /abs/path/other-tool
+
+Columns:
+  tool, source, branch@tip, release (latest vX.Y.Z tag)
+  T37/T42   scripts/install.sh, and the release workflow publishes *-install.sh
+  T44       n/a when the repo has no go.mod or its flake builds no Go package;
+            else: vendor/ not committed, a pinned flake vendorHash (not null, not the
+            placeholder), contrib/update-vendor-hash, the vendor-hash hook; the
+            T36 form (vendor/ committed, or vendorHash = null) is `no`
+  T39       promote-stable, lib/binary-flake.sh, binary-flake.nix.in (old kit flagged)
+  T41       publish-unstable, and unstable.yml or a GitLab unstable: job
+  C6.2      cliff.toml tag_pattern, read as `toolsmith check` reads it: the
+            anchored form is yes; the legacy "v[0-9]*" is yes only when the
+            repo has no bin-v* tags; any other spelling is no
+  C3.10     `toolsmith check` on an export of the branch: current, stale vN, missing,
+            or n/a when the tool has no usable manifest (a C3.1 finding)
+  other     count of the other `toolsmith check` findings (the export is not a git
+            repo, so the git-based clauses are skipped)
+  backport, feedback
+            items in .toolsmith/backport.md and feedback.md by status:
+            o open, l landed, d declined, u unmarked
+Cells are yes, no, partial or n/a. A missing or non-git repo is an error row.
+
+Item status lines: an item is a heading `**N. Title (Cx.y).**` (it may wrap
+onto more lines; it ends at the line that closes the `**`). The first non-blank
+line after the heading is `Status: open`, `Status: landed <commit>` or
+`Status: declined — <reason>`, optionally followed by `; backlog <entry-id>`.
+An item with no status line is unmarked. Lines inside fenced code blocks are
+ignored.
+
+C3.10 runs the toolsmith built from this checkout (or the binary named by
+FLEET_AUDIT_TOOLSMITH), else the one on PATH. Needs bash 4+, GNU coreutils,
+git and jq: run it in the dev shell.
+
+Exit status: 0 when the audit ran, even if tools lack features; 2 on a usage
+error or when discovery fails.
+USAGE
+}
+
+FETCH=0 VERBOSE=0 JSON=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --fetch) FETCH=1 ;;
+    -v | --verbose | --details) VERBOSE=1 ;;
+    --json) JSON=1 ;;
+    -h | --help) usage; exit 0 ;;
+    *) echo "fleet-audit: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+
+die() { echo "fleet-audit: $*" >&2; exit 2; }
+command -v git >/dev/null || die "git is not on PATH"
+command -v jq >/dev/null || die "jq is not on PATH"
+
+SELF=$(realpath "${BASH_SOURCE[0]}")
+ROOT=$(git -C "$(dirname "$SELF")" rev-parse --show-toplevel 2>/dev/null) ||
+  die "this script is not inside a git checkout of toolsmith"
+ROOT=$(realpath "$ROOT")
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/toolsmith/config.yaml"
+
+# --- Discovery ---------------------------------------------------------------
+
+declare -A SRC NAME
+ORDER=()
+
+expand_tilde() {
+  local p=$1
+  local tilde='~'
+  if [ "$p" = "$tilde" ]; then p=$HOME; elif [[ $p == "$tilde/"* ]]; then p="$HOME/${p#"$tilde/"}"; fi
+  printf '%s' "$p"
+}
+
+add_tool() { # name path source
+  local rp
+  rp=$(realpath -m "$2")
+  if [ -z "${SRC[$rp]+x}" ]; then
+    ORDER+=("$rp")
+    NAME[$rp]=$1
+    SRC[$rp]=$3
+  elif [[ ",${SRC[$rp]}," != *",$3,"* ]]; then
+    SRC[$rp]="${SRC[$rp]},$3"
+  fi
+}
+
+trim() { local s=$1; s=${s#"${s%%[![:space:]]*}"}; s=${s%"${s##*[![:space:]]}"}; printf '%s' "$s"; }
+
+discover_register() {
+  local md=$ROOT/TOOLS.md line state=search n=0 want cells bt='`' name repo path got c tilde='~'
+  [ -f "$md" ] || die "TOOLS.md not found at $md"
+  want='Tool|Repo|Forge|Language|Contract|Reconciled minor|Release|Status'
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    line=$(trim "$line")
+    if [[ $line != '|'* ]]; then
+      if [ $state = rows ]; then break; fi
+      continue
+    fi
+    line=${line#|}
+    line=${line%|}
+    IFS='|' read -ra cells <<<"$line"
+    case $state in
+      search)
+        # The fleet table is the one whose first header cell is Tool.
+        [ "$(trim "${cells[0]:-}")" = Tool ] || continue
+        for c in "${!cells[@]}"; do cells[c]=$(trim "${cells[c]}"); done
+        got=$(IFS='|'; printf '%s' "${cells[*]}")
+        [ "$got" = "$want" ] ||
+          die "TOOLS.md: the table header is not the expected columns. Want: ${want//|/ | }. Got: ${got//|/ | }"
+        state=sep
+        ;;
+      sep)
+        [[ $line =~ ^[-|:\ ]+$ ]] || die "TOOLS.md: the line under the table header is not a separator row"
+        state=rows
+        ;;
+      rows)
+        n=$((n + 1))
+        [ ${#cells[@]} -ge 8 ] || die "TOOLS.md: table row $n has ${#cells[@]} cells, want 8"
+        name=$(trim "${cells[0]}")
+        repo=$(trim "${cells[1]}")
+        [[ $repo =~ ^${bt}([^${bt}]+)${bt} ]] ||
+          die "TOOLS.md: the Repo cell of '$name' is not in the form \`~/Code/<tool>\` (branch \`main\`)"
+        path=${BASH_REMATCH[1]}
+        [[ $path == "$tilde/"* || $path == /* ]] ||
+          die "TOOLS.md: the Repo path of '$name' ($path) does not start with ~/ or /"
+        add_tool "${name//$bt/}" "$(expand_tilde "$path")" register
+        ;;
+    esac
+  done <"$md"
+  [ $state = rows ] || die "TOOLS.md: no fleet table found (the header row \`| ${want//|/ | } |\` is missing)"
+}
+
+discover_scan() {
+  local parent d top gd cd_
+  parent=$(dirname "$ROOT")
+  for d in "$parent"/*/; do
+    d=${d%/}
+    [ -d "$d" ] || continue
+    top=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) || continue
+    [ "$(realpath "$top")" = "$(realpath "$d")" ] || continue
+    # A linked worktree is another checkout of a repo that its main checkout
+    # already stands for: its git dir differs from the common git dir.
+    gd=$(git -C "$d" rev-parse --absolute-git-dir 2>/dev/null) || continue
+    cd_=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
+    [ "$(realpath "$gd")" = "$(realpath "$cd_")" ] || continue
+    if [ -f "$d/.toolsmith/backport.md" ] || [ -f "$d/.toolsmith/feedback.md" ] || [ -d "$d/.toolsmith/evidence" ]; then
+      add_tool "$(basename "$d")" "$d" scan
+    fi
+  done
+  return 0
+}
+
+# Restricted reader for fleet.tools. It reads exactly the documented form and
+# refuses anything else, so it never guesses at YAML it cannot parse.
+discover_config() {
+  [ -f "$CONFIG" ] || return 0
+  local line lineno=0 in_fleet=0 in_tools=0 tools_indent=0 child_indent=-1 v ind
+  refuse() {
+    die "$CONFIG line $lineno: $1. fleet.tools is read only in this form:
+  fleet:
+    tools:
+      - ~/Code/some-tool
+      - /abs/path/other-tool"
+  }
+  while IFS= read -r line || [ -n "$line" ]; do
+    lineno=$((lineno + 1))
+    line=${line%$'\r'}
+    [[ $line == *$'\t'* ]] && refuse "tab characters are not supported"
+    [[ $line =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    [[ $line == "---" || $line == "{}" ]] && { in_fleet=0; in_tools=0; continue; }
+    [[ $line =~ ^[\{\[] ]] && refuse "a top-level flow collection is not supported"
+    if [[ $line =~ ^[^[:space:]] ]]; then
+      in_fleet=0 in_tools=0 child_indent=-1
+      if [[ $line =~ ^fleet:[[:space:]]*(#.*)?$ ]]; then
+        in_fleet=1
+      elif [[ $line =~ ^fleet: ]]; then
+        [[ $line =~ ^fleet:[[:space:]]*\{\}[[:space:]]*(#.*)?$ ]] || refuse "fleet must be a block mapping"
+      fi
+      continue
+    fi
+    [ $in_fleet = 1 ] || continue
+    ind=${line%%[![:space:]]*}
+    if [ "$child_indent" -lt 0 ] && ! [[ $line =~ ^[[:space:]]*-[[:space:]] ]]; then child_indent=${#ind}; fi
+    if [ $in_tools = 1 ] && ! [[ $line =~ ^[[:space:]]*-[[:space:]] ]] && [ ${#ind} -le "$tools_indent" ]; then
+      in_tools=0
+    fi
+    if [[ $line =~ ^[[:space:]]+tools:[[:space:]]*(#.*)?$ ]] && [ ${#ind} -eq "$child_indent" ]; then
+      in_tools=1
+      tools_indent=${#ind}
+    elif [[ $line =~ ^[[:space:]]+tools:[[:space:]]*\[\][[:space:]]*(#.*)?$ ]] && [ ${#ind} -eq "$child_indent" ]; then
+      in_tools=0
+    elif [[ $line =~ ^[[:space:]]+tools: ]] && [ ${#ind} -eq "$child_indent" ]; then
+      refuse "tools must be a block list"
+    elif [[ $in_tools = 1 && $line =~ ^[[:space:]]*-[[:space:]]+(.+)$ ]]; then
+      v=${BASH_REMATCH[1]}
+      if [[ $v =~ ^\"([^\"]*)\"[[:space:]]*(#.*)?$ ]]; then v=${BASH_REMATCH[1]}
+      elif [[ $v =~ ^\'([^\']*)\'[[:space:]]*(#.*)?$ ]]; then v=${BASH_REMATCH[1]}
+      else
+        v=${v%%[[:space:]]#*}
+        v=$(trim "$v")
+        [[ $v == *[\{\[\&\*\!\|\>\"\']* ]] && refuse "cannot read the list item '$v'"
+        [[ $v == *": "* || $v == *: ]] && refuse "cannot read the list item '$v' (a mapping, not a path)"
+      fi
+      [ -n "$v" ] || refuse "empty list item"
+      v=$(expand_tilde "$v")
+      [[ $v == /* ]] || refuse "the path '$v' is not absolute or under ~/"
+      add_tool "$(basename "$v")" "$v" config
+    elif [[ $in_tools = 1 ]]; then
+      refuse "cannot read '$(trim "$line")' under fleet.tools"
+    fi
+  done <"$CONFIG"
+}
+
+discover_register
+discover_scan
+discover_config
+[ ${#ORDER[@]} -gt 0 ] || die "discovery found no tools"
+
+# --- Per-tool checks -----------------------------------------------------------
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/fleet-audit.XXXXXX")
+trap 'rm -rf "$TMP"' EXIT
+CHECK_PID=""
+# A signal stops the running check at once (timeout forwards it to the whole
+# process group), then the EXIT trap removes the temp exports.
+# shellcheck disable=SC2317  # runs from the INT and TERM traps
+on_signal() {
+  if [ -n "$CHECK_PID" ]; then kill -TERM "$CHECK_PID" 2>/dev/null || true; fi
+  exit "$1"
+}
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
+JSONL=$TMP/rows.jsonl
+TSV=$TMP/rows.tsv
+DETAILS=$TMP/details.txt
+for f in "$JSONL" "$TSV" "$DETAILS"; do : >"$f"; done
+
+# The toolsmith binary for C3.10: FLEET_AUDIT_TOOLSMITH if set, else a build of
+# this checkout (made once per run, so the column judges against this
+# checkout's CONTRACT.md), else the one on PATH.
+TS_BIN="" TS_WHY="" TS_TRIED=0
+resolve_toolsmith() {
+  if [ -n "$TS_BIN" ]; then return 0; fi
+  if [ $TS_TRIED = 1 ]; then return 1; fi
+  TS_TRIED=1
+  if [ -n "${FLEET_AUDIT_TOOLSMITH:-}" ]; then
+    TS_BIN=$FLEET_AUDIT_TOOLSMITH TS_WHY="FLEET_AUDIT_TOOLSMITH"
+    return 0
+  fi
+  if [ -d "$ROOT/cmd/toolsmith" ] && command -v go >/dev/null; then
+    if (cd "$ROOT" && go build -o "$TMP/toolsmith" ./cmd/toolsmith) >/dev/null 2>&1; then
+      TS_BIN=$TMP/toolsmith TS_WHY="built from this checkout"
+      return 0
+    fi
+    echo "fleet-audit: could not build toolsmith from this checkout, trying PATH" >&2
+  fi
+  if TS_BIN=$(command -v toolsmith); then TS_WHY="on PATH"; return 0; fi
+  TS_BIN=
+  return 1
+}
+
+# tri KEY label=yes|no ...: yes when all, no when none, partial otherwise.
+tri() {
+  local key=$1 kv have="" lack="" nh=0 nl=0
+  shift
+  for kv in "$@"; do
+    if [ "${kv##*=}" = yes ]; then have+="${have:+, }${kv%=*}"; nh=$((nh + 1)); else lack+="${lack:+, }${kv%=*}"; nl=$((nl + 1)); fi
+  done
+  if [ $nl -eq 0 ]; then V[$key]=yes; elif [ $nh -eq 0 ]; then V[$key]=no; else V[$key]=partial; fi
+  D[$key]="have: ${have:-none}; lack: ${lack:-none}"
+  return 0
+}
+
+# count_items < notes.md: print "open landed declined unmarked".
+count_items() {
+  awk '
+    function flush() { if (inItem) c[st]++ }
+    match($0, /^[ \t]*(```+|~~~+)/) {
+      f = substr($0, RSTART, RLENGTH); sub(/^[ \t]+/, "", f)
+      if (!fence) { fence = 1; fch = substr(f, 1, 1); fn = length(f); waiting = 0; inHead = 0; next }
+      if (substr(f, 1, 1) == fch && length(f) >= fn && $0 ~ /^[ \t]*[`~]+[ \t]*$/) { fence = 0; next }
+    }
+    fence { next }
+    /^\*\*[0-9]+\. / {
+      flush(); inItem = 1; st = "unmarked"; inHead = 0; waiting = 0
+      if (substr($0, 3) ~ /\*\*/) waiting = 1; else inHead = 1
+      next
+    }
+    inHead { if ($0 ~ /\*\*/) { inHead = 0; waiting = 1 } next }
+    waiting && /^[[:space:]]*$/ { next }
+    waiting {
+      waiting = 0
+      if ($0 ~ /^Status: *open( |;|$)/) st = "open"
+      else if ($0 ~ /^Status: *landed( |;|$)/) st = "landed"
+      else if ($0 ~ /^Status: *declined( |;|$)/) st = "declined"
+    }
+    END { flush(); printf "%d %d %d %d\n", c["open"], c["landed"], c["declined"], c["unmarked"] }
+  '
+}
+
+# notes_cell FILE KEY: sets NOTE[KEY] (the compact cell) and NOTEJ[KEY] (JSON).
+notes_cell() {
+  local file=$1 key=$2 o l d u
+  if ! git -C "$REPO" cat-file -e "$REF:$file" 2>/dev/null; then
+    NOTE[$key]=-
+    NOTEJ[$key]=null
+    return
+  fi
+  read -r o l d u < <(git -C "$REPO" show "$REF:$file" 2>/dev/null | count_items)
+  NOTE[$key]="o$o l$l d$d u$u"
+  if [ $((o + l + d + u)) -eq 0 ]; then NOTE[$key]=0; fi
+  NOTEJ[$key]=$(jq -nc --argjson o "$o" --argjson l "$l" --argjson d "$d" --argjson u "$u" \
+    '{open:$o, landed:$l, declined:$d, unmarked:$u}')
+}
+
+CELLS=("T37/T42:inst" "T44:vend" "T39:stab" "T41:unst" "C6.2:cliff")
+
+emit_row() { # name sources path error
+  local name=$1 sources=$2 path=$3 err=$4 k label key row checks
+  local -a cols
+  if [ -n "$err" ]; then
+    jq -nc --arg tool "$name" --arg path "$path" --arg sources "$sources" --arg error "$err" \
+      '{tool:$tool, path:$path, sources:($sources|split(",")), error:$error}' >>"$JSONL" ||
+      { echo "fleet-audit: jq failed on the error row of $name" >&2; exit 1; }
+    printf '%s\t%s\terror: %s\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\n' "$name" "${sources//,/+}" "$err" >>"$TSV"
+    {
+      echo "== $name (${sources//,/+}) $path"
+      echo "   error: $err"
+    } >>"$DETAILS"
+    return 0
+  fi
+  checks='{}'
+  for k in "${CELLS[@]}"; do
+    label=${k%%:*} key=${k#*:}
+    checks=$(jq -c --arg l "$label" --arg v "${V[$key]}" --arg d "${D[$key]:-}" '. + {($l):{value:$v, detail:$d}}' <<<"$checks") ||
+      { emit_row "$name" "$sources" "$path" "internal error: jq failed building this row"; return 0; }
+  done
+  if ! row=$(jq -nc --arg tool "$name" --arg path "$path" --arg sources "$sources" --arg branch "$BRANCH" --arg tip "$TIP" \
+    --arg release "$TAG" --argjson checks "$checks" --arg c310 "${V[c310]}" --arg c310d "${D[c310]:-}" \
+    --arg other "${V[other]}" --arg tsbin "${TS_BIN:-}" --argjson bp "${NOTEJ[backport]}" --argjson fb "${NOTEJ[feedback]}" '
+    {tool:$tool, path:$path, sources:($sources|split(",")), error:null, defaultBranch:$branch, tip:$tip,
+     release:(if $release == "" then null else $release end), checks:$checks,
+     "C3.10":{value:$c310, detail:$c310d},
+     toolsmith:(if $tsbin == "" then null else $tsbin end),
+     otherFindings:(if $other == "-" or $other == "" then null else ($other|tonumber) end),
+     notes:{backport:$bp, feedback:$fb}}'); then
+    emit_row "$name" "$sources" "$path" "internal error: jq failed building this row"
+    return 0
+  fi
+  printf '%s\n' "$row" >>"$JSONL"
+  cols=("$name" "${sources//,/+}" "$BRANCH@$TIP" "${TAG:--}")
+  for k in "${CELLS[@]}"; do cols+=("${V[${k#*:}]}"); done
+  cols+=("${V[c310]}" "${V[other]}" "${NOTE[backport]}" "${NOTE[feedback]}")
+  (IFS=$'\t'; printf '%s\n' "${cols[*]}") >>"$TSV"
+  {
+    echo "== $name (${sources//,/+}) $path"
+    echo "   default branch: $BRANCH  tip: $TIP  remote: ${REMOTE:-none}"
+    echo "   latest release tag: ${TAG:-none}"
+    for k in "${CELLS[@]}"; do
+      printf '   %-8s %-8s %s\n' "${k%%:*}" "${V[${k#*:}]}" "${D[${k#*:}]:-}"
+    done
+    printf '   %-8s %-8s %s\n' "C3.10" "${V[c310]}" "${D[c310]:-}"
+    printf '   %-8s %-8s %s\n' "other" "${V[other]}" "${D[other]:-}"
+    printf '   %-8s %s\n' "backport" "${NOTE[backport]}"
+    printf '   %-8s %s\n' "feedback" "${NOTE[feedback]}"
+  } >>"$DETAILS"
+}
+
+audit_one() { # name path sources
+  local name=$1 REPO=$2 sources=$3 top
+  local -A V=() D=() NOTE=() NOTEJ=()
+  local BRANCH TIP TAG REF REMOTE=""
+  if [ ! -d "$REPO" ]; then emit_row "$name" "$sources" "$REPO" "not found"; return; fi
+  top=$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null) || { emit_row "$name" "$sources" "$REPO" "not a git repo"; return; }
+  [ "$(realpath "$top")" = "$(realpath "$REPO")" ] || { emit_row "$name" "$sources" "$REPO" "not a git repo"; return; }
+  if [ $FETCH = 1 ]; then
+    git -C "$REPO" fetch -q --tags origin 2>/dev/null || echo "fleet-audit: $name: git fetch failed, using the refs as they are" >&2
+  fi
+  REMOTE=$(git -C "$REPO" remote get-url origin 2>/dev/null || true)
+  REF=$(git -C "$REPO" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || REF=""
+  # a dangling origin/HEAD (its target branch is gone) counts as unset
+  if [ -n "$REF" ] && ! git -C "$REPO" rev-parse -q --verify "refs/remotes/$REF" >/dev/null; then REF=""; fi
+  if [ -z "$REF" ]; then
+    local b
+    for b in origin/main origin/master; do
+      if git -C "$REPO" rev-parse -q --verify "refs/remotes/$b" >/dev/null; then REF=$b; break; fi
+    done
+  fi
+  [ -n "$REF" ] || { emit_row "$name" "$sources" "$REPO" "no origin/HEAD (try: git remote set-head origin -a)"; return; }
+  BRANCH=${REF#origin/}
+  TIP=$(git -C "$REPO" rev-parse --short "$REF" 2>/dev/null) || { emit_row "$name" "$sources" "$REPO" "cannot resolve $REF"; return; }
+
+  has() { git -C "$REPO" cat-file -e "$REF:$1" 2>/dev/null && echo yes || echo no; }
+  show() { git -C "$REPO" show "$REF:$1" 2>/dev/null || true; }
+  # No grep -q and no head: with pipefail an early exit would SIGPIPE the writer.
+  grepq() { grep -E -- "$1" >/dev/null; } # stdin
+
+  TAG=$(git -C "$REPO" tag -l 'v[0-9]*' --sort=-v:refname | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sed -n 1p)
+
+  local pub=no
+  { show .github/workflows/release.yml; show .gitlab-ci.yml; } | grepq '-install\.sh' && pub=yes
+  tri inst "scripts/install.sh=$(has scripts/install.sh)" "release-publishes-install.sh=$pub"
+
+  if [ "$(has go.mod)" = no ]; then
+    V[vend]=n/a D[vend]="no go.mod"
+  elif ! show flake.nix | grepq 'buildGoModule|^[[:space:]]*vendorHash[[:space:]]*='; then
+    V[vend]=n/a D[vend]="the flake builds no Go package (no buildGoModule, no vendorHash line)"
+  else
+    # T44: vendor/ is not committed and the flake pins a real vendorHash.
+    # The T36 form (vendor/ committed, or vendorHash = null) is `no`.
+    local vline vstate=absent hook=no vh=no
+    vline=$(show flake.nix | { grep -m1 -E '^[[:space:]]*vendorHash[[:space:]]*=' || true; })
+    if [[ $vline =~ =[[:space:]]*null ]]; then vstate=null
+    elif [[ $vline =~ =[[:space:]]*\"sha256-A{43}=\" ]]; then vstate=placeholder
+    elif [[ $vline =~ =[[:space:]]*\"sha256-[A-Za-z0-9+/]{43}=\" ]]; then vstate=pinned; vh=yes
+    elif [ -n "$vline" ]; then vstate=other
+    fi
+    show .pre-commit-config.yaml | grepq '^[[:space:]]*(-[[:space:]]+)?id:[[:space:]]*vendor-hash' && hook=yes
+    if [ "$(has vendor)" = yes ] || [ "$vstate" = null ]; then
+      V[vend]=no
+      D[vend]="T36 form:"
+      if [ "$(has vendor)" = yes ]; then D[vend]+=" vendor/ is committed;"; fi
+      if [ "$vstate" = null ]; then D[vend]+=" flake vendorHash = null;"; fi
+      D[vend]+=" T44 wants vendor/ uncommitted and a pinned vendorHash"
+    else
+      tri vend "pinned-vendorHash=$vh" "contrib/update-vendor-hash=$(has contrib/update-vendor-hash)" "vendor-hash-hook=$hook"
+      D[vend]="vendor/ not committed; flake vendorHash $vstate; ${D[vend]}"
+    fi
+  fi
+
+  tri stab "contrib/promote-stable=$(has contrib/promote-stable)" "contrib/lib/binary-flake.sh=$(has contrib/lib/binary-flake.sh)" \
+    "contrib/binary-flake.nix.in=$(has contrib/binary-flake.nix.in)"
+  if [ "$(has contrib/stable-flake.nix.in)" = yes ]; then
+    V[stab]=partial
+    D[stab]+="; the old contrib/stable-flake.nix.in is present"
+  fi
+
+  local ymlu=no
+  [ "$(has .github/workflows/unstable.yml)" = yes ] && ymlu=yes
+  show .gitlab-ci.yml | grepq '^unstable:' && ymlu=yes
+  tri unst "contrib/publish-unstable=$(has contrib/publish-unstable)" "unstable-workflow-or-job=$ymlu"
+
+  # C6.2, read the way `toolsmith check` reads it (internal/verbs/check): the
+  # accepted spellings are the legacy basic string "v[0-9]*", the anchored
+  # pattern as a basic string (doubled backslashes) and as a literal string
+  # (single backslashes). Anything else, a literal 'v[0-9]*' or a single
+  # backslash in a basic string included, is neither. With bin-v* tags the
+  # legacy spelling is not accepted.
+  local tpl nbin class=missing rhs cliff_legacy='"v[0-9]*"' cliff_basic cliff_lit
+  cliff_basic='"^v[0-9]+\\.[0-9]+\\.[0-9]+$"'
+  cliff_lit="'^v[0-9]+\.[0-9]+\.[0-9]+\$'"
+  nbin=$(git -C "$REPO" tag -l 'bin-v*' | wc -l)
+  nbin=${nbin//[[:space:]]/}
+  if [ "$(has cliff.toml)" = no ]; then
+    class=nofile
+  else
+    while IFS= read -r tpl; do
+      rhs=${tpl#*=}
+      rhs=${rhs# }
+      while [[ $rhs == " "* ]]; do rhs=${rhs# }; done
+      if [[ $rhs == "$cliff_basic"* || $rhs == "$cliff_lit"* ]]; then class=anchored
+      elif [[ $rhs == "$cliff_legacy"* && $class != anchored ]]; then class=legacy
+      elif [ "$class" = missing ]; then class=neither
+      fi
+    done < <(show cliff.toml | { grep -E '^[[:space:]]*tag_pattern *=' || true; })
+  fi
+  case $class in
+    nofile) V[cliff]=no D[cliff]="no cliff.toml" ;;
+    missing) V[cliff]=no D[cliff]="no tag_pattern line in cliff.toml" ;;
+    anchored) V[cliff]=yes D[cliff]="tag_pattern is anchored; $nbin bin-v tag(s)" ;;
+    legacy)
+      D[cliff]="tag_pattern is the legacy \"v[0-9]*\"; $nbin bin-v tag(s)"
+      if [ "$nbin" -gt 0 ]; then V[cliff]=no; D[cliff]+="; C6.2 wants the anchored pattern when bin-v tags exist"; else V[cliff]=yes; fi
+      ;;
+    *) V[cliff]=no D[cliff]="tag_pattern is neither the legacy nor the anchored spelling that toolsmith check accepts; $nbin bin-v tag(s)" ;;
+  esac
+
+  # C3.10 and the other findings: toolsmith check on an export of the branch.
+  V[c310]=n/a V[other]=-
+  if ! resolve_toolsmith; then
+    D[c310]="no toolsmith: none built from this checkout, none on PATH, FLEET_AUDIT_TOOLSMITH unset"
+  else
+    local ex out rc=0
+    ex=$(mktemp -d "$TMP/export.XXXXXX")
+    if git -C "$REPO" archive --format=tar "$REF" | tar -x -C "$ex" 2>/dev/null; then
+      local outf=$ex.out
+      ( cd "$ex" && exec timeout "${FLEET_AUDIT_CHECK_TIMEOUT:-600}" "$TS_BIN" check . >"$outf" 2>/dev/null ) &
+      CHECK_PID=$!
+      wait "$CHECK_PID" || rc=$?
+      CHECK_PID=""
+      out=$(cat "$outf")
+      if [ $rc -gt 1 ]; then
+        V[c310]=error
+        D[c310]="toolsmith check failed to run (exit $rc)"
+      elif [ $rc -eq 1 ] && ! grep -qE '^C[0-9]+\.[0-9]+: ' <<<"$out"; then
+        V[c310]=error
+        D[c310]="toolsmith check exited 1 and printed no findings"
+      else
+        local f310 f31 n=0 line
+        f310=$({ grep -E '^C3\.10: ' <<<"$out" || true; } | sed -n 1p)
+        while IFS= read -r line; do
+          if [[ $line =~ ^C[0-9]+\.[0-9]+:\  && $line != C3.10:* ]]; then n=$((n + 1)); fi
+        done <<<"$out"
+        V[other]=$n
+        f31=$({ grep -E '^C3\.1: ' <<<"$out" || true; } | sed -n 1p)
+        if [ -n "$f31" ]; then V[c310]=n/a; f310=$f31
+        elif [ -z "$f310" ]; then V[c310]=current
+        elif [[ $f310 =~ stale\ at\ v1\.([0-9]+) ]]; then V[c310]="stale v${BASH_REMATCH[1]}"
+        elif [[ $f310 == *"carries no contractReconciledMinor"* ]]; then V[c310]=missing
+        elif [[ $f310 == *"future contractReconciledMinor"* ]]; then V[c310]=future
+        else V[c310]=invalid
+        fi
+        D[c310]=${f310:-no C3.10 finding}
+      fi
+    else
+      V[c310]=error
+      D[c310]="git archive of $REF failed or was cut short"
+    fi
+    rm -rf "$ex"
+  fi
+  D[other]="count of findings other than C3.10, from the same export"
+
+  notes_cell .toolsmith/backport.md backport
+  notes_cell .toolsmith/feedback.md feedback
+  emit_row "$name" "$sources" "$REPO" ""
+}
+
+resolve_toolsmith || true
+for rp in "${ORDER[@]}"; do
+  audit_one "${NAME[$rp]}" "$rp" "${SRC[$rp]}"
+done
+
+# --- Output ---------------------------------------------------------------------
+
+if [ $JSON = 1 ]; then
+  jq -s . "$JSONL"
+  exit 0
+fi
+
+{
+  printf 'tool\tsource\tbranch@tip\trelease\tT37/T42\tT44\tT39\tT41\tC6.2\tC3.10\tother\tbackport\tfeedback\n'
+  cat "$TSV"
+} | awk -F'\t' '
+  { for (i = 1; i <= NF; i++) { if (length($i) > w[i]) w[i] = length($i); cell[NR, i] = $i } rows = NR; cols = NF }
+  END {
+    for (n = 1; n <= rows; n++) {
+      line = ""
+      for (i = 1; i <= cols; i++) line = line sprintf("%-" w[i] "s%s", cell[n, i], i < cols ? "  " : "")
+      sub(/ +$/, "", line)
+      print line
+    }
+  }'
+if [ $VERBOSE = 1 ]; then
+  echo
+  echo "toolsmith check binary: ${TS_BIN:-none} (${TS_WHY:-unresolved})"
+  cat "$DETAILS"
+fi
+exit 0
