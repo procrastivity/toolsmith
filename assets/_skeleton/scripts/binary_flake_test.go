@@ -256,6 +256,8 @@ func newPromoteStableFixture(t *testing.T) *promoteStableFixture {
 	env := append(gitTestEnv(root),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		m[1]+"_FORGE=github", m[1]+"_FORGE_HOST=github.com", m[1]+"_REPO_PATH=o/r",
+		// A case that reaches the download must not wait out the retries.
+		"BF_RETRY_MAX=0", "BF_RETRY_DELAY=0",
 	)
 	git(t, env, root, "init", "-q", "--bare", "-b", "trunk", upstream)
 	git(t, env, root, "init", "-q", "-b", "trunk", work)
@@ -342,7 +344,9 @@ func TestPromoteStableReadsTheRemoteAndDefaultBranch(t *testing.T) {
 		f := newPromoteStableFixture(t)
 		f.sideRelease()
 		out, code := f.run("v0.0.1")
-		f.wantRefused(out, code, "error: v0.0.1 is not on upstream/trunk; only releases from trunk move stable")
+		// The hint leaves out what the script read: a rerun reads it again.
+		f.wantRefused(out, code, "error: v0.0.1 is not on upstream/trunk; only releases from trunk move stable",
+			"run: contrib/promote-stable --tag-only v0.0.1\n")
 		if got := f.git("rev-parse", "refs/remotes/upstream/trunk"); got != f.git("rev-parse", "trunk") {
 			t.Errorf("refs/remotes/upstream/trunk = %s, want trunk's tip", got)
 		}
@@ -352,14 +356,55 @@ func TestPromoteStableReadsTheRemoteAndDefaultBranch(t *testing.T) {
 		f.sideRelease()
 		f.git("checkout", "-q", "--detach")
 		out, code := f.run("--remote", "upstream", "--default-branch", "trunk", "v0.0.1")
-		f.wantRefused(out, code, "error: v0.0.1 is not on upstream/trunk; only releases from trunk move stable")
+		// The hint repeats the options given: a rerun from here could not
+		// read them.
+		f.wantRefused(out, code, "error: v0.0.1 is not on upstream/trunk; only releases from trunk move stable",
+			"run: contrib/promote-stable --remote upstream --default-branch trunk --tag-only v0.0.1\n")
 	})
 	t.Run("--remote alone reads that remote's default branch", func(t *testing.T) {
 		f := newPromoteStableFixture(t)
 		f.sideRelease()
 		f.git("checkout", "-q", "--detach")
 		out, code := f.run("--remote", "upstream", "v0.0.1")
-		f.wantRefused(out, code, "error: v0.0.1 is not on upstream/trunk")
+		f.wantRefused(out, code, "error: v0.0.1 is not on upstream/trunk",
+			"run: contrib/promote-stable --remote upstream --tag-only v0.0.1\n")
+	})
+	t.Run("--default-branch wins over the remote's HEAD", func(t *testing.T) {
+		f := newPromoteStableFixture(t)
+		f.sideRelease()
+		f.git("push", "-q", "upstream", "side:refs/heads/other")
+		out, code := f.run("--default-branch", "other", "v0.0.1")
+		// The release is on upstream/other, so the checks pass, and the
+		// script stops at the stub curl; its retry hint repeats the option.
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		for _, want := range []string{
+			"Creating stable at v0.0.1",
+			"nothing was pushed",
+			"run: contrib/promote-stable --default-branch other v0.0.1\n",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "is not on upstream/") {
+			t.Errorf("the script compared with the remote's HEAD, not --default-branch:\n%s", out)
+		}
+	})
+	t.Run("a fetch URL that differs from the push URL", func(t *testing.T) {
+		f := newPromoteStableFixture(t)
+		f.git("tag", "-a", "-m", "v0.0.1", "v0.0.1")
+		f.git("push", "-q", "upstream", "refs/tags/v0.0.1")
+		// The fetch URL names a repository that has the tag but no trunk;
+		// the push URL, which names the default branch, stays.
+		fetchOnly := filepath.Join(filepath.Dir(f.work), "fetchonly.git")
+		git(t, f.env, filepath.Dir(f.work), "init", "-q", "--bare", "-b", "elsewhere", fetchOnly)
+		f.git("push", "-q", fetchOnly, "refs/tags/v0.0.1")
+		f.git("remote", "set-url", "upstream", fetchOnly)
+		f.git("remote", "set-url", "--push", "upstream", f.upstream)
+		out, code := f.run("v0.0.1")
+		f.wantRefused(out, code, "error: could not fetch upstream/trunk and the tag v0.0.1; nothing was pushed")
 	})
 	t.Run("no upstream falls back to origin", func(t *testing.T) {
 		f := newPromoteStableFixture(t)

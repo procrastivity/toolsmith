@@ -143,6 +143,13 @@ done
 [[ -n "$TAG" ]] || usage_error "exactly one release tag is required"
 [[ -z "$ASSETS_DIR" || "$DRY_RUN" == 1 ]] || usage_error "--assets-dir is only valid with --dry-run"
 VERSION=${TAG#v}
+# The options the user passed, repeated in every command the script prints
+# for a rerun. A value the script reads itself is left out: a rerun from the
+# same place reads it the same way, and the hint for a run with neither
+# option stays what contrib/release prints as its resume command.
+HINT_OPTS=""
+[[ -z "$REMOTE" ]] || HINT_OPTS+=" --remote ${REMOTE}"
+[[ -z "$DEFAULT_BRANCH" ]] || HINT_OPTS+=" --default-branch ${DEFAULT_BRANCH}"
 # The bin- prefix keeps these tags out of the release namespace: the
 # Makefile's `git describe --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude
 # 'v*[!0-9.]*'` cannot see them (a glob matches the whole tag name).
@@ -288,7 +295,13 @@ check_refs() {
 		echo "error: ${BIN_TAG} is already on ${REMOTE}; a release's binary flake is written once" >&2
 		exit 1
 	fi
-	git fetch -q --no-tags "$REMOTE" "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/${REMOTE}/${DEFAULT_BRANCH}" "refs/tags/${TAG}:refs/tags/${TAG}"
+	# The fetch reads the remote's fetch URL, the checks above its push URL;
+	# when the two name repositories that differ, the fetch can fail.
+	if ! FETCH_OUT=$(git fetch -q --no-tags "$REMOTE" "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/${REMOTE}/${DEFAULT_BRANCH}" "refs/tags/${TAG}:refs/tags/${TAG}" 2>&1); then
+		echo "error: could not fetch ${REMOTE}/${DEFAULT_BRANCH} and the tag ${TAG}; nothing was pushed" >&2
+		printf '%s\n' "$FETCH_OUT" >&2
+		exit 1
+	fi
 	[[ "$REMOTE_TAG" == "$(git rev-parse "refs/tags/${TAG}")" ]] || {
 		echo "error: local tag ${TAG} differs from ${REMOTE}'s" >&2
 		exit 1
@@ -296,7 +309,7 @@ check_refs() {
 	RELEASE_COMMIT=$(git rev-parse "${TAG}^{commit}")
 	if ((!TAG_ONLY)) && ! git merge-base --is-ancestor "$RELEASE_COMMIT" "refs/remotes/${REMOTE}/${DEFAULT_BRANCH}"; then
 		echo "error: ${TAG} is not on ${REMOTE}/${DEFAULT_BRANCH}; only releases from ${DEFAULT_BRANCH} move ${STABLE}" >&2
-		echo "to give it a ${BIN_TAG} tag alone, run: contrib/promote-stable --tag-only ${TAG}" >&2
+		echo "to give it a ${BIN_TAG} tag alone, run: contrib/promote-stable${HINT_OPTS} --tag-only ${TAG}" >&2
 		exit 1
 	fi
 
@@ -306,7 +319,11 @@ check_refs() {
 	set -e
 	case "$LS_REMOTE_STATUS" in
 	0)
-		git fetch -q --no-tags "$REMOTE" "+refs/heads/${STABLE}:refs/remotes/${REMOTE}/${STABLE}"
+		if ! FETCH_OUT=$(git fetch -q --no-tags "$REMOTE" "+refs/heads/${STABLE}:refs/remotes/${REMOTE}/${STABLE}" 2>&1); then
+			echo "error: could not fetch ${REMOTE}/${STABLE}; nothing was pushed" >&2
+			printf '%s\n' "$FETCH_OUT" >&2
+			exit 1
+		fi
 		PARENT=$(git rev-parse "refs/remotes/${REMOTE}/${STABLE}")
 		CURRENT=$(git show "${PARENT}:flake.nix" | sed -n 's/^ *version = "\(.*\)";$/\1/p')
 		[[ -n "$CURRENT" ]] || {
@@ -334,7 +351,7 @@ check_refs() {
 		NEWEST=$(printf '%s\n%s\n' "$CURRENT" "$VERSION" | sort -V | tail -n 1)
 		if [[ "$CURRENT" == "$VERSION" || "$NEWEST" != "$VERSION" ]]; then
 			echo "error: ${STABLE} already names v${CURRENT}; ${TAG} is not newer" >&2
-			echo "to give it a ${BIN_TAG} tag alone, run: contrib/promote-stable --tag-only ${TAG}" >&2
+			echo "to give it a ${BIN_TAG} tag alone, run: contrib/promote-stable${HINT_OPTS} --tag-only ${TAG}" >&2
 			exit 1
 		fi
 		echo "Moving ${STABLE} from v${CURRENT} to ${TAG}"
@@ -358,7 +375,7 @@ if [[ -z "$REUSE" ]]; then
 
 	RETRY_FLAGS=""
 	((!TAG_ONLY)) || RETRY_FLAGS=" --tag-only"
-	RETRY_HINT="when the release has finished, run: contrib/promote-stable${RETRY_FLAGS} ${TAG}"
+	RETRY_HINT="when the release has finished, run: contrib/promote-stable${HINT_OPTS}${RETRY_FLAGS} ${TAG}"
 
 	# A 1-byte range GET: GitHub answers 206 for a published asset and
 	# 404 (curl exit 22) for one that is not there yet, so the probe
@@ -490,8 +507,10 @@ if ((!TAG_ONLY)); then
 fi
 # --atomic: stable and its bin- tag land together or not at all.
 git push --atomic --no-follow-tags "$REMOTE" "${REFSPECS[@]}"
-if ((!TAG_ONLY)); then
-	git fetch -q --no-tags "$REMOTE" "+refs/heads/${STABLE}:refs/remotes/${REMOTE}/${STABLE}"
+# The push is done, so a failed refresh of the remote-tracking ref is only a note.
+if ((!TAG_ONLY)) && ! FETCH_OUT=$(git fetch -q --no-tags "$REMOTE" "+refs/heads/${STABLE}:refs/remotes/${REMOTE}/${STABLE}" 2>&1); then
+	echo "note: pushed, but could not fetch ${REMOTE}/${STABLE} back; run git fetch ${REMOTE}" >&2
+	printf '%s\n' "$FETCH_OUT" >&2
 fi
 
 echo
