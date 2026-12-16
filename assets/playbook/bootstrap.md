@@ -131,6 +131,42 @@ an empty surface. `<tool> install claude-code` into a hermetic
 `<TOOL>_CLAUDE_SKILLS_DIR` should produce a stamped tree, `<tool> doctor`
 should be clean, and a re-install should report `current`.
 
+### Brand files in `art/`
+
+A tool does not need a logo. If it has one, keep the logo and all other
+brand files in a top-level `art/` folder. Name the icon
+`art/<tool>-icon.svg` and its PNG sizes `art/<tool>-icon-<px>.png`, for
+example `art/<tool>-icon-192.png`. Do not put brand files in `assets/`.
+`assets/` is the `go:embed` tree and the shipped share tree (C5.1), so a
+file there goes into every release binary. The contract has no clause
+for `art/` and `toolsmith check` does not look for it, because the
+folder is optional (T53).
+
+The skeleton README starts with a `TODO(<tool>)` paragraph and a logo
+line:
+
+    <img src="art/<tool>-icon.svg" alt="<tool> logo" width="96">
+
+If the tool has a logo, keep the line and delete the paragraph. If it
+has no logo, delete both. Keep this shape:
+
+- Use an HTML `img`. Markdown cannot set a size. A width of 96 shows
+  the 192 px icon at half size.
+- Keep the line on its own, with a blank line before `# <tool>`. The H1
+  then stays plain text for a tool that reads the first heading.
+- Do not add `align`. GitLab can drop it, and the plain line looks the
+  same on GitHub and GitLab.
+- Link the file in `art/`. Do not copy it to another folder.
+
+When you commit an image file:
+
+- Remove the executable bit. A file copied from a Windows drive often
+  has it. Run `chmod -x art/*` before `git add`. If `core.fileMode` is
+  `false`, or the file is already staged, run
+  `git update-index --chmod=-x <file>`.
+- An SVG from an image tool can hold C2PA metadata (a provenance
+  manifest). Remove it if you do not want to publish it.
+
 ## 3. Grow the verb surface
 
 One package per verb under `internal/verbs/<verb>/`, registered in
