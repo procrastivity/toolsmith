@@ -1,3 +1,10 @@
+TODO(toolname): if the tool has a logo in art/, keep the logo line
+below and delete this paragraph. If it has no logo, delete this
+paragraph and the logo line. For where brand files go, run
+`toolsmith doc playbook/bootstrap.md` ("Brand files in art/").
+
+<img src="art/toolname-icon.svg" alt="toolname logo" width="96">
+
 # toolname
 
 TODO(toolname): one paragraph on what this tool is and who it is for.

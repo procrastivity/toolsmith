@@ -559,6 +559,22 @@ func TestGoldenNew(t *testing.T) {
 			goldenCompare(t, filepath.Join("new", tc.name+".stdout"), blobs[0])
 			compareTrees(t, expectedTree(t, []string{skeletonDir, forgeDir}, tc.tool, tc.module), trees[0])
 			assertAnchors(t, trees[0], tc.module)
+
+			// The README opens with the optional logo slot (T53): a TODO paragraph,
+			// the logo on its own line, a blank line, then a plain-text H1, so a
+			// tool that reads the first heading gets the bare name. No align: GitLab
+			// may drop it.
+			readme := string(trees[0]["README.md"].data)
+			if !strings.HasPrefix(readme, "TODO("+tc.tool+"): if the tool has a logo in art/") {
+				t.Errorf("README does not open with the logo-slot TODO for %s", tc.tool)
+			}
+			logo := "\n<img src=\"art/" + tc.tool + "-icon.svg\" alt=\"" + tc.tool + " logo\" width=\"96\">\n\n# " + tc.tool + "\n"
+			if !strings.Contains(readme, logo) {
+				t.Errorf("README lacks the logo line followed by a blank line and # %s", tc.tool)
+			}
+			if strings.Contains(readme, "align=") {
+				t.Error("README logo line has an align attribute")
+			}
 			lock, err := os.ReadFile(filepath.Join(skeletonDir, "flake.lock"))
 			if err != nil {
 				t.Fatalf("reading skeleton flake.lock: %v", err)
