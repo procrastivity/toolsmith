@@ -185,6 +185,9 @@ func gitTestEnv(root string) []string {
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "DIST=",
 		// A forced CI run exports these; the gate cases must not inherit them.
 		"TOOLSMITH_UNSTABLE_FORCE=", "TOOLSMITH_UNSTABLE_KEEP=",
+		// The Unstable job exports the real default branch, which the script
+		// prefers over origin's HEAD. The cases that need it set it explicitly.
+		"TOOLSMITH_DEFAULT_BRANCH=",
 		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
 		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
 	)
