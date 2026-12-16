@@ -764,6 +764,44 @@ digest (T43). Pin the digest and keep the tag beside it in the line, so a
 reader sees the intent. `toolsmith check` audits the framing and the
 digests. The publish-job rule is read, not checked.
 
+**When `make race` takes more than 10 minutes in one package.** `go
+test` stops each package after 10 minutes and panics with a stack dump.
+The skeleton keeps that default on purpose. For a typical tool, `make
+race` takes less than a minute, so a hung test fails in 10 minutes and
+does not hold a pull request until the forge stops the job. `ci.yml`
+runs `make race` on each pull request and each push to `main`. On
+GitLab, the `check` job runs it in each branch, merge request and tag
+pipeline. So a slow package shows on its first pull request. A tool that
+removed `make race` from its CI finds a slow package late, in the
+release or unstable run.
+
+The race detector makes tests slower, and a hosted runner is slower than
+a workstation. The usual cause is a store on `modernc.org/sqlite` that
+migrates a new database for each test and runs its tests in series.
+When a package takes more than 10 minutes on the runner, fix the tests
+first:
+
+- mark the tests `t.Parallel()`, with one database each;
+- migrate one template database once, close it, and copy the file for
+  each test.
+
+Only when that is not enough, add `-timeout` to the `race` target, for
+example `CGO_ENABLED=1 go test -race -timeout 45m ./...`. Then set each
+job limit above that timeout, with time for the other steps in the job.
+For example, with `-timeout 45m`, set the `unstable` job to 75 minutes.
+A hung test then panics with a stack dump before the forge stops the
+job. The limits are:
+
+- GitHub: `unstable.yml` sets `timeout-minutes: 60` on the `unstable`
+  job. The `check` job in `ci.yml` and the `release` job in
+  `release.yml` set no limit, so GitHub's default of 360 minutes
+  applies.
+- GitLab: the `unstable` job sets `timeout: 60m`. The `check` job sets
+  no limit, so the project's job timeout applies (Settings > CI/CD >
+  General pipelines, 60 minutes by default). Add `timeout:` to `check`
+  or raise the project timeout. No job runs longer than its runner's
+  maximum timeout.
+
 **Actions are SHA-pinned** (C6.5). A tag on a third-party action is a
 mutable pointer into someone else's repository, and it runs with your
 release token. Pin the SHA and keep the version in a trailing comment,
