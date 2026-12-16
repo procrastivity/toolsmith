@@ -6,8 +6,9 @@
 # The unstable track is not a release: no v tag, no changelog, and the
 # prerelease is never Latest, so releases/latest and the installer stay on the
 # stable track. It runs from .github/workflows/unstable.yml (a daily schedule,
-# or a manual run on the default branch). GitHub only: the prerelease, the
-# prune and the asset URLs all use the GitHub release API.
+# a successful Release run, or a manual run on the default branch). GitHub
+# only: the prerelease, the prune and the asset URLs all use the GitHub
+# release API.
 #
 # Steps:
 #   1. Resolve HEAD.
