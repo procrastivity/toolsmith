@@ -6,9 +6,10 @@
 # The unstable track is not a release: no tag, no changelog, no GitLab
 # Release, so /-/releases/permalink/latest and the installer stay on the
 # stable track. It runs from the `unstable` job in .gitlab-ci.yml (a pipeline
-# schedule, or a manual pipeline on the default branch with
-# TOOLNAME_UNSTABLE=1). GitLab only: the package upload, the prune and the
-# asset URLs all use the GitLab packages API.
+# schedule, the pipeline that a successful release starts, or a manual
+# pipeline on the default branch; each sets TOOLNAME_UNSTABLE=1). GitLab only:
+# the package upload, the prune and the asset URLs all use the GitLab packages
+# API.
 #
 # Steps:
 #   1. Resolve HEAD.
