@@ -14,3 +14,8 @@ and the tools it produces are shaped; nothing generated here overrides
 them. Read them with `toolsmith doc` (for example,
 `toolsmith doc CONTRACT.md`), not from a clone of the toolsmith repo. The
 binary's copy of the contract is the one its `check` audits against.
+
+Keep a tool's logo and other brand files in a top-level `art/` folder,
+never in `assets/`. The binary embeds `assets/`, so a file there ships
+in every release. `toolsmith doc playbook/bootstrap.md` ("Brand
+files in `art/`") gives the README logo line and the commit rules.
