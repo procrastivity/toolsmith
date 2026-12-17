@@ -122,6 +122,16 @@ read_default_branch() {
 	DEFAULT_BRANCH=$name
 }
 
+# unstable_head REMOTE — print the short sha of the commit REMOTE's unstable
+# branch records, or nothing when the branch is absent or the read fails
+# (git ls-remote, read-only, no fetch).
+unstable_head() {
+	local out
+	out=$(git ls-remote "$1" refs/heads/unstable 2>/dev/null) || return 0
+	out=${out%%[[:space:]]*}
+	printf '%s\n' "${out:0:7}"
+}
+
 # --- Watching the CI run (shared with the other forge's copy) ---
 #
 # After a start or a push the script looks the CI run up, prints where it is,
@@ -337,8 +347,10 @@ case "${1:-}" in
 	else
 		INTERRUPT_HINT="  (the Actions tab of origin's repository on GitHub)"
 	fi
+	UNSTABLE_BEFORE=""
 	if ((WATCH)); then
 		take_floor forge_newest_unstable_run || true
+		UNSTABLE_BEFORE=$(unstable_head "$REMOTE")
 	fi
 	# Not a terminal, so gh prints only the run's URL (and nothing at all when
 	# the API returns no run details); the hint lines it prints on a terminal
@@ -364,9 +376,18 @@ case "${1:-}" in
 			watch_run "$RUN_ID" || WATCH_RC=$?
 			case "$WATCH_RC" in
 			0)
+				UNSTABLE_AFTER=$(unstable_head "$REMOTE")
+				if [[ "$MODE" != --force-unstable && -n "$UNSTABLE_BEFORE" && "$UNSTABLE_AFTER" == "$UNSTABLE_BEFORE" ]]; then
+					echo "The unstable run passed, but unstable already recorded ${UNSTABLE_AFTER}; nothing was published."
+					exit 0
+				fi
 				echo "The unstable run passed."
 				echo
-				echo "Published:"
+				if [[ -n "$UNSTABLE_AFTER" ]]; then
+					echo "Published:"
+				else
+					echo "${CLI} could not read the unstable branch, so it cannot say whether the run published a build. Newest build:"
+				fi
 				if [[ -n "$WEB_URL" ]]; then
 					echo "  ${WEB_URL}/releases (the newest unstable- prerelease)"
 				else
