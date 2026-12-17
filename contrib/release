@@ -386,7 +386,7 @@ case "${1:-}" in
 				if [[ -n "$UNSTABLE_AFTER" ]]; then
 					echo "Published:"
 				else
-					echo "${CLI} could not read the unstable branch, so it cannot say whether the run published a build. Newest build:"
+					echo "git could not read the unstable branch on ${REMOTE}, so it cannot say whether the run published a build. Newest build:"
 				fi
 				if [[ -n "$WEB_URL" ]]; then
 					echo "  ${WEB_URL}/releases (the newest unstable- prerelease)"
