@@ -215,6 +215,13 @@ func gitTestEnv(root string) []string {
 	return append(base,
 		"HOME="+root,
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "DIST=",
+		// git commit, fetch and push may start detached auto maintenance or gc
+		// that keeps writing into the fixture's .git after the test returns,
+		// which fails t.TempDir cleanup with "directory not empty". Turn it off.
+		"GIT_CONFIG_COUNT=3",
+		"GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false",
+		"GIT_CONFIG_KEY_1=gc.auto", "GIT_CONFIG_VALUE_1=0",
+		"GIT_CONFIG_KEY_2=gc.autoDetach", "GIT_CONFIG_VALUE_2=false",
 		// A forced CI run exports these; the gate cases must not inherit them.
 		"TOOLNAME_UNSTABLE_FORCE=", "TOOLNAME_UNSTABLE_KEEP=",
 		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
@@ -401,9 +408,10 @@ func (f *publishFixture) ciEnv(extra ...string) []string {
 		"CI_API_V4_URL=https://gitlab.example.com/api/v4", "CI_PROJECT_ID=42",
 		"CI_SERVER_HOST=gitlab.example.com", "CI_PROJECT_PATH=grp/sub/toolname",
 		"CI_JOB_TOKEN=job-secret", "TOOLNAME_UNSTABLE_TOKEN=tok-secret",
-		"GIT_CONFIG_COUNT=1",
-		"GIT_CONFIG_KEY_0=url."+f.origin+".insteadOf",
-		"GIT_CONFIG_VALUE_0=https://unstable:tok-secret@gitlab.example.com/grp/sub/toolname.git",
+		// Entries 0-2 come from gitTestEnv (auto maintenance off); append, never replace.
+		"GIT_CONFIG_COUNT=4",
+		"GIT_CONFIG_KEY_3=url."+f.origin+".insteadOf",
+		"GIT_CONFIG_VALUE_3=https://unstable:tok-secret@gitlab.example.com/grp/sub/toolname.git",
 		// Empty means the default of 10, not an error.
 		"TOOLNAME_UNSTABLE_KEEP=")
 	return append(env, extra...)
@@ -751,7 +759,7 @@ func TestPublishUnstablePrunesAcrossPages(t *testing.T) {
 func TestPublishUnstableKeepsTheServerPort(t *testing.T) {
 	f := newPublishFixture(t, `[]`)
 	out, err := f.run(t, f.ciEnv("CI_SERVER_FQDN=gitlab.example.com:8443",
-		"GIT_CONFIG_VALUE_0=https://unstable:tok-secret@gitlab.example.com:8443/grp/sub/toolname.git"))
+		"GIT_CONFIG_VALUE_3=https://unstable:tok-secret@gitlab.example.com:8443/grp/sub/toolname.git"))
 	if err != nil {
 		t.Fatalf("publish-unstable: %v\n%s", err, out)
 	}

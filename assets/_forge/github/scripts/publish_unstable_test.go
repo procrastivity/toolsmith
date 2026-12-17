@@ -183,6 +183,13 @@ func gitTestEnv(root string) []string {
 	return append(base,
 		"HOME="+root,
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "DIST=",
+		// git commit, fetch and push may start detached auto maintenance or gc
+		// that keeps writing into the fixture's .git after the test returns,
+		// which fails t.TempDir cleanup with "directory not empty". Turn it off.
+		"GIT_CONFIG_COUNT=3",
+		"GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false",
+		"GIT_CONFIG_KEY_1=gc.auto", "GIT_CONFIG_VALUE_1=0",
+		"GIT_CONFIG_KEY_2=gc.autoDetach", "GIT_CONFIG_VALUE_2=false",
 		// A forced CI run exports these; the gate cases must not inherit them.
 		"TOOLNAME_UNSTABLE_FORCE=", "TOOLNAME_UNSTABLE_KEEP=",
 		// The Unstable job exports the real default branch, which the script
