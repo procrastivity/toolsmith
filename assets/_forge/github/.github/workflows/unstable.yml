@@ -1,9 +1,10 @@
 name: Unstable
 
-# Builds main and publishes it as a prerelease plus the `unstable` branch
-# (contrib/publish-unstable). It builds only when main changed since the last
-# unstable build, and it is never a release: no v tag, never Latest. Actions
-# are SHA-pinned; bump the SHA and the trailing version comment together.
+# Builds the default branch and publishes it as a prerelease plus the
+# `unstable` branch (contrib/publish-unstable). It builds only when the
+# default branch changed since the last unstable build, and it is never a
+# release: no v tag, never Latest. Actions are SHA-pinned; bump the SHA and
+# the trailing version comment together.
 on:
   workflow_run:
     workflows: [Release]
@@ -50,7 +51,8 @@ jobs:
 
       # No Nix-store or Go cache here, by choice: this job publishes binaries
       # that Nix users install, and a restored cache is input nothing
-      # verifies. The cost is a cold build on the days main changed.
+      # verifies. The cost is a cold build on the days the default branch
+      # changed.
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
           # An empty endpoint turns off the installer's diagnostics upload.
