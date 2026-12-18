@@ -86,7 +86,7 @@
       # Downstream flakes consume `pkgs.gitlab` through this overlay;
       # keep it or their inputs break.
       overlays.default = final: prev: {
-        "gitlab" = self.packages.${prev.system}.default;
+        "gitlab" = self.packages.${prev.stdenv.hostPlatform.system}.default;
       };
     };
 }

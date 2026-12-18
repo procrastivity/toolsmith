@@ -51,7 +51,7 @@
         });
 
       overlays.default = final: prev: {
-        "toolname" = self.packages.${prev.system}.default;
+        "toolname" = self.packages.${prev.stdenv.hostPlatform.system}.default;
       };
     };
 }
