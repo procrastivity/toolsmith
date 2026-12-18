@@ -125,6 +125,16 @@ read_default_branch() {
 	DEFAULT_BRANCH=$name
 }
 
+# unstable_head REMOTE — print the short sha of the commit REMOTE's unstable
+# branch records, or nothing when the branch is absent or the read fails
+# (git ls-remote, read-only, no fetch).
+unstable_head() {
+	local out
+	out=$(git ls-remote "$1" refs/heads/unstable 2>/dev/null) || return 0
+	out=${out%%[[:space:]]*}
+	printf '%s\n' "${out:0:7}"
+}
+
 # --- Watching the CI run (shared with the other forge's copy) ---
 #
 # After a start or a push the script looks the CI run up, prints where it is,
@@ -371,8 +381,10 @@ case "${1:-}" in
 	else
 		INTERRUPT_HINT="  (the Pipelines page of origin's project on GitLab)"
 	fi
+	UNSTABLE_BEFORE=""
 	if ((WATCH)); then
 		take_floor forge_newest_unstable_run || true
+		UNSTABLE_BEFORE=$(unstable_head "$REMOTE")
 	fi
 	# glab prints "Created pipeline (id: N), status: ..., ref: ..., weburl: URL".
 	DISPATCH_OUT=$(glab ci run "${RUN_ARGS[@]}")
@@ -399,9 +411,18 @@ case "${1:-}" in
 			watch_run "$RUN_ID" || WATCH_RC=$?
 			case "$WATCH_RC" in
 			0)
+				UNSTABLE_AFTER=$(unstable_head "$REMOTE")
+				if [[ "$MODE" != --force-unstable && -n "$UNSTABLE_BEFORE" && "$UNSTABLE_AFTER" == "$UNSTABLE_BEFORE" ]]; then
+					echo "The unstable pipeline passed, but unstable already recorded ${UNSTABLE_AFTER}; nothing was published."
+					exit 0
+				fi
 				echo "The unstable pipeline passed."
 				echo
-				echo "Published:"
+				if [[ -n "$UNSTABLE_AFTER" ]]; then
+					echo "Published:"
+				else
+					echo "git could not read the unstable branch on ${REMOTE}, so it cannot say whether the pipeline published a build. Newest build:"
+				fi
 				if [[ -n "$WEB_URL" ]]; then
 					echo "  ${WEB_URL}/-/packages (the newest unstable- version of the generic package)"
 				else

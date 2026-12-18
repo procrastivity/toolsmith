@@ -849,6 +849,43 @@ func TestReleaseInterruptDuringLookup(t *testing.T) {
 	}
 }
 
+// unstableHeads fakes git ls-remote for refs/heads/unstable: the nth read
+// prints the nth answer. An answer is a full sha, "" for an absent branch
+// (no output, exit 0), or "FAIL" for an ls-remote error (exit 128). The last
+// answer repeats. Every other git call goes to the real git.
+func (r *releaseRepo) unstableHeads(answers ...string) {
+	r.t.Helper()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		r.t.Skip("git not on PATH")
+	}
+	counter := filepath.Join(r.state, "unstable-reads")
+	script := "#!/bin/sh\ncase \"$*\" in *ls-remote*refs/heads/unstable*)\n" +
+		"n=$(cat '" + counter + "' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '" + counter + "'\n" +
+		"case $n in\n"
+	for i, a := range answers {
+		pat := fmt.Sprint(i + 1)
+		if i == len(answers)-1 {
+			pat = "*"
+		}
+		switch a {
+		case "":
+			script += pat + ") exit 0;;\n"
+		case "FAIL":
+			script += pat + ") echo 'fatal: unable to access' >&2; exit 128;;\n"
+		default:
+			script += pat + ") printf '%s\\trefs/heads/unstable\\n' " + a + "; exit 0;;\n"
+		}
+	}
+	script += "esac;;\nesac\nexec " + realGit + " \"$@\"\n"
+	writeExecutable(r.t, filepath.Join(r.bin, "git"), script)
+}
+
+const (
+	unstableOld = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	unstableNew = "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
 // The unstable track: start the run, find it, watch it.
 func TestReleaseUnstableWatch(t *testing.T) {
 	f := currentForge(t)
@@ -862,7 +899,11 @@ func TestReleaseUnstableWatch(t *testing.T) {
 		watch bool
 	}{
 		{
-			"success", func(r *releaseRepo) { r.shim(f.dispatchKey, f.dispatchOut); f.watchPass(r) }, nil, 0,
+			"success", func(r *releaseRepo) {
+				r.shim(f.dispatchKey, f.dispatchOut)
+				f.watchPass(r)
+				r.unstableHeads(unstableOld, unstableNew)
+			}, nil, 0,
 			[]string{"Unstable ", "777", "The unstable ", "Published:", "newest unstable-"},
 			nil, true,
 		},
@@ -882,7 +923,43 @@ func TestReleaseUnstableWatch(t *testing.T) {
 			r.shim(f.dispatchKey, "")
 			r.shim(f.listKey, f.runs(4100), f.runs(4242, 4100))
 			f.watchPass(r)
+			r.unstableHeads(unstableOld, unstableNew)
 		}, []string{"--force-unstable", "--keep", "3"}, 0, []string{"Unstable ", "4242", "Published:"}, nil, true},
+		{"unstable did not move", func(r *releaseRepo) {
+			r.shim(f.dispatchKey, f.dispatchOut)
+			f.watchPass(r)
+			r.unstableHeads(unstableOld, unstableOld)
+		}, nil, 0, []string{"passed", "already recorded 1111111", "nothing was published"}, []string{"Published:"}, true},
+		{"unstable moved", func(r *releaseRepo) {
+			r.shim(f.dispatchKey, f.dispatchOut)
+			f.watchPass(r)
+			r.unstableHeads(unstableOld, unstableNew)
+		}, nil, 0, []string{"Published:"}, []string{"nothing was published"}, true},
+		{"no unstable branch before, one after", func(r *releaseRepo) {
+			r.shim(f.dispatchKey, f.dispatchOut)
+			f.watchPass(r)
+			r.unstableHeads("", unstableNew)
+		}, nil, 0, []string{"Published:"}, []string{"nothing was published"}, true},
+		{"unstable read fails before, one after", func(r *releaseRepo) {
+			r.shim(f.dispatchKey, f.dispatchOut)
+			f.watchPass(r)
+			r.unstableHeads("FAIL", unstableNew)
+		}, nil, 0, []string{"Published:"}, []string{"nothing was published"}, true},
+		{"no unstable branch before or after", func(r *releaseRepo) {
+			r.shim(f.dispatchKey, f.dispatchOut)
+			f.watchPass(r)
+			r.unstableHeads("")
+		}, nil, 0, []string{"could not read the unstable branch", "cannot say"}, []string{"Published:", "nothing was published"}, true},
+		{"unstable read fails after", func(r *releaseRepo) {
+			r.shim(f.dispatchKey, f.dispatchOut)
+			f.watchPass(r)
+			r.unstableHeads(unstableOld, "FAIL")
+		}, nil, 0, []string{"could not read the unstable branch", "cannot say"}, []string{"Published:", "nothing was published"}, true},
+		{"--force-unstable with the same head", func(r *releaseRepo) {
+			r.shim(f.dispatchKey, f.dispatchOut)
+			f.watchPass(r)
+			r.unstableHeads(unstableOld, unstableOld)
+		}, []string{"--force-unstable"}, 0, []string{"Published:"}, []string{"nothing was published"}, true},
 		{"only an older run exists", func(r *releaseRepo) {
 			r.shim(f.dispatchKey, "")
 			r.shim(f.listKey, f.runs(4100), f.runs(4100))

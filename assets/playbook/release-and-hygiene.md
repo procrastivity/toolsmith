@@ -472,7 +472,14 @@ that this token can still do its work:
 **Manual run.** `contrib/release --unstable` starts the workflow for the
 default branch of the upstream remote (`origin` when the branch has none); `--force-unstable` also sets the force input. Neither tags
 or pushes anything from your machine. The driver then prints the run link
-and watches the run with `gh run watch`. With `--no-watch`, or when `gh`
+and watches the run with `gh run watch`. It reads `unstable` with
+`git ls-remote` before the run and again after the run passes. When the
+branch moved, it prints `Published:` and a link to the releases. When the
+branch did not move, the change gate found nothing new: it prints that
+`unstable` already recorded the commit and that nothing was published. When
+it cannot read the branch, it says so and prints the link without
+`Published:`. `--force-unstable` always builds, so it prints `Published:`.
+With `--no-watch`, or when `gh`
 cannot find the run, it starts the run and exits. You can also use
 `workflow_dispatch` in the Actions tab. The workflow refuses any ref but
 the default branch.
@@ -554,7 +561,14 @@ the GitHub copy in these places:
 with `glab auth login --hostname <host>` (it is not in the dev shell), and start a
 pipeline on the default branch of the upstream remote (`origin` when the
 branch has none). They tag and push nothing. The driver then
-prints the pipeline link and polls the pipeline until it ends. With
+prints the pipeline link and polls the pipeline until it ends. It reads
+`unstable` with `git ls-remote` before the pipeline and again after the
+pipeline passes. When the branch moved, it prints `Published:` and a link
+to the packages. When the branch did not move, the change gate found
+nothing new: it prints that `unstable` already recorded the commit and that
+nothing was published. When it cannot read the branch, it says so and prints
+the link without `Published:`. `--force-unstable` always builds, so it
+prints `Published:`. With
 `--no-watch`, or when `glab` cannot find the pipeline or cannot tell how it
 ended, it starts the pipeline and exits. You can also use
 "Run pipeline" on `main` with the variables, "Play" on the schedule, or
