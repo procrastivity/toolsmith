@@ -496,6 +496,8 @@ var rootPathExemptions = []pathExemption{
 	{prefix: "engineering/", reason: "toolsmith's engineering docs: its ADRs (the T-numbers live on as former IDs) and its Matter records (C7.1, C7.2); a tool writes its own"},
 	{prefix: ".lds/", reason: "lds state for toolsmith's own docs; a tool sets up its own"},
 	{prefix: "docs/README.md", reason: "the index of toolsmith's user docs; the skeleton ships docs/install.md alone"},
+	{prefix: "docs/guides/", reason: "toolsmith's user guides; the skeleton ships docs/install.md alone"},
+	{prefix: "docs/reference/", reason: "toolsmith's user command summary; the skeleton ships docs/install.md alone"},
 	{prefix: "TOOLS.md", reason: "the fleet register; exists once, in toolsmith"},
 	{prefix: "assets/playbook/", reason: "the migration playbook toolsmith ships; a generated tool ships no playbook"},
 	{prefix: "assets/handoff-kit/", reason: "the sidecar templates toolsmith ships; a generated tool ships none"},
