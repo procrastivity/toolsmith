@@ -23,3 +23,7 @@ Rejected: rendering the flow into SKILL.md at install — self-contained offline
 - Related to [ADR-0012](0012-kind-annotation-record.md).
 
 ## Amendments
+
+### 2026-12-18 - A shape's document may live in a reserved group
+
+CONTRACT.md v1.12 lets a tool serve a shape's document under `plumbing toolsmith shape <shape>`, and amends C8.1's two forms when a porcelain verb and a shape share a name. See [ADR-0023](0023-toolsmith-concepts-live-under-a-reserved-plumbing-toolsmith-group.md).

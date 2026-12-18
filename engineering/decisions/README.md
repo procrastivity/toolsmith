@@ -28,3 +28,4 @@ accepted ADR: to change the decision, write a new ADR that supersedes it.
 - [ADR-0020: Pin vendorHash again and stop committing vendor/](0020-pinned-vendor-hash.md)
 - [ADR-0021: Toolsmith's design records live in the engineering track](0021-engineering-track-records.md)
 - [ADR-0022: The skeleton flakes ship a Home Manager module](0022-home-manager-module.md)
+- [ADR-0023: Toolsmith concepts live under a reserved `plumbing toolsmith` group](0023-toolsmith-concepts-live-under-a-reserved-plumbing-toolsmith-group.md)

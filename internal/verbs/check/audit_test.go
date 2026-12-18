@@ -289,7 +289,7 @@ func TestCheckManifestDoc(t *testing.T) {
 	}{
 		{
 			name: "conformant, compact JSON",
-			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":11,"manifest_digest":"sha256:abc"}`,
+			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":12,"manifest_digest":"sha256:abc"}`,
 			want: nil,
 		},
 		{
@@ -302,24 +302,24 @@ func TestCheckManifestDoc(t *testing.T) {
 			doc: `{
   "schemaVersion": 1,
   "contract": "toolsmith/v1",
-  "contractReconciledMinor": 11,
+  "contractReconciledMinor": 12,
   "manifest_digest": "sha256:abc"
 }`,
 			want: nil,
 		},
 		{
 			name: "missing schemaVersion (zero value)",
-			doc:  `{"contract":"toolsmith/v1","contractReconciledMinor":11,"manifest_digest":"sha256:abc"}`,
+			doc:  `{"contract":"toolsmith/v1","contractReconciledMinor":12,"manifest_digest":"sha256:abc"}`,
 			want: []Finding{{"C3.1", "manifest --json carries no schemaVersion"}},
 		},
 		{
 			name: "digest missing the sha256: prefix",
-			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":11,"manifest_digest":"abc"}`,
+			doc:  `{"schemaVersion":1,"contract":"toolsmith/v1","contractReconciledMinor":12,"manifest_digest":"abc"}`,
 			want: []Finding{{"C3.4", "manifest --json carries no manifest_digest"}},
 		},
 		{
 			name: "contract missing the toolsmith/ prefix",
-			doc:  `{"schemaVersion":1,"contract":"other/v1","contractReconciledMinor":11,"manifest_digest":"sha256:abc"}`,
+			doc:  `{"schemaVersion":1,"contract":"other/v1","contractReconciledMinor":12,"manifest_digest":"sha256:abc"}`,
 			want: []Finding{{"C3.6", "manifest --json declares no toolsmith contract version"}},
 		},
 		{
@@ -352,13 +352,13 @@ func TestCheckManifestDoc_ReconciliationMinor(t *testing.T) {
 		doc  string
 		want string
 	}{
-		{"current is clean", base("11"), ""},
-		{"stale names every later history row", base("2"), "v1.3 (C8.1–C8.4 (T30, T31)); v1.4 (C8.5, C3.9 (T32)); v1.5 (C3.10 (T25)); v1.6 (C5.5 (T38)); v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); v1.8 (C1.1, C6.2, C6.4, C6.5 (T42)); v1.9 (C6.5 (T43)); v1.10 (C4.6 (T45)); v1.11 (C7.1, C7.2 (ADR-0021))"},
+		{"current is clean", base("12"), ""},
+		{"stale names every later history row", base("2"), "v1.3 (C8.1–C8.4 (T30, T31)); v1.4 (C8.5, C3.9 (T32)); v1.5 (C3.10 (T25)); v1.6 (C5.5 (T38)); v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); v1.8 (C1.1, C6.2, C6.4, C6.5 (T42)); v1.9 (C6.5 (T43)); v1.10 (C4.6 (T45)); v1.11 (C7.1, C7.2 (ADR-0021)); v1.12 (C8.1, C8.4, C8.6 (ADR-0023))"},
 		{"stale points to manual reconciliation guide", base("2"), "toolsmith doc playbook/reconcile.md"},
 		{"missing is deterministic", `{"schemaVersion":1,"contract":"toolsmith/v1","manifest_digest":"sha256:abc"}`, "carries no contractReconciledMinor"},
 		{"zero is invalid", base("0"), "carries an invalid contractReconciledMinor"},
 		{"malformed is invalid", base(`"two"`), "carries an invalid contractReconciledMinor"},
-		{"future is invalid", base("12"), "records future contractReconciledMinor 12"},
+		{"future is invalid", base("13"), "records future contractReconciledMinor 13"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -734,6 +734,126 @@ func TestMapLookup(t *testing.T) {
 				t.Fatalf("mapLookup = %q, want nil", got.Value)
 			case tt.want != "" && (got == nil || got.Value != tt.want):
 				t.Fatalf("mapLookup = %v, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestCheckShapeDocuments covers the C8.4/C8.6 audit. The manifest lists
+// leaf verbs only, so a grouped tool's documents appear as
+// `plumbing toolsmith shape <x>` and group commands never appear.
+func TestCheckShapeDocuments(t *testing.T) {
+	manifest := func(verbs ...string) string {
+		var parts []string
+		for _, v := range verbs {
+			parts = append(parts, `{"name":"`+v+`","kind":"plumbing"}`)
+		}
+		return `{"verbs":[` + strings.Join(parts, ",") + `]}`
+	}
+	tests := []struct {
+		name  string
+		flows []string          // nil: no assets/flows directory; non-nil: it exists, holding these (empty: none)
+		extra map[string]string // other files under the repo
+		doc   string
+		want  []Finding
+	}{
+		{
+			name: "no assets/flows: no finding",
+			doc:  manifest("plumbing sessions"),
+		},
+		{
+			name:  "flat complete",
+			flows: []string{"retro", "wake"},
+			doc:   manifest("plumbing retro", "plumbing wake", "plumbing doc"),
+		},
+		{
+			name:  "flat missing a document",
+			flows: []string{"retro", "wake"},
+			doc:   manifest("plumbing retro"),
+			want:  []Finding{{"C8.4", "flow assets/flows/wake.md has no document verb `plumbing wake`"}},
+		},
+		{
+			name:  "grouped complete",
+			flows: []string{"retro", "wake"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith shape wake", "plumbing toolsmith asset", "plumbing retro"),
+		},
+		{
+			name:  "grouped missing a document",
+			flows: []string{"retro", "wake"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith asset"),
+			want:  []Finding{{"C8.6", "flow assets/flows/wake.md has no document verb `plumbing toolsmith shape wake`"}},
+		},
+		{
+			name:  "grouped document with no flow",
+			flows: []string{"retro"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith shape ghost", "plumbing toolsmith asset"),
+			want:  []Finding{{"C8.6", "verb `plumbing toolsmith shape ghost` has no flow assets/flows/ghost.md"}},
+		},
+		{
+			name:  "grouped stray member",
+			flows: []string{"retro"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith asset", "plumbing toolsmith extra"),
+			want:  []Finding{{"C8.6", "verb `plumbing toolsmith extra` is not a member of the reserved `plumbing toolsmith` group (shape, asset)"}},
+		},
+		{
+			name:  "grouped with no asset verb",
+			flows: []string{"retro"},
+			doc:   manifest("plumbing toolsmith shape retro"),
+			want:  []Finding{{"C8.6", "the grouped layout has no asset verb `plumbing toolsmith asset`"}},
+		},
+		{
+			name:  "grouped asset child is a stray, not the asset verb",
+			flows: []string{"retro"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith asset export"),
+			want: []Finding{
+				{"C8.6", "the grouped layout has no asset verb `plumbing toolsmith asset`"},
+				{"C8.6", "verb `plumbing toolsmith asset export` is not a member of the reserved `plumbing toolsmith` group (shape, asset)"},
+			},
+		},
+		{
+			name:  "grouped bare shape leaf",
+			flows: []string{"retro"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith shape", "plumbing toolsmith asset"),
+			want:  []Finding{{"C8.6", "verb `plumbing toolsmith shape` takes the shape as an argument; each shape needs its own document verb `plumbing toolsmith shape <x>`"}},
+		},
+		{
+			name:  "empty flows directory, flat",
+			flows: []string{},
+			doc:   manifest("plumbing sessions"),
+		},
+		{
+			name:  "empty flows directory, grouped: asset still required",
+			flows: []string{},
+			doc:   manifest("plumbing toolsmith asset"),
+		},
+		{
+			name:  "non-md file and subdirectory are ignored",
+			flows: []string{"retro"},
+			extra: map[string]string{"assets/flows/notes.txt": "x", "assets/flows/sub.md/keep": "x"},
+			doc:   manifest("plumbing retro"),
+		},
+		{
+			name: "no assets/flows with a stray group member: no finding",
+			doc:  manifest("plumbing toolsmith extra"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := t.TempDir()
+			if tt.flows != nil {
+				if err := os.MkdirAll(filepath.Join(repo, "assets", "flows"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range tt.flows {
+					writeFile(t, repo, "assets/flows/"+f+".md", "# "+f+"\n")
+				}
+			}
+			for rel, c := range tt.extra {
+				writeFile(t, repo, rel, c)
+			}
+			got := checkShapeDocuments(repo, []byte(tt.doc))
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("checkShapeDocuments = %v, want %v", got, tt.want)
 			}
 		})
 	}
