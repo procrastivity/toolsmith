@@ -1,4 +1,4 @@
-# BDS-295 — generated shared-file ownership and recovery
+# Shared-directory ownership — generated shared-file ownership and recovery
 
 Date: 2026-12-06. Repository: procrastivity/toolsmith. Fetched origin/main,
 initial HEAD and implementation base were all
@@ -108,7 +108,7 @@ proved by the deterministic executable concurrency test above.
 See `engineering/implementation/shared-directory-ownership-decisions.md` for C4/T40 dispositions.
 The mechanical checker does not audit ownership/deletion/recovery and its
 audited list is unchanged. The preexisting reconciliation-minor 2 is not
-advanced by a scoped BDS-295 pass; the captured v1.6 corpus remains frozen
+advanced by a scoped pass of this Matter; the captured v1.6 corpus remains frozen
 and now correctly reports stale against v1.7. Existing tree-only lifecycle
 tests passed unchanged, including their historical stamp behavior.
 
@@ -116,6 +116,6 @@ This proves observed ordinary local-filesystem behavior, not adversarial
 symlink-swap resistance, physical power-loss behavior, cross-root atomicity
 or a particular consuming loader's tolerance of overlapping renamed files.
 Linux was executed; Darwin was cross-built only. No release, deployment,
-fleet migration or consumer BDS-296 implementation occurred. The candidate
+fleet migration or consumer implementation occurred. The candidate
 remains local, uncommitted and unpushed pending the parent's independent
 review and explicit integration instructions.
