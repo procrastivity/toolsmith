@@ -23,7 +23,9 @@ this file are those formats, emptied.
 
 What does live in the tool repo: `docs/<matter>/decisions.md` (what
 building this Matter forced), `docs/<matter>/port-spec.md` (C7.2), and
-`evidence/` (C7.3). Those are records the code needs beside it. Plans
+`evidence/` (C7.3). A tool with an `engineering/` track keeps the first
+two at `engineering/implementation/<matter>-decisions.md` and
+`<matter>-port-spec.md`. Those are records the code needs beside it. Plans
 are not.
 
 ## Setting one up

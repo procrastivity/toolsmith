@@ -58,8 +58,7 @@ const (
 //     build a manifest just to ask this, and a stale tree then reads as
 //     Current.
 //  5. The directory is absent, or present but empty, and there is no
-//     stamp: Missing (T6; meaning recorded in
-//     docs/contract-v1-2-reconcile/decisions.md).
+//     stamp: Missing (T6, C4.5).
 //  6. Otherwise: Current.
 //
 // The stamp's toolVersion is never compared: a version bump whose

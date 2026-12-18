@@ -1,7 +1,7 @@
 // Package new implements the `toolsmith new [name]` verb. With a name it
 // retains the fresh-target behavior ported from contrib/new-tool.sh,
 // retired at cutover (Stage 7 of toolsmith-binary).
-// docs/binary/port-spec.md records the script's behavior — cite it, not
+// engineering/implementation/binary-port-spec.md records the script's behavior — cite it, not
 // the shell, for anything that isn't obvious from the code. It
 // instantiates the shipped chassis skeleton as a new tool: create the
 // repository and check git's identity in it (initGitRepo), copy the tree,
@@ -51,7 +51,7 @@ import (
 // code is an artifact of one die() helper with two happy-path callers, and
 // reproducing it would mean suppressing Cobra's usage path to preserve an
 // accident nobody observed. This divergence is recorded as D3 in
-// docs/binary/parity-divergences.md.
+// engineering/implementation/binary-parity-divergences.md.
 func Command(streams *iostreams.Streams) *cobra.Command {
 	var (
 		targetDir string
@@ -178,7 +178,7 @@ func Command(streams *iostreams.Streams) *cobra.Command {
 	// A binary has no repository, so the default is resolved in
 	// validate() instead of being spelled here, and the help text says
 	// what it actually is. Recorded as D5 in
-	// docs/binary/parity-divergences.md.
+	// engineering/implementation/binary-parity-divergences.md.
 	cmd.Flags().StringVar(&targetDir, "dir", "", "where to create the tool (default: ./<name>; omit <name> to use the current directory)")
 	cmd.Flags().StringVar(&nameFlag, "name", "", "tool name for in-place mode (default: current directory basename; cannot combine with <name> or --dir)")
 	cmd.Flags().StringVar(&module, "module", "", "Go module path (default: github.com/procrastivity/<name>; required with --forge gitlab, as <host>/<group>[/<subgroup>]/<project>)")

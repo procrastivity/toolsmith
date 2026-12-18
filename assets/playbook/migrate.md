@@ -173,8 +173,9 @@ it is the correct place to be.
 For every part intake marked **oracle**:
 
 1. Write the port spec first (`playbook/port-spec.md`). It lives at
-   `docs/<matter>/port-spec.md`, committed, with numbered sections that
-   code comments cite (C7.2).
+   `docs/<matter>/port-spec.md` (in a tool with an `engineering/` track,
+   `engineering/implementation/<matter>-port-spec.md`), committed, with
+   numbered sections that code comments cite (C7.2).
 2. Stand up the parity gate before the second verb lands
    (`playbook/parity-gate.md`). A gate written after the port is a test
    of what you built, not of what you promised.
@@ -358,10 +359,12 @@ outside a conversion.
   why a finding stands;
 - re-read CONTRACT.md against what you actually built, and record each
   divergence as an implementation-forced note in
-  `docs/<matter>/decisions.md` (C7.1), with the contract minor you read
+  `docs/<matter>/decisions.md` (in a tool with an `engineering/` track,
+  `engineering/implementation/<matter>-decisions.md`) (C7.1), with the
+  contract minor you read
   against;
 - if the conversion taught the contract something new, that is a
-  DECISIONS.md entry in toolsmith plus a clause — not a comment in your
+  decision (an ADR) in toolsmith plus a clause — not a comment in your
   repo (README, "Evolving the conventions");
 - if the conversion met a gap in toolsmith itself (contract, skeleton,
   playbook or checker) that is not yet a decision, record it in the tool's

@@ -1,20 +1,17 @@
 # `toolsmith-binary` — decisions this Matter made
 
-The design of record is the Phase A plan,
-`~/.claude/plans/write-a-detailed-handoff-recursive-swan.md` (§Phasing
-Phase B, and §Settled decisions item 6). It is external on purpose and is
-never copied into this repo. The planning sidecar is `toolsmith-reboot`
-(`HANDOFF.md`, `SEED-CARDS.md`). The Matter register is wip (T22), so the
-Brief, Body, Workplan, Stages, Steps and the Matter's findings live there.
-This file records what building the Matter forced that CONTRACT.md does
-not say. It is the reconciliation pass that `assets/playbook/migrate.md`
+The Matter register is wip, so the Matter's Brief, Stages, Steps and
+findings live there. This file records what building the Matter forced
+that CONTRACT.md does not say. It is the reconciliation pass that `assets/playbook/migrate.md`
 Stage 8 and CONTRACT.md's Conformance section ask for.
 
 **Status: reconciliation pass complete, read against CONTRACT.md v1.1 at
 `4e645c6`, and amended at step-29.** Six clauses diverge. This file closes
 one of them (C7.1). The other five are recorded with a disposition and are
 not fixed by this pass. Separately, eight `[check]` markers claimed more
-than the checker reads, and step-38 narrowed them (§3).
+than the checker reads, and step-38 narrowed them (§3). The
+contract-v1-2-reconcile Matter later resolved all five divergences: each
+note below ends with its resolution.
 
 ---
 
@@ -226,7 +223,7 @@ trees.
 
 **Resolution (contract-v1-2-reconcile step-14, step-15, step-16):** the
 chassis implements all six states, and C4.5 does not change.
-`docs/contract-v1-2-reconcile/decisions.md` §1 records the design.
+`engineering/implementation/contract-v1-2-reconcile-decisions.md` §1 records the design.
 
 - `harness.Status` derives the state from the three C4.6 comparisons and
   the stamp's `schemaVersion`, and `drift.go`'s comment now points at it.

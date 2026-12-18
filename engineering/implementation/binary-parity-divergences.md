@@ -7,7 +7,7 @@ document no longer governs `toolsmith check` and `toolsmith new` — their
 own tests do.
 
 Matter: `toolsmith-binary`, Stage 4, Step 16. Companion to
-`docs/binary/port-spec.md`, whose §9 rules each of these calls. This
+`engineering/implementation/binary-port-spec.md`, whose §9 rules each of these calls. This
 document is the list `assets/playbook/parity-gate.md` §9 asks for: one
 entry per divergence, with a repro, both behaviors, and the rationale.
 
@@ -316,7 +316,7 @@ for each workflow file.
 
 **Why.** A GitLab tool has no `.github/workflows/`, so the old audit
 reported a false C6.5 finding against a tree that v1.8 makes conformant (T42, D4 in
-`docs/gitlab-forge/decisions.md`). The rule is the one in §1: diverge
+`engineering/implementation/gitlab-forge-decisions.md`). The rule is the one in §1: diverge
 from an accident that misreports conformance.
 
 ### D11 — `check` accepts the strict describe pair beside `--match 'v[0-9]*'`

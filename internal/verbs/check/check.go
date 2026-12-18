@@ -1,6 +1,6 @@
 // Package check implements the `toolsmith check [path]` verb: a Go port
 // of contrib/check-contract, retired at cutover (Stage 7 of
-// toolsmith-binary). docs/binary/port-spec.md records the script's
+// toolsmith-binary). engineering/implementation/binary-port-spec.md records the script's
 // behavior — cite it, not the shell, for anything that isn't obvious
 // from the code. It audits a tool repo against the mechanical
 // ([check]-marked) clauses of CONTRACT.md and reports findings flat,

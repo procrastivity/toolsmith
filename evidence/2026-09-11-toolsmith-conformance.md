@@ -13,12 +13,11 @@ beside the code they verify"). The parity half is
 `evidence/2026-09-10-parity-final.md`, kept at cutover (commit `725e94e`),
 and this record does not repeat it.
 
-This record evidences one part of the `toolsmith-binary` Matter's seal
-(`toolsmith-reboot/HANDOFF.md` §3): "`toolsmith check .` clean on
-toolsmith". The seal's other two parts already hold. The oracles and the
-gate were deleted in one commit (`725e94e`), and the gate's final run is
-in the parity-final record. This record makes the "clean" claim
-checkable later, not only asserted.
+This record evidences one part of the `toolsmith-binary` Matter's seal:
+"`toolsmith check .` clean on toolsmith". The seal's other two parts
+already hold. The oracles and the gate were deleted in one commit
+(`725e94e`), and the gate's final run is in the parity-final record.
+This record makes the "clean" claim checkable later, not only asserted.
 
 ## 2. Reproduction
 

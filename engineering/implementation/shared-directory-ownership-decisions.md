@@ -1,17 +1,12 @@
 # Shared-directory ownership — decisions
 
-The external design of record is the Beau-approved Toolsmith assessment,
-revision 4, sections 1–12:
-https://ampcode.com/artifacts/ky-tavily-toolsmith-assessment-a06d0038-4a00-49db-ab2c-125e732de771.
-Linear BDS-295 covers generic implementation stages 1–4. The existing WIP
-Toolsmith binding holds matter `shared-directory-ownership`
-(`01M94J2ZRVC6EQHVAC39CQK9BP`). This file records implementation choices;
-it does not replace the approved ownership/recovery policies.
+This file records the implementation choices of the shared-directory
+ownership Matter. The ownership and recovery policy is
+[ADR-0018](../decisions/0018-component-ownership.md).
 
-**Status: locally implemented against fetched origin/main
-`b10907811bda9161998df88617b5df6a3236f796`; awaiting independent review.**
-No commit, push, release, consumer migration or default-branch change is
-authorized by this record.
+**Status: implemented and merged at `26574ed`.** The receipt rule for an
+absent component was added later (T45, see
+[Component ownership](../specs/component-ownership.md)).
 
 ## Boundaries and choices
 
@@ -48,12 +43,12 @@ authorized by this record.
 ## Reconciliation and limits
 
 Contract v1.7 extends C4.2, C4.4, C4.6–C4.9 without changing clause anchors
-or the public manifest schema. T40 records Beau's policy approval. Guides
+or the public manifest schema. T40 records the policy. Guides
 cover target selection, historical scope, refusal/force and explicit
 recovery. The checker explicitly excludes runtime ownership/recovery from
 its mechanical audit; its audited-clause list is unchanged.
 
-This is a scoped reconciliation of BDS-295, not a claim that every existing
+This is a scoped reconciliation of this Matter, not a claim that every existing
 Toolsmith clause has been newly reviewed. The preexisting
 `contractReconciledMinor = 2` is intentionally not advanced to 7 on the
 strength of this work. Version-currency tests now use v1.7 as current;
@@ -61,10 +56,9 @@ the captured v1.6 corpus remains frozen and correctly reports stale.
 
 ## Independent review round 1 repairs
 
-The parent returned two confirmed P2 findings. Both were reproduced through
-generated public executables before repair, then the same regression cases
-passed after repair. This is the replacement candidate for re-review, not
-independent clearance. The changes-requested count remains 1 of 5.
+The first independent review returned two confirmed P2 findings. Both were
+reproduced through generated public executables before repair, then the
+same regression cases passed after repair.
 
 - `--recover` with no pending record now refuses any fresh mutation in the
   shared operation engine with `refusal.no-pending-operation`. Install of
@@ -83,9 +77,8 @@ independent clearance. The changes-requested count remains 1 of 5.
 
 ## Where this stands
 
-Generic generated support and executable evidence are ready for independent
-review; see `evidence/2026-12-06-shared-directory-ownership.md`. Consumer
-BDS-296 remains blocked/not started until the parent clears the exact
-candidate. Existing generated apps update deliberately; there is no
-automatic migration, Ky/Tavily target, native service lookup or real user
-installation in this matter.
+The generic generated support and its executable evidence are in
+`evidence/2026-12-06-shared-directory-ownership.md`. A consumer adopts the
+support in its own work. Existing generated apps update deliberately;
+there is no automatic migration, Ky/Tavily target, native service lookup
+or real user installation in this matter.

@@ -11,8 +11,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The two forge overlays hold whole-file copies (D2 in docs/gitlab-forge/
-// decisions.md), so nothing but these tests keeps the copies from drifting
+// The two forge overlays hold whole-file copies (D2 in
+// engineering/implementation/gitlab-forge-decisions.md), so nothing but these tests keeps the copies from drifting
 // apart where they should not. They pin what the forges share, what the
 // layer contract asks of every overlay, and where the GitLab copies may
 // differ. They read the overlay files straight off disk.
