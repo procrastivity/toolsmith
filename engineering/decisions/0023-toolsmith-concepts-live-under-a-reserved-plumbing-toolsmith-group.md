@@ -16,7 +16,7 @@ verb, but no clause names it, so each tool picks its own name.
 
 This rule makes a shape take the best name of a domain verb. When a tool
 has a write verb and a shape with the same name, the tool must rename one
-of them. The tools have done this so far:
+of them. Two tools have done this so far:
 
 - **xwf** needs the write `plumbing start` and the shape `start`. Its
   proposal for one name per transition (xwf ADR-0007, proposed) gives
@@ -27,12 +27,15 @@ of them. The tools have done this so far:
 - **xmr** avoided the same collision with names. It has the write
   `verdict` beside the `review` shape, and `reply` and `respond` beside
   `feedback`.
+
+A generic token does not solve the problem, because generic words are domain words:
+
 - **lds** has top-level domain groups `shape` (`scan`, `validate`,
   `extract`, `close`) and `asset` (`export`, `update`). A generic token
   such as `plumbing shape` would collide with lds on the day that lds
   draws the C8.3 boundary.
 - **wip** has the domain verbs `plumbing start`, `brief`, `status` and
-  `sync`. A generic word is a domain word.
+  `sync`.
 
 The cost is a naming rule that pushes invented names onto the domain
 verbs. A domain verb gives up its best name to a document that only a
@@ -57,19 +60,20 @@ flow calls.
    skeleton ships a `plumbing` tree. The skeleton ships none today. Any
    other tool may move at any time.
 5. When a porcelain verb and a shape share a name, the porcelain verb
-   keeps the top-level name. The shape is delivered in its skill form
-   only. This amends C8.1's two forms for that case.
+   keeps the top-level name. The tool delivers the shape in its skill
+   form only. This amends C8.1's two forms for that case.
 6. A tool that moves keeps each old spelling as a hidden command for at
    least one release, with Cobra's `Deprecated` message on stderr. The
    manifest leaves hidden commands out, so it never projects the
    aliases. A domain verb that now takes an old spelling wins, and the
    tool does not keep that spelling.
-7. The skill form reads its flow through
-   `<tool> plumbing toolsmith asset flows/<shape>.md`.
+7. In the grouped layout, the skill form reads its flow through
+   `<tool> plumbing toolsmith asset flows/<shape>.md`. In the flat
+   layout, it reads its flow through the tool's own asset-resolving verb.
 8. The reserved token is `toolsmith`. The owner chose a clear word over a
    short one, for the T31 reason: only flows and scripts type these
    commands.
-9. This is contract v1.12 (C8.4 amended, C8.6 added). The change is
+9. This is contract v1.12 (C8.1 and C8.4 amended, C8.6 added). The change is
    additive: the flat layout stays valid in v1, so no tool must cut a
    release. This ADR does not retire the flat layout.
 
@@ -91,7 +95,7 @@ is the document of the `start` shape.
 
 - The contract has two layouts until a later version retires the flat
   one. A reader must know which layout a tool uses.
-- A moving tool must keep hidden, deprecated aliases for one release.
+- A moving tool must keep hidden, deprecated aliases for at least one release.
 - Each flow in a moving tool needs an edit, and the skill form needs a
   new projection.
 
@@ -99,8 +103,9 @@ is the document of the `start` shape.
 
 - `toolsmith doc CONTRACT.md` serves the new text with no other change,
   because `contract.go` embeds the file.
-- The checker audits no C8 clause today. A later step adds the audit and
-  the **[check]** marks.
+- Before this change, the checker audited no C8 clause. The same change
+  adds an audit of C8.4 and C8.6 for a repo with `assets/flows/`, and the
+  **[check]** marks.
 
 ---
 

@@ -353,7 +353,7 @@ func TestCheckManifestDoc_ReconciliationMinor(t *testing.T) {
 		want string
 	}{
 		{"current is clean", base("12"), ""},
-		{"stale names every later history row", base("2"), "v1.3 (C8.1–C8.4 (T30, T31)); v1.4 (C8.5, C3.9 (T32)); v1.5 (C3.10 (T25)); v1.6 (C5.5 (T38)); v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); v1.8 (C1.1, C6.2, C6.4, C6.5 (T42)); v1.9 (C6.5 (T43)); v1.10 (C4.6 (T45)); v1.11 (C7.1, C7.2 (ADR-0021)); v1.12 (C8.4, C8.6, C8.1 (ADR-0023))"},
+		{"stale names every later history row", base("2"), "v1.3 (C8.1–C8.4 (T30, T31)); v1.4 (C8.5, C3.9 (T32)); v1.5 (C3.10 (T25)); v1.6 (C5.5 (T38)); v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); v1.8 (C1.1, C6.2, C6.4, C6.5 (T42)); v1.9 (C6.5 (T43)); v1.10 (C4.6 (T45)); v1.11 (C7.1, C7.2 (ADR-0021)); v1.12 (C8.1, C8.4, C8.6 (ADR-0023))"},
 		{"stale points to manual reconciliation guide", base("2"), "toolsmith doc playbook/reconcile.md"},
 		{"missing is deterministic", `{"schemaVersion":1,"contract":"toolsmith/v1","manifest_digest":"sha256:abc"}`, "carries no contractReconciledMinor"},
 		{"zero is invalid", base("0"), "carries an invalid contractReconciledMinor"},
