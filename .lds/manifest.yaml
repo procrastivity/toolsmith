@@ -111,6 +111,15 @@ files:
       number: "0021"
       title: Toolsmith's design records live in the engineering track
     rendered: sha256:7c01b6542e45514007ba77ed74319e2650664a96f1c730eadadb4e92a08b989f
+  - path: engineering/decisions/0023-toolsmith-concepts-live-under-a-reserved-plumbing-toolsmith-group.md
+    asset: templates/adr-madr-minimal.md
+    source: embedded
+    template: sha256:085d6dfff6ec0608d83ca986baba810c597285d1c1f28c89bdf61cc38c4d6ed0
+    vars:
+      date: "2026-12-18"
+      number: "0023"
+      title: Toolsmith concepts live under a reserved `plumbing toolsmith` group
+    rendered: sha256:c566c08f6dcafe9bdac774cbc64c2ab146f2f893b183a3bc144b5e55732bcd05
   - path: engineering/decisions/README.md
     asset: templates/readme-decisions.md
     source: embedded

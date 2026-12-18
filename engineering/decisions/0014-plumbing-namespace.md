@@ -23,3 +23,7 @@ Rejected: a second binary (`<tool>-plumbing`, the bash architecture) — it brea
 - Related to [ADR-0012](0012-kind-annotation-record.md) and [ADR-0013](0013-shapes.md).
 
 ## Amendments
+
+### 2026-12-18 - The grouped layout ends the shape-name reservation
+
+CONTRACT.md v1.12 amends C8.4. The rule that a shape name is reserved inside `plumbing` now describes the flat layout only. In the grouped layout, the documents live under `plumbing toolsmith shape <shape>`, and a domain verb may carry a shape's name. See [ADR-0023](0023-toolsmith-concepts-live-under-a-reserved-plumbing-toolsmith-group.md).
