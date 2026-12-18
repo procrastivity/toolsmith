@@ -88,7 +88,7 @@
       # Downstream flakes consume `pkgs.toolsmith` through this overlay;
       # keep it or their inputs break.
       overlays.default = final: prev: {
-        "toolsmith" = self.packages.${prev.system}.default;
+        "toolsmith" = self.packages.${prev.stdenv.hostPlatform.system}.default;
       };
     };
 }

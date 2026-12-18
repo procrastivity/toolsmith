@@ -51,7 +51,7 @@
         });
 
       overlays.default = final: prev: {
-        "toolsmith" = self.packages.${prev.system}.default;
+        "toolsmith" = self.packages.${prev.stdenv.hostPlatform.system}.default;
       };
     };
 }

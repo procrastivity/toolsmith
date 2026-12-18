@@ -88,7 +88,7 @@
       # Downstream flakes consume `pkgs.toolname` through this overlay;
       # keep it or their inputs break.
       overlays.default = final: prev: {
-        "toolname" = self.packages.${prev.system}.default;
+        "toolname" = self.packages.${prev.stdenv.hostPlatform.system}.default;
       };
     };
 }
