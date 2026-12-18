@@ -1,21 +1,21 @@
 {
-  # Generated from contrib/binary-flake.nix.in on main by
+  # Generated from contrib/binary-flake.nix.in on the default branch by
   # contrib/promote-stable (stable, bin-vX.Y.Z; once per release) and
   # contrib/publish-unstable (unstable; once per build). Do not edit.
-  description = "toolsmith v0.0.13, prebuilt binaries";
+  description = "toolsmith v0.0.14, prebuilt binaries";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/ac62194c3917d5f474c1a844b6fd6da2db95077d";
 
   outputs = { self, nixpkgs }:
     let
-      version = "0.0.13";
+      version = "0.0.14";
 
       # Each build publishes these binaries and no others, so other
       # systems get no package here. To build from source, use the flake
-      # on main or at a release tag instead of this branch.
+      # on the default branch or at a release tag instead of this branch.
       assets = {
-        x86_64-linux = { name = "toolsmith-linux-amd64"; hash = "sha256-+Hyrm9YWZLi3JVH8E2oczW6UBgnpVbPRgelntrlcDsw="; };
-        aarch64-darwin = { name = "toolsmith-darwin-arm64"; hash = "sha256-Mc24bU/4JhK+LjsPQ/TmaVRyIQmAzXFe9Qd153Nbx9k="; };
+        x86_64-linux = { name = "toolsmith-linux-amd64"; hash = "sha256-BpHe07oPfyIp/3+WIioRMg4PpXMrEYCfHbdmnHoNahM="; };
+        aarch64-darwin = { name = "toolsmith-darwin-arm64"; hash = "sha256-EGT3jTEsNqyGUMpNp+mt5+iQ5JkMU3FEZBfNkpSe1Sg="; };
       };
 
       forEachSystem = nixpkgs.lib.genAttrs (builtins.attrNames assets);
@@ -31,7 +31,7 @@
             pname = "toolsmith";
             inherit version;
             src = pkgs.fetchurl {
-              url = "https://github.com/procrastivity/toolsmith/releases/download/v0.0.13/${asset.name}";
+              url = "https://github.com/procrastivity/toolsmith/releases/download/v0.0.14/${asset.name}";
               inherit (asset) hash;
             };
             dontUnpack = true;
