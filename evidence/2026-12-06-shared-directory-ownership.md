@@ -105,7 +105,7 @@ proved by the deterministic executable concurrency test above.
 
 ## Reconciliation and delivery limits
 
-See `docs/shared-directory-ownership/decisions.md` for C4/T40 dispositions.
+See `engineering/implementation/shared-directory-ownership-decisions.md` for C4/T40 dispositions.
 The mechanical checker does not audit ownership/deletion/recovery and its
 audited list is unchanged. The preexisting reconciliation-minor 2 is not
 advanced by a scoped BDS-295 pass; the captured v1.6 corpus remains frozen

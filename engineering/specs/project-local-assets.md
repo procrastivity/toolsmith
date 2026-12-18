@@ -18,6 +18,30 @@ A tool may let a named runtime reader take a known shipped asset from one select
 
 ## Behavior
 
+### How a user selects a root
+
+The default asset chain remains XDG override → shipped share → embedded.
+An override of `_skeleton/` does not cover the forge overlay: copies of
+`.github/`, `scripts/install.sh`, `contrib/release`, `contrib/publish-unstable`
+and the two scripts tests must live in `_forge/github/` of the override
+directory, or the shipped overlay wins.
+For an opted-in runtime read, `--project-root PATH` selects one exact
+project root; it is never inferred from Git, the current directory, or an
+environment variable. For example, toolsmith can serve a local version of
+the already-shipped migration guide from
+`/work/acme/.toolsmith/assets/playbook/migrate.md`:
+
+```sh
+toolsmith --project-root /work/acme doc playbook/migrate.md
+(cd /work/acme/subdir && toolsmith --project-root .. doc playbook/migrate.md)
+```
+
+Only known shipped names can be replaced; a missing local file falls back
+through the normal chain, while an invalid or unsafe selected path refuses.
+`toolsmith doc` listing, `CONTRACT.md`, manifest, install, and doctor do not
+read the selected root. Other commands are affected only when their runtime
+reader explicitly opts in; see C5.5.
+
 ### The optional C5.5 capability
 
 Former ID: T38.

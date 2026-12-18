@@ -18,8 +18,8 @@ The gate ran on the tree the cutover commit is built from: `641dc79`
 plus the step-35 sweep, uncommitted. The sweep touched eleven files:
 
 ```
- docs/binary/parity-divergences.md      |  25 +++---
- docs/binary/port-spec.md               |  14 ++--
+ engineering/implementation/binary-parity-divergences.md      |  25 +++---
+ engineering/implementation/binary-port-spec.md               |  14 ++--
  drift/drift_test.go                    |  40 +++++-----
  internal/verbs/check/audit.go          | 134 ++++++++++++++++++---------------
  internal/verbs/check/check.go          |  53 +++++++------

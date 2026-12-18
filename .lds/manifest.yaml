@@ -8,14 +8,61 @@ files:
       engineering: ../engineering/
       explanation: No pages yet.
       getting_started: No pages yet.
-      guides: No pages yet.
+      guides: |-
+        - [All pages](guides/)
+        - [Migrate an existing tool](guides/migrate-an-existing-tool.md)
+        - [Start a new tool](guides/start-a-new-tool.md)
       other: ""
-      reference: No pages yet.
+      reference: |-
+        - [All pages](reference/)
+        - [toolsmith commands](reference/commands.md)
       stay: |-
         ## Files kept in place
 
         - [Install toolsmith](install.md)
-    rendered: sha256:63067639f274e13395d64ce155bc368ecc4ed30bdd74368f5b0ee63db3784512
+    rendered: sha256:951533df25622fb021f99e83b199924c5b8b1502f33032ccf4dc4a405495a412
+  - path: docs/guides/README.md
+    asset: templates/readme-user-type.md
+    source: embedded
+    template: sha256:ae12f654b78bf6c2bb7d1c1ed82a15f506d364ec7e80a54c66e9efc7d0480942
+    vars:
+      index: |-
+        - [Migrate an existing tool](migrate-an-existing-tool.md)
+        - [Start a new tool](start-a-new-tool.md)
+      title: Guides
+    rendered: sha256:76f5fc6e55e50e001bb273c1d0a395dfcb8ab4aab29bb3967f49cda82bc9755f
+  - path: docs/guides/migrate-an-existing-tool.md
+    asset: templates/user-guide.md
+    source: embedded
+    template: sha256:b6c8dee8cebab347006a020cb2e69f68dc006f860d6ab058487b2fffcba235ba
+    vars:
+      date: "2026-12-18"
+      title: Migrate an existing tool
+    rendered: sha256:10a3f55360a13727f6dbbd624804a2f4c39f6e4e7d5fa6d9d12a78ad4231a30a
+  - path: docs/guides/start-a-new-tool.md
+    asset: templates/user-guide.md
+    source: embedded
+    template: sha256:b6c8dee8cebab347006a020cb2e69f68dc006f860d6ab058487b2fffcba235ba
+    vars:
+      date: "2026-12-18"
+      title: Start a new tool
+    rendered: sha256:743541688a8c327ba3078e5cad99f3718f7af124cdc711d7b23332ed8c4408d9
+  - path: docs/reference/README.md
+    asset: templates/readme-user-type.md
+    source: embedded
+    template: sha256:ae12f654b78bf6c2bb7d1c1ed82a15f506d364ec7e80a54c66e9efc7d0480942
+    vars:
+      index: '- [toolsmith commands](commands.md)'
+      title: Reference
+    rendered: sha256:893b2a493d0c13012de127e656d2e0159a3c80ba6fe3964079dc54e2cdcca6a4
+  - path: docs/reference/commands.md
+    asset: templates/user-reference.md
+    source: embedded
+    template: sha256:6e5463e2725ef9778919ff8bcd62720fd3a192eb21871bbb5b8f3bc43730aa5f
+    vars:
+      date: "2026-12-18"
+      title: toolsmith commands
+    rendered: sha256:7822720d99d7538c4f5c67a819b61bf026c9c36e9054cbbca934d1fbe9a3ea48
   - path: engineering/README.md
     asset: templates/readme-engineering.md
     source: embedded
@@ -45,8 +92,16 @@ files:
     source: embedded
     template: sha256:3dff1d44a8dbcb62da5e610379ba76e4ae868e3bd4ca20887d0ec198b5e9af9d
     vars:
-      index: No pages yet.
-    rendered: sha256:4352130e6b292f728e8cd2e938ccb34edc15e8a0f8eed488eb438b51c00b5c97
+      index: '- [toolsmith overview](overview.md)'
+    rendered: sha256:2ab18bdf9a5523b974429d102cd0d207cdeabe711628c629ec06f724def5a684
+  - path: engineering/architecture/overview.md
+    asset: templates/architecture-c4-lite.md
+    source: embedded
+    template: sha256:9166b438c77548196b595d58b15cb727086264a5993aea3ddd560a771304a15c
+    vars:
+      date: "2026-12-18"
+      title: toolsmith overview
+    rendered: sha256:b4fbea53626eddd26d957a0fb9fb52553f090075880a04c428be102c3fe828d7
   - path: engineering/decisions/0021-engineering-track-records.md
     asset: templates/adr-madr-minimal.md
     source: embedded
@@ -96,7 +151,16 @@ files:
         - [`contract-v1-2-reconcile` — decisions this Matter made](contract-v1-2-reconcile-decisions.md)
         - [`gitlab-forge` — decisions this Matter made](gitlab-forge-decisions.md)
         - [Shared-directory ownership — decisions](shared-directory-ownership-decisions.md)
-    rendered: sha256:75717a8705e82fdcd5b8bcf1f8937381f3df8e43995178c17e92c80b737d4b62
+        - [Tech stack](tech-stack.md)
+    rendered: sha256:02a875bd172621698b536494d55984a44c68cfd83a487461a2678cec7bb8120a
+  - path: engineering/implementation/tech-stack.md
+    asset: templates/implementation-tech-stack.md
+    source: embedded
+    template: sha256:3bd37e9113d6664a19b10ec95dd969e3a7f1e4f11c008483fd5b1e153ee570bd
+    vars:
+      date: "2026-12-18"
+      title: Tech stack
+    rendered: sha256:f37bf7222412bb81d907443646ccb6b7ddfc590c60be5d7ddda92bf27aac6ece
   - path: engineering/other/README.md
     asset: templates/readme-other.md
     source: embedded
@@ -112,14 +176,33 @@ files:
       index: |-
         - [Glossary](glossary.md)
         - [Porcelain and plumbing: how the concept narrowed, and what it costs](porcelain-plumbing-lineage.md)
-    rendered: sha256:15cdb3c9445bbf127967caa39065e342e7d201eee8e3e9b5ffed6999f847e65b
+        - [toolsmith vision](vision.md)
+    rendered: sha256:50af38b277c49afa29d4acceba48e6e153dd48c43d8b2bd49ac81c03e53a9c84
+  - path: engineering/product/vision.md
+    asset: templates/prd-lean.md
+    source: embedded
+    template: sha256:51bc1c68140f2d6f9fe1101a1f3a8df9c4c5eb767920a6aba33665369b57127b
+    vars:
+      date: "2026-12-18"
+      title: toolsmith vision
+    rendered: sha256:f9e67e436cded959112e8a07e1cd5fc5bc0226dcaee69d223edf795dde0c8575
   - path: engineering/reference/README.md
     asset: templates/readme-reference.md
     source: embedded
     template: sha256:0e51932cbaa81dcae20424748e9eeed262ef80858df5ec032ac67f258f9bc652
     vars:
-      index: '- [Former IDs](former-ids.md)'
-    rendered: sha256:356ded8a1bf5026005e82e9993f506ea729c6914d68cb5b77f49514e0f936e55
+      index: |-
+        - [toolsmith CLI](cli.md)
+        - [Former IDs](former-ids.md)
+    rendered: sha256:a41312af1ba32c20612b483882c3684607e6fdad8646f0be41105f0059322457
+  - path: engineering/reference/cli.md
+    asset: templates/reference-cli.md
+    source: embedded
+    template: sha256:16c5bbd52ad9f7f1ed3db4fa56c90c69bf66489d08aba3fe33d45b2ad471b431
+    vars:
+      date: "2026-12-18"
+      title: toolsmith CLI
+    rendered: sha256:4b394d1449f546c0ed49ced4f19339ccd5bc83b4639898d596ec8c8796cb958c
   - path: engineering/specs/README.md
     asset: templates/readme-specs.md
     source: embedded

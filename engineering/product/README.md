@@ -8,3 +8,4 @@ or not.
 
 - [Glossary](glossary.md)
 - [Porcelain and plumbing: how the concept narrowed, and what it costs](porcelain-plumbing-lineage.md)
+- [toolsmith vision](vision.md)

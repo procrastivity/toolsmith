@@ -17,7 +17,9 @@ No pages yet.
 
 These pages are the how-to guides. Each one shows how to do one task.
 
-No pages yet.
+- [All pages](guides/)
+- [Migrate an existing tool](guides/migrate-an-existing-tool.md)
+- [Start a new tool](guides/start-a-new-tool.md)
 
 ## Reference
 
@@ -25,7 +27,8 @@ These pages are the reference: short summaries of the commands and the
 settings that users set. Each one links to the full engineering
 reference.
 
-No pages yet.
+- [All pages](reference/)
+- [toolsmith commands](reference/commands.md)
 
 ## Explanation
 

@@ -12,3 +12,4 @@ another layer, then remove the page.
 - [`contract-v1-2-reconcile` — decisions this Matter made](contract-v1-2-reconcile-decisions.md)
 - [`gitlab-forge` — decisions this Matter made](gitlab-forge-decisions.md)
 - [Shared-directory ownership — decisions](shared-directory-ownership-decisions.md)
+- [Tech stack](tech-stack.md)

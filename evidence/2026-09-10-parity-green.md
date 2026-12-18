@@ -60,7 +60,7 @@ exit=0
 
 This is Stage 8's seal condition, met early and recorded here because it
 is free to check. It is not the seal — Stage 8 also requires the oracle
-deleted and the findings landed in `DECISIONS.md` and `CONTRACT.md`.
+deleted and the findings landed in the decision register and `CONTRACT.md`.
 
 ## 4. `make parity`
 
@@ -80,7 +80,7 @@ parity: all cases passed
 | CLI contract, `new` | 5 | the C2.4 exit-code divergence pinned on both sides |
 
 Every deliberate difference between the two implementations is written up
-in `docs/binary/parity-divergences.md` (Step 16). Six of its eight entries
+in `engineering/implementation/binary-parity-divergences.md` (Step 16). Six of its eight entries
 are asserted by the gate above rather than merely recorded.
 
 ### The corpus pin drifted, and the gate caught it
