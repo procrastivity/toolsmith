@@ -1,0 +1,366 @@
+version: 2
+sources:
+  DECISIONS.md: {sha256: "9f1cda4c57d40c094f31a403d1a2f3c266bd0592e912dadb85db7c3c147cea26", lines: 65}
+  docs/binary/decisions.md: {sha256: "e1d4c76a47c80754357a8cabc8df366dbc01ff547f61531049482efebe8c42d4", lines: 327}
+  docs/binary/parity-divergences.md: {sha256: "003b8d79b54971aca795352a0efbf11b0ba79f2d3d1eb76a956eaf7d022f97df", lines: 532}
+  docs/binary/port-spec.md: {sha256: "7be14cf8ecdfe44d2f467aa81f275446c7ba3b2c8c63076e0dd5c498be16d477", lines: 748}
+  docs/contract-v1-2-reconcile/decisions.md: {sha256: "d31dde0109bc003a5cef33974c4910903b9482bdcc531bc01252821edf617228", lines: 262}
+  docs/gitlab-forge/decisions.md: {sha256: "86d152cfb70c4bc2a4d72eb96b15988e53b6a4b6d09e9229153a4fb4524aa143", lines: 930}
+  docs/lineage/porcelain-plumbing.md: {sha256: "434550cc34a6ea488af86771855c2b174f4040fdb1c795b11102e2a0cccbf0e1", lines: 259}
+  docs/shared-directory-ownership/decisions.md: {sha256: "c279813910b4a0be1438ad7d93c81b5759aa774d5b2f79be7ce3bd6b3bb1edf1", lines: 91}
+route: "ce173272062cfe5e6d242e0943d2d89075c6fff637dcbb30b03e40c0acd39304"
+entries:
+  - id: t2-share-the-contract-not-a-library
+    from:
+      - {file: DECISIONS.md, lines: 13}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0001-share-the-contract-not-a-library.md
+    title: "Tools share the contract, not a library"
+    confidence: medium
+    reason: "rule that every tool obeys: chassis code is copied per tool; rejects a shared library and cross-repo version coupling"
+    aliases: [T2]
+  - id: t3-every-target-is-a-go-binary
+    from:
+      - {file: DECISIONS.md, lines: 14}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0002-every-target-is-a-go-binary.md
+    title: "Every conversion target becomes a Go binary"
+    confidence: medium
+    reason: "rule for every conversion; rejects a lighter asset-pack tier"
+    aliases: [T3]
+  - id: t4-compiling-skeleton
+    from:
+      - {file: DECISIONS.md, lines: 15}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0003-compiling-skeleton.md
+    title: "The skeleton is a compiling Go module"
+    confidence: medium
+    reason: "expensive to reverse: every tool is instantiated from it; rejects a text-template skeleton"
+    aliases: [T4]
+  - id: t6-six-drift-states
+    from:
+      - {file: DECISIONS.md, lines: 17}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0004-six-drift-states.md
+    title: "Drift vocabulary is the six states"
+    confidence: medium
+    reason: "rule that every tool doctor and install obey (C4.5); rejects the per-file added/removed/changed floor as the vocabulary"
+    aliases: [T6]
+  - id: t9-manifest-and-stamp
+    from:
+      - {file: DECISIONS.md, lines: 20}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0005-manifest-and-stamp.md
+    title: "The manifest is the self-description and the stamp is install state"
+    confidence: medium
+    reason: "naming rule for every tool; rejects the collision that ste9 proved"
+    aliases: [T9]
+  - id: t14-port-specs-are-committed
+    from:
+      - {file: DECISIONS.md, lines: 25}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0006-port-specs-are-committed.md
+    title: "Port specs are committed in the repo"
+    confidence: medium
+    reason: "rule for every port (C7.2); rejects a spec in an ephemeral scratchpad"
+    aliases: [T14]
+  - id: t17-no-reusable-workflows
+    from:
+      - {file: DECISIONS.md, lines: 28}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0007-no-reusable-workflows.md
+    title: "Reusable GitHub workflows are rejected for v1"
+    confidence: medium
+    reason: "a later reader will question it: rejects workflow_call because cross-repo coupling cuts against T2"
+    aliases: [T17]
+  - id: t18-one-worked-harness-target
+    from:
+      - {file: DECISIONS.md, lines: 29}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0008-one-worked-harness-target.md
+    title: "The skeleton ships one worked harness target"
+    confidence: medium
+    reason: "a later reader will question it: rejects shipping every target, as wip did"
+    aliases: [T18]
+  - id: t20-contract-versioning
+    from:
+      - {file: DECISIONS.md, lines: 31}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0009-contract-versioning.md
+    title: "Contract versioning"
+    confidence: medium
+    reason: "rule for every contract change and every tool manifest"
+    aliases: [T20]
+  - id: t24-derived-conformance
+    from:
+      - {file: DECISIONS.md, lines: 35}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0010-derived-conformance.md
+    title: "Conformance is derived and the minor lives in the clause history"
+    confidence: medium
+    reason: "breaks from T8 and rejects a declared minor version"
+    aliases: [T24]
+  - id: t28-doc-verb
+    from:
+      - {file: DECISIONS.md, lines: 39}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0011-doc-verb.md
+    title: "The binary serves the contract, playbook and kit through toolsmith doc"
+    confidence: medium
+    reason: "rule that shipped prose obeys: name docs by doc name; rejects a data dir, skill references and moving CONTRACT.md"
+    aliases: [T28]
+  - id: t29-kind-annotation-record
+    from:
+      - {file: DECISIONS.md, lines: 40}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0012-kind-annotation-record.md
+    title: "The kind annotation carries the determinism axis alone"
+    confidence: medium
+    reason: "records the C3.2 choice that every tool manifest obeys; a later reader will question the narrowed porcelain meaning"
+    aliases: [T29]
+  - id: t30-shapes
+    from:
+      - {file: DECISIONS.md, lines: 41}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0013-shapes.md
+    title: "Shapes are a contract concept"
+    confidence: medium
+    reason: "rule for every tool that ships an LLM workflow (C8.1-C8.2); rejects rendering the flow at install and tool-local shapes"
+    aliases: [T30]
+  - id: t31-plumbing-namespace
+    from:
+      - {file: DECISIONS.md, lines: 42}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0014-plumbing-namespace.md
+    title: "The plumbing namespace is the audience boundary"
+    confidence: medium
+    reason: "rule for every tool that ships shapes (C8.3-C8.4); rejects a second binary"
+    aliases: [T31]
+  - id: t32-verb-pairs
+    from:
+      - {file: DECISIONS.md, lines: 43}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0015-verb-pairs.md
+    title: "Verb pairs and the alias-of manifest field"
+    confidence: medium
+    reason: "rule for every tool with the C8.3 boundary (C8.5, C3.9); rejects alias-of on the canonical member and a pairs section"
+    aliases: [T32]
+  - id: t36-commit-vendor
+    from:
+      - {file: DECISIONS.md, lines: 47}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0016-commit-vendor.md
+    title: "Commit vendor/ and drop the vendorHash pin"
+    confidence: medium
+    reason: "expensive to reverse: fleet-wide repository posture; superseded by T44"
+    aliases: [T36]
+  - id: t39-stable-branch
+    from:
+      - {file: DECISIONS.md, lines: 50}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0017-stable-branch.md
+    title: "Nix installs the release binary from a generated stable branch"
+    confidence: medium
+    reason: "a later reader will question it: rejects stable as the release commit, CI pushing stable, Cachix and a moving tag"
+    aliases: [T39]
+  - id: t40-component-ownership
+    from:
+      - {file: DECISIONS.md, lines: 51}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0018-component-ownership.md
+    title: "Component plans own complete files in shared roots"
+    confidence: medium
+    reason: "rule that every lifecycle verb obeys (C4, v1.7); rejects owning a shared parent and receipt-authorized paths"
+    aliases: [T40]
+  - id: t42-gitlab-forge
+    from:
+      - {file: DECISIONS.md, lines: 53}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0019-gitlab-forge.md
+    title: "GitLab is a second forge for the release kit"
+    confidence: medium
+    reason: "expensive to reverse: contract v1.8 and a skeleton overlay; rejects forge detection from the module host and per-tool forge libraries"
+    aliases: [T42]
+  - id: t44-pinned-vendor-hash
+    from:
+      - {file: DECISIONS.md, lines: 55}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/decisions/0020-pinned-vendor-hash.md
+    title: "Pin vendorHash again and stop committing vendor/"
+    confidence: medium
+    reason: "supersedes T36; expensive to reverse: fleet-wide posture; rejects gomod2nix and per-tool choice"
+    aliases: [T44]
+  - id: glossary
+    from:
+      - {file: DECISIONS.md, lines: 12}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/product/glossary.md
+    title: "Glossary"
+    confidence: medium
+    reason: "names the repo and the chassis: product terms"
+    aliases: [T1]
+  - id: chassis
+    from:
+      - {file: DECISIONS.md, lines: 16}
+      - {file: DECISIONS.md, lines: 37}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/specs/chassis.md
+    title: "Chassis errors and exit codes"
+    confidence: medium
+    reason: "clause rationale for C2.4 and C2.5: a code under an existing rule"
+    aliases: [T5, T26]
+  - id: manifest
+    from:
+      - {file: DECISIONS.md, lines: 18}
+      - {file: DECISIONS.md, lines: 19}
+      - {file: DECISIONS.md, lines: 34}
+      - {file: DECISIONS.md, lines: 36}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/specs/manifest.md
+    title: "The manifest"
+    confidence: medium
+    reason: "manifest fields (C3.4, C3.6, C3.8, C3.10): how the feature works"
+    aliases: [T7, T8, T23, T25]
+  - id: harness-projection
+    from:
+      - {file: DECISIONS.md, lines: 21}
+      - {file: DECISIONS.md, lines: 22}
+      - {file: DECISIONS.md, lines: 23}
+      - {file: DECISIONS.md, lines: 24}
+      - {file: DECISIONS.md, lines: 38}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/specs/harness-projection.md
+    title: "Harness projection"
+    confidence: medium
+    reason: "install-target classes and generated text (C4.4, C4.8, C4.9): features, not ADRs"
+    aliases: [T10, T11, T12, T13, T27]
+  - id: skeleton
+    from:
+      - {file: DECISIONS.md, lines: 26}
+      - {file: DECISIONS.md, lines: 45}
+      - {file: DECISIONS.md, lines: 46}
+      - {file: DECISIONS.md, lines: 61}
+      - {file: DECISIONS.md, lines: 62}
+      - {file: DECISIONS.md, lines: 64}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/specs/skeleton.md
+    title: "The skeleton"
+    confidence: medium
+    reason: "skeleton hygiene and README shape: register-only features of one tree"
+    aliases: [T15, T34, T35, T50, T51, T53]
+  - id: release-kit
+    from:
+      - {file: DECISIONS.md, lines: 27}
+      - {file: DECISIONS.md, lines: 44}
+      - {file: DECISIONS.md, lines: 48}
+      - {file: DECISIONS.md, lines: 52}
+      - {file: DECISIONS.md, lines: 54}
+      - {file: DECISIONS.md, lines: 57}
+      - {file: DECISIONS.md, lines: 58}
+      - {file: DECISIONS.md, lines: 59}
+      - {file: DECISIONS.md, lines: 63}
+      - {file: DECISIONS.md, lines: 65}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/specs/release-kit.md
+    title: "The release kit"
+    confidence: medium
+    reason: "release driver, installer, unstable track and CI pins: register-only features"
+    aliases: [T16, T33, T37, T41, T43, T46, T47, T48, T52, T54]
+  - id: check
+    from:
+      - {file: DECISIONS.md, lines: 32}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/specs/check.md
+    title: "toolsmith check"
+    confidence: medium
+    reason: "how the checker reports findings: a verb fact"
+    aliases: [T21]
+  - id: handoff-kit
+    from:
+      - {file: DECISIONS.md, lines: 33}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/specs/handoff-kit.md
+    title: "The handoff kit"
+    confidence: medium
+    reason: "how the kit states model and medium: a feature of one asset tree"
+    aliases: [T22]
+  - id: project-local-assets
+    from:
+      - {file: DECISIONS.md, lines: 49}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/specs/project-local-assets.md
+    title: "Project-local assets"
+    confidence: medium
+    reason: "the optional C5.5 capability: a feature"
+    aliases: [T38]
+  - id: component-ownership
+    from:
+      - {file: DECISIONS.md, lines: 56}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/specs/component-ownership.md
+    title: "Component ownership"
+    confidence: medium
+    reason: "receipt rule for an absent component (C4.6 v1.10): amends ADR for T40"
+    aliases: [T45]
+  - id: fleet-audit
+    from:
+      - {file: DECISIONS.md, lines: 60}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/specs/fleet-audit.md
+    title: "Fleet audit"
+    confidence: medium
+    reason: "contrib/fleet-audit and the per-tool notes status lines: a feature"
+    aliases: [T49]
+  - id: phase-b-deferral
+    from:
+      - {file: DECISIONS.md, lines: 30}
+    header: {file: DECISIONS.md, lines: 10-11}
+    to: engineering/other/phase-b-deferral.md
+    title: "Phase B deferral"
+    confidence: medium
+    reason: "a plan and its sequencing, done: history"
+    aliases: [T19]
+  - id: binary-decisions
+    from:
+      - {file: docs/binary/decisions.md, lines: 1-327}
+    to: engineering/implementation/binary-decisions.md
+    confidence: high
+    reason: "Matter work record (C7.1, C7.2): its sections cite each other by number, and code cites them"
+  - id: binary-port-spec
+    from:
+      - {file: docs/binary/port-spec.md, lines: 1-748}
+    to: engineering/implementation/binary-port-spec.md
+    confidence: high
+    reason: "Matter work record (C7.1, C7.2): its sections cite each other by number, and code cites them"
+  - id: binary-parity-divergences
+    from:
+      - {file: docs/binary/parity-divergences.md, lines: 1-532}
+    to: engineering/implementation/binary-parity-divergences.md
+    confidence: high
+    reason: "Matter work record (C7.1, C7.2): its sections cite each other by number, and code cites them"
+  - id: contract-v1-2-reconcile-decisions
+    from:
+      - {file: docs/contract-v1-2-reconcile/decisions.md, lines: 1-262}
+    to: engineering/implementation/contract-v1-2-reconcile-decisions.md
+    confidence: high
+    reason: "Matter work record (C7.1, C7.2): its sections cite each other by number, and code cites them"
+  - id: gitlab-forge-decisions
+    from:
+      - {file: docs/gitlab-forge/decisions.md, lines: 1-930}
+    to: engineering/implementation/gitlab-forge-decisions.md
+    confidence: high
+    reason: "Matter work record (C7.1, C7.2): its sections cite each other by number, and code cites them"
+  - id: shared-directory-ownership-decisions
+    from:
+      - {file: docs/shared-directory-ownership/decisions.md, lines: 1-91}
+    to: engineering/implementation/shared-directory-ownership-decisions.md
+    confidence: high
+    reason: "Matter work record (C7.1, C7.2): its sections cite each other by number, and code cites them"
+  - id: porcelain-plumbing-lineage
+    from:
+      - {file: docs/lineage/porcelain-plumbing.md, lines: 1-259}
+    to: engineering/product/porcelain-plumbing-lineage.md
+    confidence: high
+    reason: "concept lineage behind T29-T31: product concepts"
+excluded:
+  - {file: DECISIONS.md, lines: 1-11, reason: "register intro and table header: the ADR template and ADR-0021 replace the register format"}
