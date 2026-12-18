@@ -1,2 +1,2 @@
-C3.10: manifest --json reconciliation is stale at v1.6; current minor is v1.11; later additions: v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); v1.8 (C1.1, C6.2, C6.4, C6.5 (T42)); v1.9 (C6.5 (T43)); v1.10 (C4.6 (T45)); v1.11 (C7.1, C7.2 (ADR-0021)); review manually with `toolsmith doc playbook/reconcile.md`
+C3.10: manifest --json reconciliation is stale at v1.6; current minor is v1.12; later additions: v1.7 (C4.2, C4.4, C4.6–C4.9 (T40)); v1.8 (C1.1, C6.2, C6.4, C6.5 (T42)); v1.9 (C6.5 (T43)); v1.10 (C4.6 (T45)); v1.11 (C7.1, C7.2 (ADR-0021)); v1.12 (C8.4, C8.6, C8.1 (ADR-0023)); review manually with `toolsmith doc playbook/reconcile.md`
 exit=1

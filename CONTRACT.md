@@ -1,4 +1,4 @@
-# The toolsmith contract — v1.11
+# The toolsmith contract — v1.12
 
 **Status: normative.** This document is the cross-tool contract for
 procrastivity-style CLI tools. A tool that conforms declares
@@ -479,7 +479,8 @@ marked **[check]** are mechanically verifiable.
   under unrelated clauses (`llm` verb here, C4.4 judgment prose
   there) and drift between them is invisible (T29). Proven by the
   clast conversion (SURFACE.md V6, owner decision S9); ratified by
-  T30.
+  T30. When a porcelain verb and a shape share a name, C8.6 amends the
+  two forms.
 - **C8.2** **The push-down rule.** Every deterministic step a shape
   needs must be reachable through `plumbing`-kind verbs. A shape's
   verb form may hold private *state* (a cache) but never private
@@ -503,9 +504,10 @@ marked **[check]** are mechanically verifiable.
   this boundary; adopting it in an existing flat surface is that
   tool's own decision, in its own register. Proven by the clast
   conversion (SURFACE.md V1–V3, owner decision S8); ratified by T31.
-- **C8.4** **Shape names reuse across the boundary.** Every shape has
-  a same-named plumbing document verb: `<tool> <shape>` is the shape
-  (C8.1's verb form), and `<tool> plumbing <shape>` is its
+- **C8.4** **Shape names reuse across the boundary.** This is the
+  **flat** layout, one of the two layouts (C8.6). In the flat layout,
+  every shape has a same-named plumbing document verb: `<tool> <shape>`
+  is the shape (C8.1's verb form), and `<tool> plumbing <shape>` is its
   deterministic core — the document its flow starts from, readable
   markdown with `--json` as the structure, and step 1 of every flow
   asset. Inside the namespace, shape names are reserved for these
@@ -536,6 +538,44 @@ marked **[check]** are mechanically verifiable.
   (D112): `wip next` and `wip plumbing next` are byte-equal (alias
   pair); `wip status` and `wip plumbing status` differ by design
   while `--json` is byte-identical (split pair). Ratified by T32.
+- **C8.6** **The reserved `plumbing toolsmith` group.** Toolsmith's own
+  concepts live under one reserved name, so that no domain verb gives
+  up its best name to a shape document (ADR-0023).
+  1. **Reserved token.** Directly under `plumbing`, the token
+     `toolsmith` is reserved for toolsmith concepts. Its members are
+     `shape <shape>` and `asset <name>`. A later clause may add
+     members. A domain verb must not use the token.
+  2. **Two layouts.** In the **flat** layout, C8.4 applies as written:
+     `plumbing <shape>` is the document, and the tool names its own
+     asset-resolving verb. In the **grouped** layout, the documents are
+     `plumbing toolsmith shape <shape>`, and the asset-resolving verb
+     is `plumbing toolsmith asset <name>`. A tool uses one layout.
+  3. **What grouped frees.** In the grouped layout, C8.4's reservation
+     of shape names inside `plumbing` ends. A domain verb may carry a
+     shape's name. C8.5's one concept per shared name still holds,
+     because the document and the write no longer share a name.
+  4. **The move rule.** A tool must use the grouped layout when a
+     `plumbing` verb would have the same name as one of its shapes. In
+     the flat layout, that is already a C8.4 violation. A tool must
+     also use the grouped layout when it ships its first shape, because
+     it has no flat documents to keep. A tool that the skeleton makes
+     uses the grouped layout once the skeleton ships a `plumbing` tree
+     (it ships none today). Any other tool may move at any time.
+  5. **The top level.** When a porcelain verb and a shape share a name,
+     the porcelain verb keeps the top-level name, and the tool delivers
+     the shape in its skill form only. This amends C8.1's two forms for
+     that case.
+  6. **Moving.** A tool that moves keeps each old spelling
+     (`plumbing <shape>` and its old asset verb) as a hidden command
+     for at least one release. Each old spelling prints Cobra's
+     `Deprecated` message on stderr. The manifest leaves out hidden
+     commands, so it never projects the aliases. When a domain verb now
+     takes an old spelling, the tool does not keep that spelling: the
+     domain verb wins.
+  7. **Skill form.** The skill form reads its flow through
+     `<tool> plumbing toolsmith asset flows/<shape>.md`.
+  The layouts are additive: the flat layout stays valid in v1, so no
+  tool must cut a release for this clause. Ratified by ADR-0023.
 
 ---
 
@@ -560,6 +600,7 @@ would be invention.
 | v1.9 | C6.5 (T43) | Service and container images are pinned by `@sha256:` digest, as `image:` is: GitLab `services:` entries; GitHub `container:`, `services:` images and `uses: docker://` steps, read in `ci.yml` and `release.yml`. Existing tools conform with no change: none uses `services:` or `container:` in those files. |
 | v1.10 | C4.6 (T45) | A compiled component absent from an otherwise valid component receipt owns nothing when none of its destinations exist, so a release that adds a component upgrades an earlier install with a plain `install`; content at its destinations keeps the receipt `incompatible`. Tools that carry the T40 receipt code refuse that upgrade until their own backport; they refuse safely and change nothing. Tools with only legacy tree targets conform with no change. |
 | v1.11 | C7.1, C7.2 (ADR-0021) | A tool with an `engineering/` track may keep its Matter records in `engineering/implementation/`: `<matter>-decisions.md` and `<matter>-port-spec.md`. `docs/<matter>/` stays valid, so every existing tool conforms with no change. |
+| v1.12 | C8.4, C8.6, C8.1 (ADR-0023) | The reserved `plumbing toolsmith` group. C8.4 is now the flat layout, one of two. In the grouped layout, shape documents are `plumbing toolsmith shape <shape>` and the asset-resolving verb is `plumbing toolsmith asset <name>`, so a domain verb may carry a shape's name. A tool must use the grouped layout when a `plumbing` verb would share a shape's name, or when it ships its first shape. A moving tool keeps the old spellings as hidden, deprecated commands for one release. When a porcelain verb and a shape share a name, the shape is delivered in its skill form only (C8.1). The flat layout stays valid, so every tool conforms with no change. |
 
 A tool's declared string does not move with this table (T24) — see
 **Versioning** above.
