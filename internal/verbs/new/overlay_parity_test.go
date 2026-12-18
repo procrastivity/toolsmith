@@ -228,7 +228,8 @@ func copyTree(t *testing.T, src, dst string) {
 // scripts. toolsmith's own scripts/ is the GitHub overlay's copy, so
 // `make check` runs those directly; nothing else would run these. The overlay
 // is laid out as a tool would have it (skeleton contrib/ and scripts/, with
-// the overlay's files on top) in a temporary module, and tested with go test.
+// the overlay's files on top, and the skeleton's flake.nix, which the
+// home-module test reads) in a temporary module, and tested with go test.
 func TestGitLabOverlayScriptsRun(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go test on a temporary module")
@@ -243,6 +244,9 @@ func TestGitLabOverlayScriptsRun(t *testing.T) {
 	copyTree(t, assetPath(forgePrefix, "gitlab", "contrib"), filepath.Join(root, "contrib"))
 	copyTree(t, assetPath(forgePrefix, "gitlab", "scripts"), filepath.Join(root, "scripts"))
 	if err := os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte(forgeAsset(t, "gitlab", ".gitlab-ci.yml")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "flake.nix"), []byte(readAsset(t, skeletonPrefix, "flake.nix")), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	goMod := regexp.MustCompile(`(?m)^go [0-9.]+$`).FindString(readFile(t, filepath.Join("..", "..", "..", "go.mod")))
@@ -314,8 +318,8 @@ func TestInstallerDiffersOnlyInURLs(t *testing.T) {
 }
 
 // TestDocsDifferOnlyInInstallLines pins that the GitLab README.md and
-// docs/install.md are the shared files with the installer URLs and Nix refs
-// replaced, line for line: a prose fix made in one copy must be made in the
+// docs/install.md are the shared files with the installer URLs, the Nix refs
+// and the Home Manager flake input replaced, line for line: a prose fix made in one copy must be made in the
 // other, and this test fails until it is.
 // githubQueryRef matches a GitHub flake ref in the query form.
 var githubQueryRef = regexp.MustCompile(`github:[^'\s]*\?ref=`)
@@ -333,6 +337,7 @@ func TestDocsDifferOnlyInInstallLines(t *testing.T) {
 			"'git+https://" + modulePlaceholder + "?ref=refs/tags/bin-v1.2.3'",
 			"'git+https://" + modulePlaceholder + "?ref=unstable'",
 			"'git+https://" + modulePlaceholder + "?ref=refs/tags/v1.2.3'",
+			`inputs.toolname.url = "git+https://` + modulePlaceholder + `?ref=stable";`,
 		}},
 	} {
 		shared := strings.Split(readAsset(t, skeletonPrefix, c.rel), "\n")
@@ -345,7 +350,8 @@ func TestDocsDifferOnlyInInstallLines(t *testing.T) {
 			if shared[i] == gitlab[i] {
 				continue
 			}
-			if !strings.HasPrefix(gitlab[i], "curl -fsSL https://") && !strings.HasPrefix(gitlab[i], "nix profile add ") {
+			if !strings.HasPrefix(gitlab[i], "curl -fsSL https://") && !strings.HasPrefix(gitlab[i], "nix profile add ") &&
+				!strings.HasPrefix(gitlab[i], "inputs.toolname.url = ") {
 				t.Errorf("%s line %d differs outside an install command:\n  shared: %s\n  GitLab: %s", c.rel, i+1, shared[i], gitlab[i])
 			}
 		}

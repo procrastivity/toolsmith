@@ -90,5 +90,74 @@
       overlays.default = final: prev: {
         "toolname" = self.packages.${prev.stdenv.hostPlatform.system}.default;
       };
+
+      # BEGIN home-module
+      # The Home Manager module (C4.1). It adds the package and runs
+      # `toolname install` on each activation, so the skills always match
+      # the binary. A rollback runs the activation of the old generation,
+      # so it also puts back the skills of that generation. The install
+      # writes the skills; the module never links them from the store
+      # (C4.3).
+      #
+      # flake.nix and contrib/binary-flake.nix.in carry this block between
+      # the same markers, and scripts/home_module_test.go keeps the two
+      # copies equal.
+      homeModules.default = { config, lib, pkgs, ... }:
+        let
+          cfg = config.programs."toolname";
+          system = pkgs.stdenv.hostPlatform.system;
+          exe = lib.getExe cfg.package;
+          # One install per harness. An empty list is one plain
+          # `toolname install`, which installs into each harness that it
+          # finds on the host.
+          targets = if cfg.harnesses == [ ] then [ "" ] else map (h: " ${h}") cfg.harnesses;
+          install = t:
+            if cfg.failOnInstallError then ''
+              run ${exe} install${t}
+            '' else ''
+              if ! run ${exe} install${t}; then
+                warnEcho "toolname install${t} failed. Run 'toolname doctor' to see why."
+              fi
+            '';
+        in
+        {
+          options.programs."toolname" = {
+            enable = lib.mkEnableOption "toolname, and its skills in each agent harness";
+            package = lib.mkOption {
+              type = lib.types.package;
+              default = self.packages.${system}.default
+                or (throw "toolname: this flake has no package for ${system}; set programs.toolname.package");
+              defaultText = lib.literalMD "the `toolname` package of this flake";
+              description = "The toolname package to install.";
+            };
+            harnesses = lib.mkOption {
+              type = lib.types.listOf (lib.types.strMatching "[a-z0-9][a-z0-9-]*");
+              default = [ ];
+              example = [ "claude-code" ];
+              description = ''
+                The harnesses that `toolname install` writes the skills
+                into on each activation. An empty list installs into each
+                harness that toolname finds on the host.
+              '';
+            };
+            failOnInstallError = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = ''
+                Whether a failed `toolname install` stops the activation.
+                The install refuses to overwrite a skill that someone
+                changed. When false, the activation shows a warning and
+                continues.
+              '';
+            };
+          };
+
+          config = lib.mkIf cfg.enable {
+            home.packages = [ cfg.package ];
+            home.activation."toolname-install" = lib.hm.dag.entryAfter [ "writeBoundary" ]
+              (lib.concatMapStrings install targets);
+          };
+        };
+      # END home-module
     };
 }
