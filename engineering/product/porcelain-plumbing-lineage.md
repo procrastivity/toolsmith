@@ -100,7 +100,7 @@ and the skeleton shipped to every future tool,
 `assets/_skeleton/internal/surface/surface.go:1-5`).
 
 C3.2 arrived in CONTRACT.md as part of the extracted v1.0 body,
-**with no T-number** — DECISIONS.md has no entry for verb kinds,
+**with no T-number** — the decision register has no entry for verb kinds,
 despite its own rule that contract changes cite the T-number that
 authorized them. Outside `git status --porcelain` in tests, the word
 "porcelain" appears in the toolsmith repo exactly twice:

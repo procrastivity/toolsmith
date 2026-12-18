@@ -7,7 +7,9 @@ old code *does*, including the parts that are accidents, because an
 accident with a consumer is a contract.
 
 **It lives at `docs/<matter>/port-spec.md`, in the repo, committed
-(C7.2).** This clause exists because ste9's port spec was written into an
+(C7.2).** A tool with an `engineering/` track keeps it at
+`engineering/implementation/<matter>-port-spec.md` instead. This clause
+exists because ste9's port spec was written into an
 ephemeral scratchpad, ran to 1,409 lines, and never landed — while
 twenty shipped Go comments cite it by section number to this day
 (`internal/lexicon/parse.go`: "porting spec, §1.2 / §2.1"). Those
@@ -75,7 +77,9 @@ old thing does" by the next person.
 
 Deliberate differences accumulate faster than the spec's §9 can hold
 them once the port is running. Split them into
-`docs/<matter>/parity-divergences.md` when they do (ste9's shape): one
+`docs/<matter>/parity-divergences.md` (in a tool with an `engineering/`
+track, `engineering/implementation/<matter>-parity-divergences.md`) when
+they do (ste9's shape): one
 entry per divergence, each with a repro, both behaviors, the rationale,
 and what the parity gate does with it. Most divergences the gate can and
 should see — asserted directly as a probe, asserted on both sides, or

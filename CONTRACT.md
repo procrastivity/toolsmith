@@ -1,9 +1,9 @@
-# The toolsmith contract — v1.10
+# The toolsmith contract — v1.11
 
 **Status: normative.** This document is the cross-tool contract for
 procrastivity-style CLI tools. A tool that conforms declares
 `"contract": "toolsmith/v1"` in its manifest (C3.6). Amend this document
-only by decision (DECISIONS.md).
+only by decision (an ADR in `engineering/decisions/`).
 
 **Versioning (T20, as amended by T24).** Additive clauses bump this
 document's minor version; breaking changes bump the major. The version a
@@ -433,17 +433,22 @@ marked **[check]** are mechanically verifiable.
 ## C7 — Docs and evidence
 
 - **C7.1** `docs/<matter>/decisions.md` records what building a Matter
-  forced, with a fixed opening stanza naming the external design of
-  record, a bolded `Status:` line, and a "Where this stands" closer.
+  forced. A tool whose engineering documentation is in an `engineering/`
+  track may keep it at `engineering/implementation/<matter>-decisions.md`
+  instead (ADR-0021). The record has a fixed opening stanza naming the
+  external design of record, a bolded `Status:` line, and a "Where this
+  stands" closer.
 - **C7.2** A port has a **port spec**, and it lives at
-  `docs/<matter>/port-spec.md` — in the repo, committed. Code comments
-  cite it by section. ste9's port spec stranded 1,409 lines in an
+  `docs/<matter>/port-spec.md` — in the repo, committed. A tool with an
+  `engineering/` track may keep it at
+  `engineering/implementation/<matter>-port-spec.md` instead (ADR-0021).
+  Code comments cite it by section. ste9's port spec stranded 1,409 lines in an
   ephemeral scratchpad while shipped Go comments cited it by §-number;
   this clause exists so that never happens again (T14).
 - **C7.3** `evidence/` holds verification records: parity runs, dogfood
   passes, conformance reports — committed beside the code they verify.
 - **C7.4** Comments carry the *why* and the rejected alternative, and
-  cite decision IDs (contract clauses, register entries). A comment
+  cite decision IDs (contract clauses, register entries, ADRs). A comment
   that restates the next line is noise; a comment that marks a
   constraint as load-bearing is the point.
 - **C7.5** **[check]** (that README.md exists) The repo has a README.md
@@ -554,6 +559,7 @@ would be invention.
 | v1.8 | C1.1, C6.2, C6.4, C6.5 (T42) | GitLab is a second forge. "CI" is `ci.yml` or `.gitlab-ci.yml`; the release pipeline is `release.yml` or the release-tag jobs in `.gitlab-ci.yml`, with notes generated in CI on GitHub and read from the annotated tag on GitLab; GitLab verify jobs run through `nix develop … --command`, publish only in release-tag pipelines (the unstable job excepted) and pin every `image:` by digest. C6.2 accepts the stricter describe pair beside `--match 'v[0-9]*'`, and requires the anchored `tag_pattern` when the repo has `bin-v*` tags. On GitLab, a tag pushed by hand gets its own message as the release body. Existing tools conform with no change, except a tool that has `bin-v*` tags and the unanchored `tag_pattern = "v[0-9]*"`: it carries the `bin-v` release-notes bug, and `check` now reports it under C6.2. The fix is the anchored pattern. |
 | v1.9 | C6.5 (T43) | Service and container images are pinned by `@sha256:` digest, as `image:` is: GitLab `services:` entries; GitHub `container:`, `services:` images and `uses: docker://` steps, read in `ci.yml` and `release.yml`. Existing tools conform with no change: none uses `services:` or `container:` in those files. |
 | v1.10 | C4.6 (T45) | A compiled component absent from an otherwise valid component receipt owns nothing when none of its destinations exist, so a release that adds a component upgrades an earlier install with a plain `install`; content at its destinations keeps the receipt `incompatible`. Tools that carry the T40 receipt code refuse that upgrade until their own backport; they refuse safely and change nothing. Tools with only legacy tree targets conform with no change. |
+| v1.11 | C7.1, C7.2 (ADR-0021) | A tool with an `engineering/` track may keep its Matter records in `engineering/implementation/`: `<matter>-decisions.md` and `<matter>-port-spec.md`. `docs/<matter>/` stays valid, so every existing tool conforms with no change. |
 
 A tool's declared string does not move with this table (T24) — see
 **Versioning** above.

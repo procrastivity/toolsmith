@@ -1,10 +1,6 @@
 # `contract-v1-2-reconcile` — decisions this Matter made
 
-The design of record is the Phase A plan,
-`~/.claude/plans/write-a-detailed-handoff-recursive-swan.md`. It is external
-on purpose and is never copied into this repo. The planning input for this
-Matter is `~/Code/toolsmith-reboot/HANDOFF-contract-v1.2-reconcile.md`, in
-the same sidecar. The Matter register is wip (T22), so the Body, Workplan,
+The Matter register is wip (T22), so the Body, Workplan,
 Stages, Steps and findings live there. This file records what building the
 Matter forced that CONTRACT.md does not say (C7.1).
 
@@ -18,7 +14,7 @@ predate this Matter. Each is on the backlog, and none blocks the seal (§2.3).
 ## 1. The six drift states (C4.5, step-13)
 
 C4.5 names six states, and until this Matter the chassis produced only
-`current` (`docs/binary/decisions.md` §2). The chassis now derives all six
+`current` (`engineering/implementation/binary-decisions.md` §2). The chassis now derives all six
 for each harness target, in one function, `harness.Status`, from the three
 C4.6 comparisons plus the stamp's `schemaVersion`.
 
@@ -149,7 +145,7 @@ is a finding.
 The pass read every clause this Matter touched, literally, against
 toolsmith's tree and against the skeleton that `new` ships. Each clause got
 one verdict: holds, diverges, or holds with a note. The clauses this Matter
-did not touch keep their verdicts from `docs/binary/decisions.md` §1.
+did not touch keep their verdicts from `engineering/implementation/binary-decisions.md` §1.
 
 ### 2.1 Holds
 
@@ -249,13 +245,13 @@ the checker reads.
 
 **v1.2.** The clause added after v1.1 is C2.5's `<verb>.findings-present`
 form (T26). T27's C4.4 sentence is a clarification and has no row. The
-previous pass, `docs/binary/decisions.md`, read against v1.1.
+previous pass, `engineering/implementation/binary-decisions.md`, read against v1.1.
 
 ## Where this stands
 
 toolsmith and its skeleton hold C2.3, C2.5, C4.2, C4.4 and C4.5 at
 contract v1.2. Those are the five divergences toolsmith-binary left open,
-and each note in `docs/binary/decisions.md` §2 carries its resolution.
+and each note in `engineering/implementation/binary-decisions.md` §2 carries its resolution.
 Every clause this Matter touched is read against v1.2 in §2. Three older
 chassis divergences, C2.2 in bare `install`, C4.3 in `uninstall` and C2.4
 in `cli.Execute`, are recorded with backlog entries and are not fixed here.

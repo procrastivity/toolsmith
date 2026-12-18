@@ -13,12 +13,11 @@ beside the code they verify"). The parity half is
 `evidence/2026-09-10-parity-final.md`, kept at cutover (commit `725e94e`),
 and this record does not repeat it.
 
-This record evidences one part of the `toolsmith-binary` Matter's seal
-(`toolsmith-reboot/HANDOFF.md` §3): "`toolsmith check .` clean on
-toolsmith". The seal's other two parts already hold. The oracles and the
-gate were deleted in one commit (`725e94e`), and the gate's final run is
-in the parity-final record. This record makes the "clean" claim
-checkable later, not only asserted.
+This record evidences one part of the `toolsmith-binary` Matter's seal:
+"`toolsmith check .` clean on toolsmith". The seal's other two parts
+already hold. The oracles and the gate were deleted in one commit
+(`725e94e`), and the gate's final run is in the parity-final record.
+This record makes the "clean" claim checkable later, not only asserted.
 
 ## 2. Reproduction
 
@@ -115,7 +114,7 @@ either way. `new` does not read it either. The chassis verbs `manifest`,
 says `--json` emits the success payload as one JSON value, so both ported
 verbs diverge from C2.3. The retired oracles had no JSON output, and the
 port spec does not rule on it. This does not change the clean result
-above. `docs/binary/decisions.md` records the divergence.
+above. `engineering/implementation/binary-decisions.md` records the divergence.
 
 ## 5. What the clean run covers
 
@@ -147,11 +146,11 @@ substring or pattern test over the whole file.
 Eight markers claim more than the checker reads. The Conformance section
 calls that the document overclaiming, and `fe7d4d8` narrowed C1.1's marker
 for the same reason. The clean run in §4 is clean only against the
-"What the checker reads" column. `docs/binary/decisions.md` records the
+"What the checker reads" column. `engineering/implementation/binary-decisions.md` records the
 eight markers, and a Stage 8 step narrows them.
 
 Everything else in CONTRACT.md is prose, audited by reading rather than by
-this checker. `docs/binary/decisions.md` is that reading pass for
+this checker. `engineering/implementation/binary-decisions.md` is that reading pass for
 toolsmith, recorded against CONTRACT.md v1.1. It closes C7.1 and records
 the clauses that diverge, none of which this checker can reach:
 
@@ -166,7 +165,7 @@ the clauses that diverge, none of which this checker can reach:
 
 A clean `toolsmith check` run therefore says nothing about these five.
 They are prose divergences with a disposition each in
-`docs/binary/decisions.md`, not silent passes of a check that could catch
+`engineering/implementation/binary-decisions.md`, not silent passes of a check that could catch
 them.
 
 ## 6. Deliberate breaks

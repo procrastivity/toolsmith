@@ -40,8 +40,8 @@ const skeletonPrefix = "_skeleton"
 // the whole files whose content differs by forge (CI, release driver,
 // installer, and the tests that pin their URL shapes). A file there
 // replaces, or adds to, the file at the same path in the shared skeleton:
-// whole-file overlays, never line patches (D2 in docs/gitlab-forge/
-// decisions.md). The leading underscore keeps the Go tool out of the
+// whole-file overlays, never line patches (D2 in
+// engineering/implementation/gitlab-forge-decisions.md). The leading underscore keeps the Go tool out of the
 // overlay's .go files, for the reason skeletonPrefix gives.
 const forgePrefix = "_forge"
 
@@ -164,7 +164,7 @@ func validate(name, targetDir, module string, noGit bool) (params, error) {
 		// of the repository the script lives in. A binary has no
 		// repository to be a sibling of, so the port defaults to
 		// `<name>` under the current directory instead. Recorded as D5
-		// in docs/binary/parity-divergences.md.
+		// in engineering/implementation/binary-parity-divergences.md.
 		targetDir = name
 	}
 	if module == "" {
@@ -189,7 +189,7 @@ func validate(name, targetDir, module string, noGit bool) (params, error) {
 	}, nil
 }
 
-// validateForge applies D1 (docs/gitlab-forge/decisions.md): the forge is
+// validateForge applies D1 (engineering/implementation/gitlab-forge-decisions.md): the forge is
 // named, never detected from the module host. GitLab has no default module,
 // because the repository web URL is https://<module> and a made-up host
 // would ship a wrong installer URL; so --module is required and must be a
@@ -559,7 +559,7 @@ type skeletonEntry struct {
 // through the asset chain and merges them. The oracle's equivalent
 // is a single `[[ -d "$repo/assets/_skeleton" ]]` against the repository it
 // lives in (port spec §2.2); a binary has no repository, so the chain is
-// what stands in for it (C5.1, D6 in docs/binary/parity-divergences.md).
+// what stands in for it (C5.1, D6 in engineering/implementation/binary-parity-divergences.md).
 //
 // An unknown forge is a validation error and is checked first, so it cannot
 // read as a missing asset. A file in the overlay replaces the shared file at

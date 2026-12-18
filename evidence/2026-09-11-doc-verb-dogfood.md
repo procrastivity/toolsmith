@@ -13,7 +13,7 @@ kit file; the installed skill tells the reader to do so." It is the
 `doc-verb` counterpart to `evidence/2026-09-11-toolsmith-conformance.md`
 and follows CONTRACT.md's C7.3: "`evidence/` holds verification records:
 parity runs, dogfood passes, conformance reports — committed beside the
-code they verify." DECISIONS.md T28 records why the verb exists. The
+code they verify." Decision T28 records why the verb exists. The
 claude-code skill promised the playbook "without cloning anything", but
 no verb read it, only the nix package wrote it to disk, and the contract
 did not ship at all. `clast-conversion` found the gap when it set out to

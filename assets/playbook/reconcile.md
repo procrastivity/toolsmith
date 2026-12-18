@@ -46,10 +46,14 @@ For v1.7's optional C4 component targets, distinguish complete-file shared owner
 
 For v1.10's C4.6 addition (T45), reproduce a component added in a later release. Install with plan N in disposable roots, rebuild the generated executable with plan N plus one tree and one file-set component, and confirm doctor `stale` with `desired versus receipt: added`, a plain install, then `current`. Confirm also that content at a new component's destination keeps the receipt `incompatible`, and that an upgrade interrupted at each mutation boundary recovers with `--recover`. A tool with only legacy tree targets records this clause as not applicable.
 
+For v1.11's C7.1 and C7.2 addition (ADR-0021), confirm where the tool keeps its Matter records. A tool with an `engineering/` track may keep them at `engineering/implementation/<matter>-decisions.md` and `engineering/implementation/<matter>-port-spec.md`; every other tool keeps `docs/<matter>/`. Either location conforms, so the clause needs no change in a tool that already conforms.
+
 The checker does not mechanically audit C4 ownership, deletion, serialization or recovery. Its `audited` field deliberately excludes these clauses. Files, type declarations and a clean mechanical report cannot establish their runtime safety; record the executable evidence and any untested filesystem/platform boundaries explicitly.
 
-Use a committed `docs/<matter>/decisions.md` (or the receiving repository's
-equivalent review record) for verdicts and dispositions. Cite the contract
+Use a committed `docs/<matter>/decisions.md` (in a tool with an
+`engineering/` track, `engineering/implementation/<matter>-decisions.md`,
+or the receiving repository's equivalent review record) for verdicts and
+dispositions. Cite the contract
 version and commit reviewed. Put actual reproduction, binary invocations,
 checks, and output in `evidence/` as required by C7.1 and C7.3.
 
@@ -68,8 +72,9 @@ For a hypothetical review from v1.2 to v1.5, enumerate the intervening rows:
   row, and assess applicability independently.
 
 These are clauses to investigate, not findings that the hypothetical tool
-holds or diverges. In the toolsmith checkout, `docs/contract-v1-2-reconcile/decisions.md`
-§2 and `evidence/2026-09-11-contract-v1.2.md` are worked examples. Installed
+holds or diverges. In the toolsmith checkout,
+`engineering/implementation/contract-v1-2-reconcile-decisions.md` §2 and
+`evidence/2026-09-11-contract-v1.2.md` are worked examples. Installed
 users without that checkout still have this complete guide and the contract
 available through `toolsmith doc`.
 

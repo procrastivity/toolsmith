@@ -9,7 +9,7 @@ below refers to the scripts as of commit 641dc79. Read them with
 `git show 641dc79:contrib/check-contract` (or `:contrib/new-tool.sh`).
 
 Matter: `toolsmith-binary`, Stage 4 ("port the verbs, one at a time").
-Companion divergence list: `docs/binary/parity-divergences.md`,
+Companion divergence list: `engineering/implementation/binary-parity-divergences.md`,
 written at Step 16.
 
 Two oracles are in scope. Every numbered section below carries two
@@ -74,7 +74,7 @@ cited:
    stdout bytes the contract covers. The fix is cheap and safe after
    cutover, when the tool's own tests become the specification
    (`assets/playbook/parity-gate.md` §10), so it lands as a scheduled
-   Stage 8 item and a `docs/binary/parity-divergences.md` entry, never as
+   Stage 8 item and a `engineering/implementation/binary-parity-divergences.md` entry, never as
    a wish. See §9.6.
 2. **`check`'s CLI arity.** The oracle requires exactly one positional
    argument (`contrib/check-contract:13`); the Brief's verb table lists
@@ -545,8 +545,8 @@ behavior. Defaults: `--dir` is `<repo>/../<name>` — a sibling of the
 `github.com/procrastivity/<name>`; neither default nor an explicitly
 passed `--module` value is validated against any shape (only `<name>`
 gets the `^[a-z][a-z0-9]*$` regex, line 64). The script **refuses an
-existing target directory** outright (line 73, `[[ ! -e "$target_dir" ]]
-|| die ...`) with no `--force` escape hatch of any kind — this is the
+existing target directory** outright (line 73,
+`[[ ! -e "$target_dir" ]] || die ...`) with no `--force` escape hatch of any kind — this is the
 already-recorded finding against `migrate.md` Stage 3 (§1 item 4). Every
 failure exits `1` (§5.2) — there is no usage code (`2`)
 distinct from a name-validation failure distinct from the existing-target
@@ -648,7 +648,7 @@ and no `Makefile` reports nothing from this block at all, so the C6.2
 `--match 'v[0-9]*'` / `tag_pattern` agreement is never audited. The port
 reproduces both for the duration of the parity window, per §1. The
 correction is scheduled, not deferred indefinitely: a Stage 8 item plus a
-`docs/binary/parity-divergences.md` entry, applied after cutover retires
+`engineering/implementation/binary-parity-divergences.md` entry, applied after cutover retires
 the gate.
 **9.7 — CRLF workflow files: the oracle reports a false C6.5.** Found by
 review at Step 13, measured against both implementations. The oracle
@@ -716,7 +716,7 @@ follows; anything not listed is a gap the gate does not reach.
   §7 `set -e`-abort paths (a
   permission-denied repo directory, a disk-full mid-`new`) — these are
   fault-injection cases, outside what a fixed corpus of real repos can
-  produce at all, and belong in `docs/binary/parity-divergences.md`
+  produce at all, and belong in `engineering/implementation/binary-parity-divergences.md`
   rather than the gate's matrix (parity-gate §9).
 - **§4.2's instantiation order and §5.2's checklist bytes** — verified
   for `new` by running the oracle and the port from the same `<name>`
@@ -744,5 +744,5 @@ follows; anything not listed is a gap the gate does not reach.
   in the corpus is already ASCII; and, structurally, anything about
   `new`'s stdout beyond the checklist bytes, because the tree comparison
   is what the gate actually asserts for that verb (§9.2). These stay
-  recorded here and in `docs/binary/parity-divergences.md`, not
+  recorded here and in `engineering/implementation/binary-parity-divergences.md`, not
   discovered by a passing gate.

@@ -8,7 +8,7 @@ on GitHub.
 
 **Status: D1–D4 accepted 2026-12-09. The owner approved the v1.8 contract
 text and T42 on 2026-12-09 (step-37).** The contract text (CONTRACT.md v1.8)
-and decision T42 (DECISIONS.md) carry the design. Later Stages implement it
+and decision T42 ([ADR-0019](../decisions/0019-gitlab-forge.md)) carry the design. Later Stages implement it
 and add their own sections here.
 
 ## Sources
@@ -652,7 +652,7 @@ changes what an untagged repo stamps, and C6.2 guards the namespace. The
 playbook names the untagged-stamp change as an advisory item. The finding
 text names both forms. CONTRACT.md v1.8 C6.2 already described the pair,
 so the contract text did not change. D11 is in
-`docs/binary/parity-divergences.md`. `toolsmith check` on the source tool no longer
+`engineering/implementation/binary-parity-divergences.md`. `toolsmith check` on the source tool no longer
 reports C6.2.
 
 Rejected: accept the glob without the exclude. It lets `v1.2.3-rc1`
