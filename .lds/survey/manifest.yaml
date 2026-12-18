@@ -1,13 +1,13 @@
 version: 1
-head: 37c6bdb
-dirty: true
+head: 03fc8d8
+dirty: false
 files:
   CONTRACT.md:
     sha256: d3157663f9649b072af7261d79a95c1ddb543bee29cac5d4ca18b7a41dd1643b
     lines: 592
     kind: cited
     cited_by: ['README.md:26', 'README.md:59', 'README.md:86', 'assets/_skeleton/cmd/toolname/main.go:4', 'assets/_skeleton/contrib/check-commit-msg:4', 'assets/_skeleton/internal/asset/asset_test.go:195', 'assets/_skeleton/internal/exitcode/exitcode.go:2', 'assets/_skeleton/internal/iostreams/iostreams.go:4', 'assets/_skeleton/internal/manifest/manifest.go:2', 'assets/_skeleton/internal/surface/surface.go:2', 'assets/_skeleton/internal/toolnameerr/toolnameerr.go:4', 'assets/agent-guidance.md:12', 'assets/agent-guidance.md:15', 'assets/handoff-kit/SEED-CARDS-template.md:24', 'assets/handoff-kit/SEED-CARDS-template.md:25', 'assets/handoff-kit/sidecar-README.md:102', 'assets/playbook/bootstrap.md:89', 'assets/playbook/migrate.md:28', 'assets/playbook/migrate.md:207', 'assets/playbook/migrate.md:360']
-    cited_more: 110
+    cited_more: 112
     disposition: stay
     note: embedded by contract.go and served by toolsmith doc; about 50 references name it at the root (T28)
   README.md:
@@ -22,8 +22,8 @@ files:
     sha256: 9eae1b4276a6df4b679321e353feb89e0c871f0be4c674fbd516a2074384efec
     lines: 41
     kind: cited
-    cited_by: ['CONTRACT.md:140', 'CONTRACT.md:592', 'README.md:70', 'assets/config.default.yaml:6', 'assets/playbook/bootstrap.md:189', 'assets/playbook/migrate.md:372', 'contrib/fleet-audit:7', 'contrib/fleet-audit:39', 'contrib/fleet-audit:138', 'contrib/fleet-audit:157', 'contrib/fleet-audit:161', 'contrib/fleet-audit:166', 'contrib/fleet-audit:170', 'contrib/fleet-audit:173', 'contrib/fleet-audit:178', 'drift/drift_test.go:499', 'drift/drift_test.go:518', 'engineering/specs/fleet-audit.md:15', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'internal/verbs/new/new.go:236']
-    cited_more: 7
+    cited_by: ['CONTRACT.md:140', 'CONTRACT.md:592', 'README.md:70', 'assets/config.default.yaml:6', 'assets/playbook/bootstrap.md:189', 'assets/playbook/migrate.md:372', 'contrib/fleet-audit:7', 'contrib/fleet-audit:39', 'contrib/fleet-audit:138', 'contrib/fleet-audit:157', 'contrib/fleet-audit:161', 'contrib/fleet-audit:166', 'contrib/fleet-audit:170', 'contrib/fleet-audit:173', 'contrib/fleet-audit:178', 'drift/drift_test.go:499', 'drift/drift_test.go:518', 'engineering/architecture/overview.md:37', 'engineering/product/vision.md:69', 'engineering/specs/fleet-audit.md:15']
+    cited_more: 9
     disposition: stay
     note: contrib/fleet-audit parses its table (T49); drift gate exempts it by path
   assets/_forge/gitlab/README.md:
@@ -171,14 +171,37 @@ files:
     lines: 45
     kind: lds-page
     cited_by: ['drift/drift_test.go:498']
+  docs/guides/README.md:
+    sha256: 76f5fc6e55e50e001bb273c1d0a395dfcb8ab4aab29bb3967f49cda82bc9755f
+    lines: 4
+    kind: lds-page
+  docs/guides/migrate-an-existing-tool.md:
+    sha256: 987565b18a44d4b17330c5a8df65b71eb1247e153113e9b1f85c3c9c7a70a68c
+    lines: 44
+    kind: lds-page
+    cited_by: ['README.md:55']
+  docs/guides/start-a-new-tool.md:
+    sha256: 00c7e0142244d55fd7b401e9ddac1031ec524ffe0b31c4a80768062c6617b9cc
+    lines: 51
+    kind: lds-page
+    cited_by: ['README.md:57']
   docs/install.md:
     sha256: 4ef0a04bda192d2e8dc850470630e922154e0c9f7aaac7a9da7ad19d01684fc9
     lines: 94
     kind: cited
-    cited_by: ['CONTRACT.md:435', 'README.md:48', 'TOOLS.md:37', 'assets/_forge/gitlab/README.md:23', 'assets/_forge/gitlab/README.md:40', 'assets/_skeleton/README.md:23', 'assets/_skeleton/README.md:40', 'assets/handoff-kit/sidecar-README.md:17', 'assets/playbook/migrate.md:176', 'assets/playbook/parity-gate.md:200', 'assets/playbook/port-spec.md:9', 'assets/playbook/reconcile.md:49', 'assets/playbook/release-and-hygiene.md:436', 'assets/playbook/release-and-hygiene.md:741', 'assets/playbook/release-and-hygiene.md:749', 'docs/README.md:42', 'drift/drift_test.go:498', 'engineering/decisions/0021-engineering-track-records.md:18', 'engineering/specs/skeleton.md:41', 'engineering/specs/skeleton.md:45']
-    cited_more: 5
+    cited_by: ['CONTRACT.md:435', 'README.md:48', 'TOOLS.md:37', 'assets/_forge/gitlab/README.md:23', 'assets/_forge/gitlab/README.md:40', 'assets/_skeleton/README.md:23', 'assets/_skeleton/README.md:40', 'assets/handoff-kit/sidecar-README.md:17', 'assets/playbook/migrate.md:176', 'assets/playbook/parity-gate.md:200', 'assets/playbook/port-spec.md:9', 'assets/playbook/reconcile.md:49', 'assets/playbook/release-and-hygiene.md:436', 'assets/playbook/release-and-hygiene.md:741', 'assets/playbook/release-and-hygiene.md:749', 'docs/README.md:42', 'docs/guides/migrate-an-existing-tool.md:13', 'docs/guides/start-a-new-tool.md:12', 'drift/drift_test.go:498', 'engineering/architecture/overview.md:41']
+    cited_more: 8
     disposition: stay
     note: drift gate compares it with the skeleton docs/install.md (T50)
+  docs/reference/README.md:
+    sha256: 893b2a493d0c13012de127e656d2e0159a3c80ba6fe3964079dc54e2cdcca6a4
+    lines: 3
+    kind: lds-page
+  docs/reference/commands.md:
+    sha256: ab9bfb786be77cf2f8d7cd13e2f2cdf804a62fe0b24bdf2df19609f3e88bb17a
+    lines: 43
+    kind: lds-page
+    cited_by: ['README.md:61']
   engineering/README.md:
     sha256: 05bff2454e19c0ffcaf30dbdd8eef0040b58e867e1e7d17efd8c54648c7539f8
     lines: 31
@@ -187,6 +210,11 @@ files:
     sha256: 2ab18bdf9a5523b974429d102cd0d207cdeabe711628c629ec06f724def5a684
     lines: 10
     kind: lds-page
+  engineering/architecture/overview.md:
+    sha256: 12ee650630a226bd206a0aa3f07c5fab66faa1c0a8d25bce40c2293c0e700cd0
+    lines: 74
+    kind: lds-page
+    cited_by: ['README.md:68']
   engineering/decisions/0001-share-the-contract-not-a-library.md:
     sha256: 5182081ef8b6e3d544cd6fd609a685ce137b518b1ac5da981243056ea4721732
     lines: 21
@@ -310,6 +338,11 @@ files:
     lines: 84
     kind: lds-page
     cited_by: ['evidence/2026-12-06-shared-directory-ownership.md:108']
+  engineering/implementation/tech-stack.md:
+    sha256: 6c11fae674651dfb48de04f6e4e62afa225b07740b3ae93b2c771ff2854b6459
+    lines: 80
+    kind: lds-page
+    cited_by: ['README.md:81']
   engineering/other/README.md:
     sha256: 902b4fa733ef8563ba90ce7ade07854acb95b1a8a936176a3393a442e31cbf4b
     lines: 7
@@ -330,9 +363,17 @@ files:
     sha256: b897728a7b36581d1c824efaa29846d33a1734073b217ce709e12cfbc0428c79
     lines: 259
     kind: lds-page
+  engineering/product/vision.md:
+    sha256: dad02ea281869a14a3618990f18d64b75d54cc7fd8319948a3ac0a26a91b75e8
+    lines: 99
+    kind: lds-page
   engineering/reference/README.md:
     sha256: a41312af1ba32c20612b483882c3684607e6fdad8646f0be41105f0059322457
     lines: 10
+    kind: lds-page
+  engineering/reference/cli.md:
+    sha256: cbd774d70684102ad5d56a130d3a40e3062e58602fbfe0d29cdda3d56d621f8d
+    lines: 198
     kind: lds-page
   engineering/reference/former-ids.md:
     sha256: d8537113aaef8c27ac6d38040c66e2bdb2b160495572c221efe2d0f606133f15
@@ -476,7 +517,7 @@ files:
     disposition: stay
     note: evidence/ is fixed by C7.3
   evidence/2026-12-06-shared-directory-ownership.md:
-    sha256: af06c5bd67f91c4e0e0439e2de65d537e8688c14f0cec54391af7fcdb007e906
+    sha256: 90ae915310e349c18ddedb5cf5119886105b586e5746073527e617009c8aa4fb
     lines: 121
     kind: cited
     cited_by: ['CONTRACT.md:448', 'README.md:71', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:373', 'assets/playbook/parity-gate.md:214', 'assets/playbook/reconcile.md:58', 'engineering/implementation/shared-directory-ownership-decisions.md:81', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
