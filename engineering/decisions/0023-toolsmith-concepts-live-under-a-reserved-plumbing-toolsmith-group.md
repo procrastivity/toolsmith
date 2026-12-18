@@ -49,7 +49,8 @@ flow calls.
    uses the token.
 2. A tool uses one of two layouts. The **flat** layout is C8.4 as it
    stands. The **grouped** layout puts the shape documents and the
-   asset verb under `plumbing toolsmith`.
+   asset verb under `plumbing toolsmith`. Each shape document is its
+   own verb. The asset-resolving verb takes `<name>` as an argument.
 3. In the grouped layout, C8.4's reservation of shape names inside
    `plumbing` ends. A domain verb may carry a shape's name. C8.5's "one
    concept per shared name" still holds, because the document and the

@@ -48,6 +48,8 @@ For v1.10's C4.6 addition (T45), reproduce a component added in a later release.
 
 For v1.11's C7.1 and C7.2 addition (ADR-0021), confirm where the tool keeps its Matter records. A tool with an `engineering/` track may keep them at `engineering/implementation/<matter>-decisions.md` and `engineering/implementation/<matter>-port-spec.md`; every other tool keeps `docs/<matter>/`. Either location conforms, so the clause needs no change in a tool that already conforms.
 
+For v1.12's C8.4 and C8.6 addition (ADR-0023), find the layout of a tool that ships `assets/flows/`. In the flat layout, each flow has a `plumbing <shape>` document verb. In the grouped layout, each flow has a `plumbing toolsmith shape <shape>` verb, and the group has `plumbing toolsmith asset`. Both layouts conform, so the clause needs no change in a tool that already conforms. When a `plumbing` verb has the same name as a shape, or when the tool ships its first shape, the tool must use the grouped layout (C8.6 point 4). A tool that ships no flow records the clause as not applicable.
+
 The checker does not mechanically audit C4 ownership, deletion, serialization or recovery. Its `audited` field deliberately excludes these clauses. Files, type declarations and a clean mechanical report cannot establish their runtime safety; record the executable evidence and any untested filesystem/platform boundaries explicitly.
 
 Use a committed `docs/<matter>/decisions.md` (in a tool with an
@@ -86,3 +88,23 @@ you update the target's `contractReconciledMinor` and any assertions or fixtures
 that pin it. Then rerun `toolsmith check`. A clean check alone never authorizes
 the integer bump; if divergence remains, record its disposition and state any
 unresolved conformance claim accurately.
+
+## Move to the grouped layout (C8.6)
+
+Use this procedure when a tool moves from the flat layout to the grouped
+layout. C8.6 point 4 says when a tool must move. Any other tool may move at
+any time.
+
+1. Add the `plumbing toolsmith` group with two members: `shape` and `asset`.
+2. Move each document constructor under `shape`. Make one leaf verb for each
+   shape: `plumbing toolsmith shape <x>`. Move the asset verb under `asset`:
+   `plumbing toolsmith asset <name>`. The `<name>` is a positional argument.
+   The `asset` verb has no subcommands.
+3. Keep each old spelling as a hidden, deprecated command (Cobra
+   `Deprecated`) for at least one release. When a domain verb now takes an
+   old name, do not keep that name. The domain verb wins.
+4. Edit each flow. Step 1 calls `plumbing toolsmith shape <x>`. Every asset
+   call uses the new path.
+5. Regenerate the skill form. Update the tests that name the old paths.
+6. Run `toolsmith check`. Record the move in `.toolsmith/backport.md` with
+   minor v1.12 (C3.10).
