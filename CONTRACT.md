@@ -504,10 +504,10 @@ marked **[check]** are mechanically verifiable.
   this boundary; adopting it in an existing flat surface is that
   tool's own decision, in its own register. Proven by the clast
   conversion (SURFACE.md V1–V3, owner decision S8); ratified by T31.
-- **C8.4** **[check]** (that, in a repo with `assets/flows/`, each flow
-  `<x>` has a verb `plumbing <x>`) **Shape names reuse across the
-  boundary.** This is the
-  **flat** layout, one of the two layouts (C8.6). In the flat layout,
+- **C8.4** **[check]** (that, in a repo with `assets/flows/` and no
+  `plumbing toolsmith` group, each flow `<x>` has a verb `plumbing <x>`)
+  **Shape names reuse across the boundary.** This is the **flat**
+  layout, one of the two layouts (C8.6). In the flat layout,
   every shape has a same-named plumbing document verb: `<tool> <shape>`
   is the shape (C8.1's verb form), and `<tool> plumbing <shape>` is its
   deterministic core — the document its flow starts from, readable
@@ -555,7 +555,9 @@ marked **[check]** are mechanically verifiable.
      `plumbing <shape>` is the document, and the tool names its own
      asset-resolving verb. In the **grouped** layout, the documents are
      `plumbing toolsmith shape <shape>`, and the asset-resolving verb
-     is `plumbing toolsmith asset <name>`. A tool uses one layout.
+     is `plumbing toolsmith asset <name>`. Each shape document is its
+     own verb. The asset-resolving verb takes `<name>` as an argument. A
+     tool uses one layout.
   3. **What grouped frees.** In the grouped layout, C8.4's reservation
      of shape names inside `plumbing` ends. A domain verb may carry a
      shape's name. C8.5's one concept per shared name still holds,

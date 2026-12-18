@@ -303,8 +303,10 @@ const (
 // grouped tool shows `plumbing toolsmith shape <x>` per shape. A tool is
 // grouped when any verb sits under `plumbing toolsmith`; otherwise it is
 // flat and needs `plumbing <x>`. A repo without assets/flows/ gets no
-// finding, and an unparsable manifest is already reported by
-// checkManifestDoc.
+// finding whether assets/flows/ is absent or unreadable, and an unparsable
+// manifest is already reported by checkManifestDoc. The manifest lists
+// leaves only, so a group `plumbing <x>` that has children is not a
+// document verb.
 func checkShapeDocuments(repo string, raw []byte) []Finding {
 	var m toolmanifest.Manifest
 	if json.Unmarshal(raw, &m) != nil {
@@ -362,7 +364,9 @@ func checkShapeDocuments(repo string, raw []byte) []Finding {
 			if x := strings.TrimPrefix(n, shapePrefix); !isFlow[x] {
 				findings = append(findings, Finding{"C8.6", fmt.Sprintf("verb `%s` has no flow assets/flows/%s.md", n, x)})
 			}
-		case n == assetVerb, strings.HasPrefix(n, assetVerb+" "), n == "plumbing toolsmith shape":
+		case n == assetVerb:
+		case n == "plumbing toolsmith shape":
+			findings = append(findings, Finding{"C8.6", "verb `plumbing toolsmith shape` takes the shape as an argument; each shape needs its own document verb `plumbing toolsmith shape <x>`"})
 		case strings.HasPrefix(n, groupPrefix):
 			findings = append(findings, Finding{"C8.6", fmt.Sprintf("verb `%s` is not a member of the reserved `plumbing toolsmith` group (shape, asset)", n)})
 		}

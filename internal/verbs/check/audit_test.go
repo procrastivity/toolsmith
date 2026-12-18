@@ -752,7 +752,8 @@ func TestCheckShapeDocuments(t *testing.T) {
 	}
 	tests := []struct {
 		name  string
-		flows []string // nil: no assets/flows directory at all
+		flows []string          // nil: no assets/flows directory; non-nil: it exists, holding these (empty: none)
+		extra map[string]string // other files under the repo
 		doc   string
 		want  []Finding
 	}{
@@ -800,14 +801,55 @@ func TestCheckShapeDocuments(t *testing.T) {
 			doc:   manifest("plumbing toolsmith shape retro"),
 			want:  []Finding{{"C8.6", "the grouped layout has no asset verb `plumbing toolsmith asset`"}},
 		},
+		{
+			name:  "grouped asset child is a stray, not the asset verb",
+			flows: []string{"retro"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith asset export"),
+			want: []Finding{
+				{"C8.6", "the grouped layout has no asset verb `plumbing toolsmith asset`"},
+				{"C8.6", "verb `plumbing toolsmith asset export` is not a member of the reserved `plumbing toolsmith` group (shape, asset)"},
+			},
+		},
+		{
+			name:  "grouped bare shape leaf",
+			flows: []string{"retro"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith shape", "plumbing toolsmith asset"),
+			want:  []Finding{{"C8.6", "verb `plumbing toolsmith shape` takes the shape as an argument; each shape needs its own document verb `plumbing toolsmith shape <x>`"}},
+		},
+		{
+			name:  "empty flows directory, flat",
+			flows: []string{},
+			doc:   manifest("plumbing sessions"),
+		},
+		{
+			name:  "empty flows directory, grouped: asset still required",
+			flows: []string{},
+			doc:   manifest("plumbing toolsmith asset"),
+		},
+		{
+			name:  "non-md file and subdirectory are ignored",
+			flows: []string{"retro"},
+			extra: map[string]string{"assets/flows/notes.txt": "x", "assets/flows/sub.md/keep": "x"},
+			doc:   manifest("plumbing retro"),
+		},
+		{
+			name: "no assets/flows with a stray group member: no finding",
+			doc:  manifest("plumbing toolsmith extra"),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := t.TempDir()
 			if tt.flows != nil {
+				if err := os.MkdirAll(filepath.Join(repo, "assets", "flows"), 0o755); err != nil {
+					t.Fatal(err)
+				}
 				for _, f := range tt.flows {
 					writeFile(t, repo, "assets/flows/"+f+".md", "# "+f+"\n")
 				}
+			}
+			for rel, c := range tt.extra {
+				writeFile(t, repo, rel, c)
 			}
 			got := checkShapeDocuments(repo, []byte(tt.doc))
 			if !reflect.DeepEqual(got, tt.want) {
