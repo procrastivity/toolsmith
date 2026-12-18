@@ -47,4 +47,3 @@ The check audits C8.4 and C8.6 from the manifest and from `assets/flows/`.
 - Any other verb under `plumbing toolsmith`: `` verb `<name>` is not a member of the reserved `plumbing toolsmith` group (shape, asset) ``
 
 Flat findings carry the clause ID C8.4. Grouped findings carry the clause ID C8.6.
-
