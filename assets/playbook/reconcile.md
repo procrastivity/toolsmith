@@ -48,7 +48,7 @@ For v1.10's C4.6 addition (T45), reproduce a component added in a later release.
 
 For v1.11's C7.1 and C7.2 addition (ADR-0021), confirm where the tool keeps its Matter records. A tool with an `engineering/` track may keep them at `engineering/implementation/<matter>-decisions.md` and `engineering/implementation/<matter>-port-spec.md`; every other tool keeps `docs/<matter>/`. Either location conforms, so the clause needs no change in a tool that already conforms.
 
-For v1.12's C8.4 and C8.6 addition (ADR-0023), find the layout of a tool that ships `assets/flows/`. In the flat layout, each flow has a `plumbing <shape>` document verb. In the grouped layout, each flow has a `plumbing toolsmith shape <shape>` verb, and the group has `plumbing toolsmith asset`. Both layouts conform, so the clause needs no change in a tool that already conforms. When a `plumbing` verb has the same name as a shape, or when the tool ships its first shape, the tool must use the grouped layout (C8.6 point 4). A tool that ships no flow records the clause as not applicable.
+For v1.12's C8.1, C8.4 and C8.6 change (ADR-0023), find the layout of a tool that ships `assets/flows/`. In the flat layout, each flow has a `plumbing <shape>` document verb. In the grouped layout, each flow has a `plumbing toolsmith shape <shape>` verb, the group has `plumbing toolsmith asset`, and each skill form reads its flow through `<tool> plumbing toolsmith asset flows/<shape>.md` (C8.6 point 7). Both layouts conform, so the clause needs no change in a tool that already conforms. When the tool needs a domain `plumbing` verb with a shape's name, or when it adds its first shape, it must use the grouped layout (C8.6 point 4). Use "Move to the grouped layout (C8.6)" below. In every tool that has a `plumbing` namespace, confirm that no domain verb uses the `toolsmith` token (C8.6 point 1). A tool that ships no flow records C8.4 as not applicable.
 
 The checker does not mechanically audit C4 ownership, deletion, serialization or recovery. Its `audited` field deliberately excludes these clauses. Files, type declarations and a clean mechanical report cannot establish their runtime safety; record the executable evidence and any untested filesystem/platform boundaries explicitly.
 
@@ -93,18 +93,28 @@ unresolved conformance claim accurately.
 
 Use this procedure when a tool moves from the flat layout to the grouped
 layout. C8.6 point 4 says when a tool must move. Any other tool may move at
-any time.
+any time. A tool that adds its first shape starts in the grouped layout. It
+skips step 4.
 
 1. Add the `plumbing toolsmith` group with two members: `shape` and `asset`.
 2. Move each document constructor under `shape`. Make one leaf verb for each
-   shape: `plumbing toolsmith shape <x>`. Move the asset verb under `asset`:
+   shape: `plumbing toolsmith shape <x>`. Move the asset verb to
    `plumbing toolsmith asset <name>`. The `<name>` is a positional argument.
    The `asset` verb has no subcommands.
-3. Keep each old spelling as a hidden, deprecated command (Cobra
-   `Deprecated`) for at least one release. When a domain verb now takes an
-   old name, do not keep that name. The domain verb wins.
-4. Edit each flow. Step 1 calls `plumbing toolsmith shape <x>`. Every asset
-   call uses the new path.
-5. Regenerate the skill form. Update the tests that name the old paths.
-6. Run `toolsmith check`. Record the move in `.toolsmith/backport.md` with
-   minor v1.12 (C3.10).
+3. When a porcelain verb has a shape's name, remove that shape's verb form and
+   keep its skill form (C8.6 point 5).
+4. Keep each old spelling (`plumbing <shape>` and the old asset verb) for at
+   least one release. Set `Hidden: true` and Cobra's `Deprecated` message on
+   it. The manifest skips only `Hidden` commands. When a domain verb now takes
+   an old spelling, do not keep that spelling. The domain verb wins.
+5. Edit each flow. Make step 1 call `plumbing toolsmith shape <x>`, and make
+   every asset call use the new path.
+6. Change each skill form's source so that it reads its flow through
+   `<tool> plumbing toolsmith asset flows/<shape>.md` (C8.6 point 7).
+   Regenerate the projection and its golden files. Update the tests and docs
+   that name the old paths.
+7. Run `<tool> manifest --json`. Confirm that each new verb is listed and that
+   no old spelling is. Run `toolsmith check`. Record the move in
+   `.toolsmith/backport.md`, and cite contract v1.12. Change
+   `contractReconciledMinor` only as "Verify before recording a new minor"
+   says (C3.10).

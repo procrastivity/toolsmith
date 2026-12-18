@@ -30,7 +30,7 @@ The conformance checker reports findings by clause ID, flat, exhaustively, exit 
 
 The check audits C8.4 and C8.6 from the manifest and from `assets/flows/`.
 
-**Scope.** The audit applies only to a repo that has `assets/flows/`. When the directory is absent or unreadable, the check reports no finding. When the manifest does not parse, the check reports no shape finding, because the C3 manifest findings already cover it. Each `assets/flows/<x>.md` file is one flow. Subdirectories and other files are not flows.
+**Scope.** The audit applies only to a repo that has `assets/flows/`. When the directory is absent or unreadable, the check reports no shape finding. When the check cannot run the manifest verb or parse its output, it reports no shape finding, because the C3 manifest findings already cover it. An empty `assets/flows/` still counts. A grouped tool with no flow still needs `plumbing toolsmith asset`. Each `assets/flows/<x>.md` file is one flow. Subdirectories and other files are not flows.
 
 **Layout detection.** The manifest lists leaf verbs only. A tool is **grouped** when any manifest leaf verb name starts with `plumbing toolsmith `. Otherwise the tool is **flat**. Hidden commands never reach the manifest. For that reason, the old spellings that a moving tool keeps (C8.6 point 6) never count toward the layout and never cause a finding. A `plumbing <x>` group that has child verbs is not a leaf, so it is not a document verb.
 
