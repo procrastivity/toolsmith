@@ -501,8 +501,11 @@ always name the remote `origin`, so a dry run needs the same name.
 first commit. A tool that predates this, or that deleted it, stops with
 "could not read a nixpkgs rev from HEAD's flake.lock" until
 `nix flake lock` has run and the result is committed. The workflow and `contrib/release --unstable`
-assume the default branch is `main`. A tool with another default branch
-edits both.
+assume no branch name. The workflow job runs only on the repository's default
+branch (`github.event.repository.default_branch`), and `contrib/release`
+reads the default branch from the remote. `main` is only a fallback: the
+workflow uses it when the event carries no default branch. A tool with
+another default branch edits nothing.
 
 **Scheduled runs stop.** GitHub disables a scheduled workflow after 60
 days without repository activity. A quiet tool's `unstable` then stops
@@ -571,7 +574,7 @@ the link without `Published:`. `--force-unstable` always builds, so it
 prints `Published:`. With
 `--no-watch`, or when `glab` cannot find the pipeline or cannot tell how it
 ended, it starts the pipeline and exits. You can also use
-"Run pipeline" on `main` with the variables, "Play" on the schedule, or
+"Run pipeline" on the default branch with the variables, "Play" on the schedule, or
 `glab schedule run <schedule-id>`. To test without CI, run
 `contrib/publish-unstable --dry-run`, as on GitHub.
 
@@ -617,7 +620,7 @@ project features, permissions): the release assets and the
 **d. Protected refs.**
 Keep `main` protected. GitLab protects the default branch when the first
 push creates it (an empty project has no protected branch until then), so
-confirm it after that push. The `unstable` job runs on `main` and needs
+confirm it after that push. The `unstable` job runs on the default branch and needs
 the protected token from step f. Protect these as well:
 
 - tags `v*` and `bin-v*`: allowed to create, Maintainers;
@@ -657,7 +660,7 @@ within 365 days; Maintainers get an email 7 days before). Note the date:
 after it, the `unstable` job fails at the push.
 
 **g. The schedule.**
-Add a pipeline schedule on `main`, for example daily at 06:00, with the
+Add a pipeline schedule on the default branch, for example daily at 06:00, with the
 variable `<TOOL>_UNSTABLE` set to `1`. To keep a number of builds other
 than 10, add `<TOOL>_UNSTABLE_KEEP`. A blank value means 10. For manual
 runs (`contrib/release --unstable`), install `glab` and run
@@ -681,7 +684,7 @@ Two project settings remain, and the checklist does not list them:
   (`.pre-commit-cache/`, keyed on `.pre-commit-config.yaml`).
 
 When the setup is complete, a push to a branch runs `check`, `nix-build`
-and `cross-compile`. A manual pipeline on `main` with `<TOOL>_UNSTABLE=1`
+and `cross-compile`. A manual pipeline on the default branch with `<TOOL>_UNSTABLE=1`
 runs only `unstable`.
 
 ## Self-hosted GitLab

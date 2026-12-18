@@ -1,5 +1,5 @@
 {
-  # Generated from contrib/binary-flake.nix.in on main by
+  # Generated from contrib/binary-flake.nix.in on the default branch by
   # contrib/promote-stable (stable, bin-vX.Y.Z; once per release) and
   # contrib/publish-unstable (unstable; once per build). Do not edit.
   description = "toolname @TAG@, prebuilt binaries";
@@ -12,7 +12,7 @@
 
       # Each build publishes these binaries and no others, so other
       # systems get no package here. To build from source, use the flake
-      # on main or at a release tag instead of this branch.
+      # on the default branch or at a release tag instead of this branch.
       assets = {
         x86_64-linux = { name = "toolname-linux-amd64"; hash = "@HASH_TOOLNAME_LINUX_AMD64@"; };
         aarch64-darwin = { name = "toolname-darwin-arm64"; hash = "@HASH_TOOLNAME_DARWIN_ARM64@"; };

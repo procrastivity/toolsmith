@@ -64,7 +64,7 @@ nix profile add 'github:procrastivity/toolsmith/bin-v1.2.3'
 
 ## Unstable builds
 
-To follow `main` between releases, install the newest unstable build (a
+To follow the default branch between releases, install the newest unstable build (a
 prebuilt binary, not a release):
 
 ```sh
@@ -75,7 +75,7 @@ Only the newest 10 unstable builds stay downloadable, so pin `stable` or a
 `bin-vX.Y.Z` tag when a pin must last.
 
 Unstable builds run daily, after each successful release, and by hand with
-`contrib/release --unstable`. They build current `main` only when it changed
+`contrib/release --unstable`. They build the current default branch only when it changed
 since the last unstable build. They never copy the stable branch.
 
 ## Build from source

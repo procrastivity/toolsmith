@@ -8,9 +8,9 @@
 # The unstable track is the one other publisher. A pipeline on the default
 # branch with TOOLNAME_UNSTABLE=1 (scheduled, after release, or started by hand)
 # runs only the `unstable` job, which calls contrib/publish-unstable: it builds
-# main when it changed since the last unstable build, uploads to the separate
-# toolname-unstable package, and moves the `unstable` branch. It creates no tag
-# and no GitLab Release.
+# the default branch when it changed since the last unstable build, uploads
+# to the separate toolname-unstable package, and moves the `unstable`
+# branch. It creates no tag and no GitLab Release.
 #
 # contrib/release writes the git-cliff notes into the annotated tag message;
 # the release job reads them back from CI_COMMIT_TAG_MESSAGE, so git-cliff
