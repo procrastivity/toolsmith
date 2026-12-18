@@ -504,7 +504,9 @@ marked **[check]** are mechanically verifiable.
   this boundary; adopting it in an existing flat surface is that
   tool's own decision, in its own register. Proven by the clast
   conversion (SURFACE.md V1–V3, owner decision S8); ratified by T31.
-- **C8.4** **Shape names reuse across the boundary.** This is the
+- **C8.4** **[check]** (that, in a repo with `assets/flows/`, each flow
+  `<x>` has a verb `plumbing <x>`) **Shape names reuse across the
+  boundary.** This is the
   **flat** layout, one of the two layouts (C8.6). In the flat layout,
   every shape has a same-named plumbing document verb: `<tool> <shape>`
   is the shape (C8.1's verb form), and `<tool> plumbing <shape>` is its
@@ -538,7 +540,11 @@ marked **[check]** are mechanically verifiable.
   (D112): `wip next` and `wip plumbing next` are byte-equal (alias
   pair); `wip status` and `wip plumbing status` differ by design
   while `--json` is byte-identical (split pair). Ratified by T32.
-- **C8.6** **The reserved `plumbing toolsmith` group.** Toolsmith's own
+- **C8.6** **[check]** (that, in a repo with `assets/flows/` and a
+  `plumbing toolsmith` group, each flow `<x>` has a verb `plumbing
+  toolsmith shape <x>` and each such verb has a flow, that `plumbing
+  toolsmith asset` exists, and that no other verb sits under the
+  group) **The reserved `plumbing toolsmith` group.** Toolsmith's own
   concepts live under one reserved name, so that no domain verb gives
   up its best name to a shape document (ADR-0023).
   1. **Reserved token.** Directly under `plumbing`, the token

@@ -38,5 +38,7 @@ func AuditedClauses() []string {
 		"C6.6",
 		"C6.7",
 		"C7.5",
+		"C8.4",
+		"C8.6",
 	}
 }

@@ -288,6 +288,86 @@ func (a *auditor) manifestVerb(tool string) {
 		return
 	}
 	a.findings = append(a.findings, checkManifestDoc(out)...)
+	a.findings = append(a.findings, checkShapeDocuments(a.repo, out)...)
+}
+
+const (
+	groupPrefix = "plumbing toolsmith "
+	shapePrefix = "plumbing toolsmith shape "
+	assetVerb   = "plumbing toolsmith asset"
+)
+
+// checkShapeDocuments audits C8.4 and C8.6: for a repo that has
+// assets/flows/, every flow <x> (assets/flows/<x>.md) needs its document
+// verb. The manifest lists leaf verbs only, never group commands, so a
+// grouped tool shows `plumbing toolsmith shape <x>` per shape. A tool is
+// grouped when any verb sits under `plumbing toolsmith`; otherwise it is
+// flat and needs `plumbing <x>`. A repo without assets/flows/ gets no
+// finding, and an unparsable manifest is already reported by
+// checkManifestDoc.
+func checkShapeDocuments(repo string, raw []byte) []Finding {
+	var m toolmanifest.Manifest
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(repo, "assets", "flows"))
+	if err != nil {
+		return nil
+	}
+	var flows []string
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".md"); ok && !e.IsDir() {
+			flows = append(flows, name)
+		}
+	}
+	sort.Strings(flows)
+
+	verbs := map[string]bool{}
+	grouped := false
+	for _, v := range m.Verbs {
+		verbs[v.Name] = true
+		if strings.HasPrefix(v.Name, groupPrefix) {
+			grouped = true
+		}
+	}
+
+	var findings []Finding
+	if !grouped {
+		for _, x := range flows {
+			if !verbs["plumbing "+x] {
+				findings = append(findings, Finding{"C8.4", fmt.Sprintf("flow assets/flows/%s.md has no document verb `plumbing %s`", x, x)})
+			}
+		}
+		return findings
+	}
+
+	isFlow := map[string]bool{}
+	for _, x := range flows {
+		isFlow[x] = true
+		if !verbs[shapePrefix+x] {
+			findings = append(findings, Finding{"C8.6", fmt.Sprintf("flow assets/flows/%s.md has no document verb `plumbing toolsmith shape %s`", x, x)})
+		}
+	}
+	if !verbs[assetVerb] {
+		findings = append(findings, Finding{"C8.6", "the grouped layout has no asset verb `plumbing toolsmith asset`"})
+	}
+	var names []string
+	for _, v := range m.Verbs {
+		names = append(names, v.Name)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		switch {
+		case strings.HasPrefix(n, shapePrefix):
+			if x := strings.TrimPrefix(n, shapePrefix); !isFlow[x] {
+				findings = append(findings, Finding{"C8.6", fmt.Sprintf("verb `%s` has no flow assets/flows/%s.md", n, x)})
+			}
+		case n == assetVerb, strings.HasPrefix(n, assetVerb+" "), n == "plumbing toolsmith shape":
+		case strings.HasPrefix(n, groupPrefix):
+			findings = append(findings, Finding{"C8.6", fmt.Sprintf("verb `%s` is not a member of the reserved `plumbing toolsmith` group (shape, asset)", n)})
+		}
+	}
+	return findings
 }
 
 func goAvailable() bool {

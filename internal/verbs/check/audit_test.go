@@ -738,3 +738,81 @@ func TestMapLookup(t *testing.T) {
 		})
 	}
 }
+
+// TestCheckShapeDocuments covers the C8.4/C8.6 audit. The manifest lists
+// leaf verbs only, so a grouped tool's documents appear as
+// `plumbing toolsmith shape <x>` and group commands never appear.
+func TestCheckShapeDocuments(t *testing.T) {
+	manifest := func(verbs ...string) string {
+		var parts []string
+		for _, v := range verbs {
+			parts = append(parts, `{"name":"`+v+`","kind":"plumbing"}`)
+		}
+		return `{"verbs":[` + strings.Join(parts, ",") + `]}`
+	}
+	tests := []struct {
+		name  string
+		flows []string // nil: no assets/flows directory at all
+		doc   string
+		want  []Finding
+	}{
+		{
+			name: "no assets/flows: no finding",
+			doc:  manifest("plumbing sessions"),
+		},
+		{
+			name:  "flat complete",
+			flows: []string{"retro", "wake"},
+			doc:   manifest("plumbing retro", "plumbing wake", "plumbing doc"),
+		},
+		{
+			name:  "flat missing a document",
+			flows: []string{"retro", "wake"},
+			doc:   manifest("plumbing retro"),
+			want:  []Finding{{"C8.4", "flow assets/flows/wake.md has no document verb `plumbing wake`"}},
+		},
+		{
+			name:  "grouped complete",
+			flows: []string{"retro", "wake"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith shape wake", "plumbing toolsmith asset", "plumbing retro"),
+		},
+		{
+			name:  "grouped missing a document",
+			flows: []string{"retro", "wake"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith asset"),
+			want:  []Finding{{"C8.6", "flow assets/flows/wake.md has no document verb `plumbing toolsmith shape wake`"}},
+		},
+		{
+			name:  "grouped document with no flow",
+			flows: []string{"retro"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith shape ghost", "plumbing toolsmith asset"),
+			want:  []Finding{{"C8.6", "verb `plumbing toolsmith shape ghost` has no flow assets/flows/ghost.md"}},
+		},
+		{
+			name:  "grouped stray member",
+			flows: []string{"retro"},
+			doc:   manifest("plumbing toolsmith shape retro", "plumbing toolsmith asset", "plumbing toolsmith extra"),
+			want:  []Finding{{"C8.6", "verb `plumbing toolsmith extra` is not a member of the reserved `plumbing toolsmith` group (shape, asset)"}},
+		},
+		{
+			name:  "grouped with no asset verb",
+			flows: []string{"retro"},
+			doc:   manifest("plumbing toolsmith shape retro"),
+			want:  []Finding{{"C8.6", "the grouped layout has no asset verb `plumbing toolsmith asset`"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := t.TempDir()
+			if tt.flows != nil {
+				for _, f := range tt.flows {
+					writeFile(t, repo, "assets/flows/"+f+".md", "# "+f+"\n")
+				}
+			}
+			got := checkShapeDocuments(repo, []byte(tt.doc))
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("checkShapeDocuments = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
