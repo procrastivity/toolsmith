@@ -1,0 +1,350 @@
+version: 1
+head: 12e028f
+dirty: false
+files:
+  CONTRACT.md:
+    sha256: 31265f3ca9975375f820236295d51e25148913cfd3175a328556dcdd03fd38aa
+    lines: 586
+    kind: cited
+    cited_by: ['README.md:26', 'README.md:49', 'README.md:91', 'README.md:168', 'README.md:174', 'README.md:180', 'assets/_skeleton/cmd/toolname/main.go:4', 'assets/_skeleton/contrib/check-commit-msg:4', 'assets/_skeleton/internal/asset/asset_test.go:195', 'assets/_skeleton/internal/exitcode/exitcode.go:2', 'assets/_skeleton/internal/iostreams/iostreams.go:4', 'assets/_skeleton/internal/manifest/manifest.go:2', 'assets/_skeleton/internal/surface/surface.go:2', 'assets/_skeleton/internal/toolnameerr/toolnameerr.go:4', 'assets/agent-guidance.md:12', 'assets/agent-guidance.md:15', 'assets/handoff-kit/SEED-CARDS-template.md:24', 'assets/handoff-kit/SEED-CARDS-template.md:25', 'assets/handoff-kit/sidecar-README.md:100', 'assets/playbook/bootstrap.md:89']
+    cited_more: 113
+    disposition: stay
+    note: embedded by contract.go and served by toolsmith doc; about 50 references name it at the root (T28)
+  DECISIONS.md:
+    sha256: 9f1cda4c57d40c094f31a403d1a2f3c266bd0592e912dadb85db7c3c147cea26
+    lines: 65
+    kind: cited
+    cited_by: ['CONTRACT.md:6', 'README.md:92', 'README.md:180', 'assets/playbook/migrate.md:364', 'drift/drift_test.go:496', 'evidence/2026-09-10-parity-green.md:63', 'evidence/2026-09-11-doc-verb-dogfood.md:16']
+    disposition: shape
+    note: 'T-register: ADR test per row, aliases T1-T54'
+  README.md:
+    sha256: 2a70fc1a60b7450e0b6b9ca590c3164383322aae7dc811a9696c2ea1251ab8eb
+    lines: 184
+    kind: cited
+    cited_by: ['CONTRACT.md:449', 'assets/_forge/github/scripts/publish_unstable_test.go:91', 'assets/_forge/github/scripts/publish_unstable_test.go:393', 'assets/_forge/github/scripts/publish_unstable_test.go:473', 'assets/_forge/gitlab/scripts/publish_unstable_test.go:125', 'assets/_forge/gitlab/scripts/publish_unstable_test.go:528', 'assets/_forge/gitlab/scripts/publish_unstable_test.go:661', 'assets/_forge/gitlab/scripts/publish_unstable_test.go:766', 'assets/_forge/gitlab/scripts/publish_unstable_test.go:788', 'assets/_forge/gitlab/scripts/publish_unstable_test.go:807', 'assets/_forge/gitlab/scripts/publish_unstable_test.go:832', 'assets/playbook/bootstrap.md:111', 'assets/playbook/release-and-hygiene.md:492', 'assets/playbook/release-and-hygiene.md:749', 'drift/drift_test.go:513', 'evidence/2026-09-10-conformance.md:30', 'evidence/2026-09-10-parity-final.md:93', 'evidence/2026-09-10-parity-final.md:107', 'evidence/2026-09-10-parity-goldens.md:53', 'evidence/2026-09-10-parity-goldens.md:82']
+    cited_more: 32
+    disposition: stay
+    note: root README
+  TOOLS.md:
+    sha256: 9eae1b4276a6df4b679321e353feb89e0c871f0be4c674fbd516a2074384efec
+    lines: 41
+    kind: cited
+    cited_by: ['CONTRACT.md:140', 'CONTRACT.md:586', 'README.md:93', 'README.md:115', 'assets/config.default.yaml:6', 'assets/playbook/bootstrap.md:189', 'assets/playbook/migrate.md:369', 'contrib/fleet-audit:7', 'contrib/fleet-audit:39', 'contrib/fleet-audit:138', 'contrib/fleet-audit:157', 'contrib/fleet-audit:161', 'contrib/fleet-audit:166', 'contrib/fleet-audit:170', 'contrib/fleet-audit:173', 'contrib/fleet-audit:178', 'drift/drift_test.go:497', 'drift/drift_test.go:521', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'internal/verbs/new/new.go:236']
+    cited_more: 7
+    disposition: stay
+    note: contrib/fleet-audit parses its table (T49); drift gate exempts it by path
+  assets/_forge/gitlab/README.md:
+    sha256: 044fdefdf67a5b2c0cfbc85dc7a0f7710120bb7d4e22afd1ec88ead8a87f654c
+    lines: 66
+    kind: cited
+    cited_by: ['assets/assets.go:14']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/_forge/gitlab/docs/install.md:
+    sha256: e0f3f6e17d8c15e12996d8282a96497c7b888ab7d77407a60a77a41b007611d0
+    lines: 94
+    kind: cited
+    cited_by: ['assets/_forge/gitlab/README.md:23', 'assets/_forge/gitlab/README.md:40', 'assets/assets.go:14']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/_skeleton/README.md:
+    sha256: 1dfd3c9cf19c7e40d8b03615882141abd590e8465f4e41de6171f890c3f7c990
+    lines: 66
+    kind: cited
+    cited_by: ['assets/assets.go:14']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/_skeleton/assets/agent-guidance.md:
+    sha256: 47887ef26392f1ca56910228ad3899c4450c28752218224949553e87bb5c0b1e
+    lines: 5
+    kind: cited
+    cited_by: ['assets/_skeleton/assets/assets.go:14', 'assets/assets.go:14']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/_skeleton/assets/templates/skills/claude-code/judgment.md:
+    sha256: c0cbb90a00bc05c1714ba9bda9c9900c9c4ba5836baa7ffb245d3772c5256355
+    lines: 4
+    kind: cited
+    cited_by: ['assets/_skeleton/assets/assets.go:14', 'assets/assets.go:14']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/_skeleton/docs/install.md:
+    sha256: 57a0d8a8e023127bce66f75d19331f506a9e159ef886f761eb58718198688bec
+    lines: 94
+    kind: cited
+    cited_by: ['assets/_skeleton/README.md:23', 'assets/_skeleton/README.md:40', 'assets/assets.go:14']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/agent-guidance.md:
+    sha256: 6749361632ecef424751fed858f71b31288f1fdd089bfccc46b18bf52db39a1b
+    lines: 21
+    kind: cited
+    cited_by: ['assets/assets.go:14', 'drift/drift_test.go:514']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/handoff-kit/HANDOFF-template.md:
+    sha256: 0e196d6d366f9f5fd986972c3057704bfd78c4175ccb42be341cc7c7d6b024c2
+    lines: 139
+    kind: cited
+    cited_by: ['README.md:95', 'assets/assets.go:14', 'assets/handoff-kit/sidecar-README.md:33', 'evidence/2026-09-11-doc-verb-dogfood.md:47']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/handoff-kit/SEED-CARDS-template.md:
+    sha256: ffddd777c00ee4c0c28ba451101c31f896f2388c49f727c8bb02a91889f2b853
+    lines: 62
+    kind: cited
+    cited_by: ['README.md:95', 'assets/assets.go:14', 'assets/handoff-kit/sidecar-README.md:34', 'evidence/2026-09-11-doc-verb-dogfood.md:47']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/handoff-kit/sidecar-README.md:
+    sha256: a0a610696bab365ae436cf49e57ab2f07b74854093799be3787dbb17f4d1437c
+    lines: 122
+    kind: cited
+    cited_by: ['README.md:95', 'assets/assets.go:14', 'evidence/2026-09-11-doc-verb-dogfood.md:47']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/handoff-kit/workplan-template.md:
+    sha256: 4ed876fcb772271eca989dbd0a9ea619d06b84cb68a600428df757ae56800672
+    lines: 127
+    kind: cited
+    cited_by: ['README.md:95', 'assets/assets.go:14', 'evidence/2026-09-11-doc-verb-dogfood.md:47']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/playbook/bootstrap.md:
+    sha256: e5cd9d6fc44ba5da9864d116c364ca95f4e36409a7034b22b6eb61c0aeebc2ed
+    lines: 194
+    kind: cited
+    cited_by: ['README.md:84', 'assets/_forge/gitlab/README.md:4', 'assets/_skeleton/README.md:4', 'assets/agent-guidance.md:20', 'assets/assets.go:14', 'assets/playbook/intake.md:113', 'evidence/2026-09-11-doc-verb-dogfood.md:46']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/playbook/intake.md:
+    sha256: 87b54df53a9cd47da8d34fb3d458de5cb77cfc1b0d01e80dede31d4af576d107
+    lines: 113
+    kind: cited
+    cited_by: ['README.md:78', 'assets/assets.go:14', 'assets/handoff-kit/sidecar-README.md:44', 'assets/playbook/bootstrap.md:9', 'assets/playbook/migrate.md:3', 'assets/templates/skills/claude-code/judgment.md:9', 'evidence/2026-09-11-doc-verb-dogfood.md:46', 'internal/cli/doc_e2e_test.go:84', 'internal/cli/doc_e2e_test.go:96', 'internal/verbs/doc/doc.go:88', 'internal/verbs/doc/doc_test.go:157']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/playbook/migrate.md:
+    sha256: 8e69a64f15b240f392c1561e76a62cfd03d84ba8ac67cd9f7b97d4963ada2789
+    lines: 371
+    kind: cited
+    cited_by: ['README.md:40', 'README.md:81', 'assets/assets.go:14', 'assets/playbook/intake.md:10', 'evidence/2026-09-10-stage-5-manifest.md:6', 'evidence/2026-09-11-doc-verb-dogfood.md:46', 'evidence/2026-09-11-toolsmith-conformance.md:8', 'internal/verbs/new/new.go:234']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/playbook/new-harness-target.md:
+    sha256: bc6b592ac9a919852812a9182629e1ddcb6f57d467b457521f15a0ddefb9e273
+    lines: 124
+    kind: cited
+    cited_by: ['README.md:94', 'assets/_skeleton/internal/harness/registry/registry.go:37', 'assets/assets.go:14', 'assets/playbook/migrate.md:231', 'evidence/2026-09-11-doc-verb-dogfood.md:46', 'internal/harness/registry/registry.go:37']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/playbook/parity-gate.md:
+    sha256: 5beb1366ac5cea5c654334b511c1861e3e88b8b9c7f4b0e4ca4e430e5cab6c5e
+    lines: 212
+    kind: cited
+    cited_by: ['README.md:94', 'assets/assets.go:14', 'assets/playbook/intake.md:44', 'assets/playbook/migrate.md:179', 'assets/playbook/port-spec.md:83', 'evidence/2026-09-10-parity-final.md:10', 'evidence/2026-09-10-parity-green.md:11', 'evidence/2026-09-10-parity-green.md:97', 'evidence/2026-09-11-doc-verb-dogfood.md:46']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/playbook/port-spec.md:
+    sha256: 795c77d1083a8897bdd55dbee7694711f094b9b356cfa1a91e42ae3753e81f3c
+    lines: 94
+    kind: cited
+    cited_by: ['README.md:94', 'assets/assets.go:14', 'evidence/2026-09-11-doc-verb-dogfood.md:46']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/playbook/reconcile.md:
+    sha256: 09cc76bbb612bb41c7b07fafec3757db946894c7229312f41bbb7b0ebc535cb0
+    lines: 83
+    kind: cited
+    cited_by: ['README.md:94', 'assets/assets.go:14', 'assets/playbook/migrate.md:352', 'assets/templates/skills/claude-code/judgment.md:19', 'evidence/2026-09-11-doc-verb-dogfood.md:46', 'internal/verbs/check/audit.go:414', 'internal/verbs/doc/doc_test.go:172']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/playbook/release-and-hygiene.md:
+    sha256: 5bfdb1efc7294952a9c519a1a8b65495b3c632d08c994b2a74c94cc1504798d7
+    lines: 1056
+    kind: cited
+    cited_by: ['README.md:94', 'assets/assets.go:14', 'assets/playbook/bootstrap.md:119', 'assets/playbook/intake.md:110', 'evidence/2026-09-11-doc-verb-dogfood.md:46', 'evidence/2026-12-10-gitlab-forge-dogfood.md:121', 'internal/verbs/new/new.go:255']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  assets/templates/skills/claude-code/judgment.md:
+    sha256: b3edaa4b385bd11faa40324c2607a361e03a3b13fda8928392ba643d3ae3fcbb
+    lines: 30
+    kind: cited
+    cited_by: ['assets/assets.go:14', 'assets/playbook/migrate.md:226', 'drift/drift_test.go:515']
+    disposition: stay
+    note: runtime asset embedded by assets/assets.go
+  docs/binary/decisions.md:
+    sha256: e1d4c76a47c80754357a8cabc8df366dbc01ff547f61531049482efebe8c42d4
+    lines: 327
+    kind: cited
+    cited_by: ['CONTRACT.md:435', 'TOOLS.md:37', 'assets/handoff-kit/sidecar-README.md:17', 'assets/playbook/migrate.md:176', 'assets/playbook/parity-gate.md:200', 'assets/playbook/port-spec.md:9', 'assets/playbook/reconcile.md:51', 'evidence/2026-09-11-contract-v1.2.md:13', 'evidence/2026-09-11-contract-v1.2.md:208', 'evidence/2026-09-11-contract-v1.2.md:219', 'evidence/2026-09-11-toolsmith-conformance.md:118', 'evidence/2026-09-11-toolsmith-conformance.md:150', 'evidence/2026-09-11-toolsmith-conformance.md:154', 'evidence/2026-09-11-toolsmith-conformance.md:169']
+    disposition: shape
+    note: 'Matter record: sort by section into the engineering layers'
+  docs/binary/parity-divergences.md:
+    sha256: 003b8d79b54971aca795352a0efbf11b0ba79f2d3d1eb76a956eaf7d022f97df
+    lines: 532
+    kind: cited
+    cited_by: ['CONTRACT.md:435', 'TOOLS.md:37', 'assets/handoff-kit/sidecar-README.md:17', 'assets/playbook/migrate.md:176', 'assets/playbook/parity-gate.md:200', 'assets/playbook/port-spec.md:9', 'assets/playbook/reconcile.md:51', 'evidence/2026-09-10-parity-final.md:21', 'evidence/2026-09-10-parity-green.md:83', 'internal/verbs/check/audit.go:426', 'internal/verbs/new/instantiate.go:167', 'internal/verbs/new/instantiate.go:562', 'internal/verbs/new/new.go:54', 'internal/verbs/new/new.go:181']
+    disposition: shape
+    note: 'Matter record: sort by section into the engineering layers'
+  docs/binary/port-spec.md:
+    sha256: 7be14cf8ecdfe44d2f467aa81f275446c7ba3b2c8c63076e0dd5c498be16d477
+    lines: 748
+    kind: cited
+    cited_by: ['CONTRACT.md:435', 'TOOLS.md:37', 'assets/handoff-kit/sidecar-README.md:17', 'assets/playbook/migrate.md:176', 'assets/playbook/parity-gate.md:200', 'assets/playbook/port-spec.md:9', 'assets/playbook/reconcile.md:51', 'evidence/2026-09-10-parity-final.md:22', 'internal/verbs/check/check.go:3', 'internal/verbs/new/new.go:4']
+    disposition: shape
+    note: 'Matter record: sort by section into the engineering layers'
+  docs/contract-v1-2-reconcile/decisions.md:
+    sha256: d31dde0109bc003a5cef33974c4910903b9482bdcc531bc01252821edf617228
+    lines: 262
+    kind: cited
+    cited_by: ['CONTRACT.md:435', 'TOOLS.md:37', 'assets/_skeleton/internal/checks/checks.go:71', 'assets/_skeleton/internal/checks/checks.go:179', 'assets/_skeleton/internal/harness/status.go:62', 'assets/handoff-kit/sidecar-README.md:17', 'assets/playbook/migrate.md:176', 'assets/playbook/parity-gate.md:200', 'assets/playbook/port-spec.md:9', 'assets/playbook/reconcile.md:51', 'assets/playbook/reconcile.md:71', 'evidence/2026-09-11-contract-v1.2.md:11', 'evidence/2026-09-11-contract-v1.2.md:118', 'evidence/2026-09-11-contract-v1.2.md:283', 'evidence/2026-09-11-contract-v1.2.md:332', 'evidence/2026-09-11-contract-v1.2.md:403', 'evidence/2026-09-11-contract-v1.2.md:418', 'evidence/2026-09-11-contract-v1.2.md:428', 'evidence/2026-09-11-contract-v1.2.md:431', 'evidence/2026-09-11-contract-v1.2.md:448']
+    cited_more: 3
+    disposition: shape
+    note: 'Matter record: sort by section into the engineering layers'
+  docs/gitlab-forge/decisions.md:
+    sha256: 86d152cfb70c4bc2a4d72eb96b15988e53b6a4b6d09e9229153a4fb4524aa143
+    lines: 930
+    kind: cited
+    cited_by: ['CONTRACT.md:435', 'TOOLS.md:37', 'assets/handoff-kit/sidecar-README.md:17', 'assets/playbook/migrate.md:176', 'assets/playbook/parity-gate.md:200', 'assets/playbook/port-spec.md:9', 'assets/playbook/reconcile.md:51', 'internal/verbs/new/instantiate.go:43', 'internal/verbs/new/instantiate.go:192']
+    disposition: shape
+    note: 'Matter record: sort by section into the engineering layers'
+  docs/install.md:
+    sha256: 4ef0a04bda192d2e8dc850470630e922154e0c9f7aaac7a9da7ad19d01684fc9
+    lines: 94
+    kind: cited
+    cited_by: ['CONTRACT.md:435', 'README.md:70', 'README.md:97', 'TOOLS.md:37', 'assets/_forge/gitlab/README.md:23', 'assets/_forge/gitlab/README.md:40', 'assets/_skeleton/README.md:23', 'assets/_skeleton/README.md:40', 'assets/handoff-kit/sidecar-README.md:17', 'assets/playbook/migrate.md:176', 'assets/playbook/parity-gate.md:200', 'assets/playbook/port-spec.md:9', 'assets/playbook/reconcile.md:51', 'assets/playbook/release-and-hygiene.md:436', 'assets/playbook/release-and-hygiene.md:741', 'assets/playbook/release-and-hygiene.md:749', 'internal/verbs/new/overlay_parity_test.go:317', 'internal/verbs/new/overlay_parity_test.go:330', 'internal/verbs/new/overlay_parity_test.go:472', 'internal/verbs/new/overlay_parity_test.go:480']
+    disposition: stay
+    note: drift gate compares it with the skeleton docs/install.md (T50)
+  docs/lineage/porcelain-plumbing.md:
+    sha256: 434550cc34a6ea488af86771855c2b174f4040fdb1c795b11102e2a0cccbf0e1
+    lines: 259
+    kind: cited
+    cited_by: ['CONTRACT.md:435', 'TOOLS.md:37', 'assets/handoff-kit/sidecar-README.md:17', 'assets/playbook/migrate.md:176', 'assets/playbook/parity-gate.md:200', 'assets/playbook/port-spec.md:9', 'assets/playbook/reconcile.md:51']
+    disposition: shape
+    note: 'Matter record: sort by section into the engineering layers'
+  docs/shared-directory-ownership/decisions.md:
+    sha256: c279813910b4a0be1438ad7d93c81b5759aa774d5b2f79be7ce3bd6b3bb1edf1
+    lines: 91
+    kind: cited
+    cited_by: ['CONTRACT.md:435', 'TOOLS.md:37', 'assets/handoff-kit/sidecar-README.md:17', 'assets/playbook/migrate.md:176', 'assets/playbook/parity-gate.md:200', 'assets/playbook/port-spec.md:9', 'assets/playbook/reconcile.md:51', 'evidence/2026-12-06-shared-directory-ownership.md:108']
+    disposition: shape
+    note: 'Matter record: sort by section into the engineering layers'
+  evidence/2026-09-10-conformance.md:
+    sha256: 79cb325af0517a5f416c4ae88714eef73c61351a24b4d27e741e033bc73e0fc5
+    lines: 87
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-parity-final.md:55', 'evidence/2026-09-10-parity-final.md:58', 'evidence/2026-09-10-parity-goldens.md:190', 'evidence/2026-09-10-skeleton-smoke.md:74', 'evidence/2026-09-10-stage-7-adjudicated-run.md:8', 'evidence/2026-09-10-stage-7-adjudicated-run.md:37', 'evidence/2026-09-10-stage-7-adjudicated-run.md:76', 'evidence/2026-09-10-stage-7-adjudicated-run.md:107', 'evidence/2026-09-10-stage-7-adjudicated-run.md:130', 'evidence/2026-09-10-stage-7-adjudicated-run.md:272', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-10-toolsmith-selfcheck.md:40', 'evidence/2026-09-11-doc-verb-dogfood.md:14']
+    cited_more: 1
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-10-parity-final.md:
+    sha256: 8babc94dd1abc96f0b2865f1defb18dd76c5ba015899ff3409af606af4e0e45b
+    lines: 187
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'TOOLS.md:41', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9', 'evidence/2026-09-11-toolsmith-conformance.md:13']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-10-parity-goldens.md:
+    sha256: b150e306de63fe80afcce8ddc6bad671563eabbf9cd0ad93073a563c75f64c5f
+    lines: 486
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-parity-final.md:166', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9', 'internal/verbs/check/golden_test.go:12', 'internal/verbs/check/golden_test.go:155', 'internal/verbs/new/golden_test.go:8', 'internal/verbs/new/golden_test.go:122']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-10-parity-green.md:
+    sha256: c2f8a7efe1a73e5ef56073a19b8e077757731b0c8ed2e04fa5c2e556f505a93b
+    lines: 105
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-parity-goldens.md:348', 'evidence/2026-09-10-stage-5-manifest.md:149', 'evidence/2026-09-10-stage-7-adjudicated-run.md:9', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-10-skeleton-smoke.md:
+    sha256: b7cbd4997980256a20cea502fb34ee976c1eb8744a3dda3ff69c4b5ebef4dbef
+    lines: 81
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-conformance.md:10', 'evidence/2026-09-10-toolsmith-selfcheck.md:27', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-10-stage-5-manifest.md:
+    sha256: f9a769e6ac3d05c4e21f8db7ee0632e11cb0cb52d70a918fd2fe8bf6564bd675
+    lines: 172
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-10-stage-7-adjudicated-run.md:
+    sha256: fa2724b134d72589b58da9b43a20ba08f0399cf6a03f93c6a1e0f4172c5e56b6
+    lines: 310
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'TOOLS.md:30', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-10-toolsmith-selfcheck.md:
+    sha256: 359f5bb75b9264ed545ed2ff02e7ae36346cf20b6b22e5fa5dc5b74393ae13cc
+    lines: 72
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-parity-green.md:23', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-11-contract-v1.2.md:
+    sha256: a5b4a5e53531bffa676b6d212268621c64b6c4284808567841c0559a96730622
+    lines: 460
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'assets/playbook/reconcile.md:72', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-11-doc-verb-dogfood.md:
+    sha256: 8ebc165bd901c6cca9820875c7b8fe702eb2dfac9ae7c9ecdac991ef69c9760f
+    lines: 259
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-11-toolsmith-conformance.md:
+    sha256: 318d5eaf3a33398d0836e16c84544c481ccbf900cb6a1678ec77a88e943d65b4
+    lines: 294
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-contract-v1.2.md:19', 'evidence/2026-09-11-contract-v1.2.md:49', 'evidence/2026-09-11-doc-verb-dogfood.md:13', 'internal/verbs/new/instantiate.go:450', 'internal/verbs/new/instantiate_test.go:201', 'internal/verbs/new/preflight_test.go:2', 'internal/verbs/new/preflight_test.go:56']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-14-clast-conformance.md:
+    sha256: 72d34b7ef79f17d22c997d902905bdd18db5d08435e640471dfc7b5fd3e9f74b
+    lines: 9
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-09-29-linux-amd64-installer-dogfood.md:
+    sha256: cf251b717331937ccd251b9add447106e0c7597d8b9c5726a95b541b39084c7b
+    lines: 70
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-12-06-shared-directory-ownership.md:
+    sha256: 6f93e3379f1d08d01ceb65c6cceea4035ba4a495fec3e77483ba1bf863ef2141
+    lines: 121
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  evidence/2026-12-10-gitlab-forge-dogfood.md:
+    sha256: 98b0166c31bfad806985f5d37a27a8b7e6d3a11d500ece396109d5e5bac32185
+    lines: 148
+    kind: cited
+    cited_by: ['CONTRACT.md:443', 'README.md:99', 'TOOLS.md:29', 'assets/handoff-kit/sidecar-README.md:26', 'assets/playbook/migrate.md:370', 'assets/playbook/parity-gate.md:211', 'assets/playbook/reconcile.md:54', 'evidence/2026-09-10-toolsmith-selfcheck.md:28', 'evidence/2026-09-11-doc-verb-dogfood.md:14', 'evidence/2026-09-11-toolsmith-conformance.md:9']
+    disposition: stay
+    note: evidence/ is fixed by C7.3
+  internal/verbs/check/testdata/corpus/gitlab/repo/README.md:
+    sha256: 4be55f35bd8c557d766871e888a9a972b74fc8a73977e3d561299eb6e9512d53
+    lines: 3
+    kind: fixture
+  internal/verbs/check/testdata/corpus/ste9/repo/README.md:
+    sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    lines: 0
+    kind: fixture
+  internal/verbs/check/testdata/corpus/toolsmith/repo/README.md:
+    sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    lines: 0
+    kind: fixture
