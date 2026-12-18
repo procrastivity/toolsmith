@@ -1,0 +1,5 @@
+# Component plans own complete files in shared roots
+
+| # | Decision |
+|---|---|
+| T40 | Optional component plans add explicit complete-file ownership in shared roots alongside exclusive trees (BDS-295, Beau-approved assessment revision 4 §§1–12). One compiled plan drives all lifecycle verbs; allowed current/historical paths, root bindings and private independently versioned XDG_STATE receipts bound ownership. Shared neighbors never enter drift or removal. Force may overwrite desired regular files and receipted supported retirements, never invalid evidence or symlinks; uninstall gains no force. Durable pending records, explicit same-verb recovery and local same-target locks make partial operations diagnosable without claiming a multi-root transaction. C4's extension is v1.7; legacy tree-only stamps/behavior and command manifest schema remain unchanged. Rejected: owning a shared parent, receipt-authorized arbitrary paths, automatic retries/migration, a global ownership service and consumer-specific upstream targets. |

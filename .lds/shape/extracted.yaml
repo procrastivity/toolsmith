@@ -1,0 +1,159 @@
+version: 1
+route: ce173272062cfe5e6d242e0943d2d89075c6fff637dcbb30b03e40c0acd39304
+targets:
+    engineering/decisions/0001-share-the-contract-not-a-library.md:
+        mapping: d9b47a2a67987188398f6d6782f83da1d4a05853d7af20fccce57feccf7fbb51
+        sha256: 78d32ab104cfb51ccd35d8e7a6908330c04d23d263e08d18abe5ae225e82150c
+        origin: created
+    engineering/decisions/0002-every-target-is-a-go-binary.md:
+        mapping: 947b320c90f14ac5df7a3373271791a69c436a63fc1a97b08fe13763398a7da0
+        sha256: c4b59ed6c7f5301ea4f26ff0c7cda034380682b61415218966c83bd330cef312
+        origin: created
+    engineering/decisions/0003-compiling-skeleton.md:
+        mapping: c730f4d31add6e90ac7f84f3f3d0464338b818880acc8f32d7942d166b5d270b
+        sha256: 16b62a9867cd2e99792ca21cbcac66057bc9e107fe7f3f0b71836b4bb02de628
+        origin: created
+    engineering/decisions/0004-six-drift-states.md:
+        mapping: 7f86156eb845896566561865c68b0eeebdd14e8a2cd26e320d4aa1de724f7643
+        sha256: 0c5624e9fe9bf2c67ab7673609cf92656ac58fc6ec0743d813664c1cfa4f6443
+        origin: created
+    engineering/decisions/0005-manifest-and-stamp.md:
+        mapping: f85454bb691507b8e2dc8fd1d002e767c36150120e03059cda6f70dc8b05792c
+        sha256: 1a9bd010cb96726553620a8fefc4dd4807750b4dbdeaabdb090d42762bba0ff5
+        origin: created
+    engineering/decisions/0006-port-specs-are-committed.md:
+        mapping: 215d2d66515e1c573194917a90d2432787fae8ec97011b1612a45c06d9a27a87
+        sha256: d770d0782c84ea78819f874238553b8fd707609e93a4ff84abf561d17772504c
+        origin: created
+    engineering/decisions/0007-no-reusable-workflows.md:
+        mapping: d01ef5204854781dcee569e3b7440393f988d080221617901760b40961428272
+        sha256: ad1a7239caaa2405b8b110cac660a21cf239ba9de6247c2e1ee4b446dae78dd1
+        origin: created
+    engineering/decisions/0008-one-worked-harness-target.md:
+        mapping: e64f57942f3c3b2f191021d590eb06edcd69727838c9370d1ef1e1a9bfa7b8a6
+        sha256: 5f8c4e19f8bd43d4e4575a6919cf96a6ee81daee38f2cebccff99368168c50a6
+        origin: created
+    engineering/decisions/0009-contract-versioning.md:
+        mapping: 188324aa4c371b760d33de8c4a6e56615a7e5809d35267c3ae832ee9b40f25bd
+        sha256: bf9590f05d3ee5d190208ed26892be3aec3d9dbcff859d9c25f044399d0b3139
+        origin: created
+    engineering/decisions/0010-derived-conformance.md:
+        mapping: 6f75f1f33ee185cae94bcc5fecbf48abfc8aa47bd994fc9d975709033f9391ac
+        sha256: 9038ec4d38760ef5d5b8fec2232b01868c9f8775dd11a53b1355fcac2cb75c85
+        origin: created
+    engineering/decisions/0011-doc-verb.md:
+        mapping: f3a91ba6719d48dc263d0b04fd47d1b841b93372940c8aa7e27ac60e31ac59e0
+        sha256: c9639a2bd8496d8897b3d381af03055b8e2520e47c82b6443ecdd4ba5bf48f7b
+        origin: created
+    engineering/decisions/0012-kind-annotation-record.md:
+        mapping: c0bfda3fcac161362c07b1a9854aa9efb4d3c2fb1725b26461f1596ca5a71e1f
+        sha256: fffbd350bab64cdfbfd7404d5370a0072f74f0f5ddade99af95916c9b50eafac
+        origin: created
+    engineering/decisions/0013-shapes.md:
+        mapping: 346a78c14bb7ff7cd39c27c2ade9b63bdb083bb23a3af2b525b9781a1a50d8e5
+        sha256: 4a5ca58a7a0be2b0d9c659227c2f77d4251cabc040ad363d641382dff6dc1f3b
+        origin: created
+    engineering/decisions/0014-plumbing-namespace.md:
+        mapping: e1430571aef8c2796ffbd7d243f1b69550303e6e1c86e4eed244b8720f2251c2
+        sha256: 9487339eb314eb1a36d00653da65279de4603a9ad662cf60b48702fddbfee0f7
+        origin: created
+    engineering/decisions/0015-verb-pairs.md:
+        mapping: ff05915382304c8763bc87593f26c9086d0e93050d9fbcb1572cc0a751c89c0c
+        sha256: fbe31e8171bbef48c9ae2b8b1f55309d1402bf4177f5ea49c9344f16a36bfabb
+        origin: created
+    engineering/decisions/0016-commit-vendor.md:
+        mapping: 6a6a0d3dea305ef57bdee7464d1a8d28bf27cff680c48f4392d8475f8c7dfe50
+        sha256: 326f5d0aa8b63371d9bcedb50dcf44006d9cdc960800c1c1d5e9636c9e3340a6
+        origin: created
+    engineering/decisions/0017-stable-branch.md:
+        mapping: dfa0726d243f9d0c797e0ad4efd480c5aea8869dcc38010ea242a83a186ce681
+        sha256: 6c200720f4c0d4e95d367be4f32eee4746c7480928544254d31d082469830a05
+        origin: created
+    engineering/decisions/0018-component-ownership.md:
+        mapping: 1edf6c7c5b663777a63990adc8f52f725d8da68c652ba9d238a7101c736a50be
+        sha256: f673263ad2e2bb61e0d62774f6f25e6f904a9b7ee55df7915ec28535fc256023
+        origin: created
+    engineering/decisions/0019-gitlab-forge.md:
+        mapping: 8d0545dbfdad4fb0d0190cca4fbc214ce564b10de33b77084521d933710dd8c2
+        sha256: 3941dfdc4ea4d49ee6895f343ea7c7dc4662e875925866d5f11cf243aa426f33
+        origin: created
+    engineering/decisions/0020-pinned-vendor-hash.md:
+        mapping: 1813ae9e96c6c41a35f99e2fb18ccb3005978a25bae1269d5c37fbfb58768257
+        sha256: ac10db9c155e3430c91bb55a37f6739bf9d9cdcd68fab731bf231f0f0c12bc39
+        origin: created
+    engineering/implementation/binary-decisions.md:
+        mapping: 127cbb9c56497d8146f40f054b569da5d2328871d18fdf16acf96dcdbcfbad7e
+        sha256: e1d4c76a47c80754357a8cabc8df366dbc01ff547f61531049482efebe8c42d4
+        origin: created
+    engineering/implementation/binary-parity-divergences.md:
+        mapping: 31d354e29e2a94f98e9bb980f1660d2a51d18c63521407be00ebc4b0ee10542a
+        sha256: 003b8d79b54971aca795352a0efbf11b0ba79f2d3d1eb76a956eaf7d022f97df
+        origin: created
+    engineering/implementation/binary-port-spec.md:
+        mapping: 6ebac97e96ac7541b62d201562ac86f532a080926063c314767f41f2f188f35a
+        sha256: 7be14cf8ecdfe44d2f467aa81f275446c7ba3b2c8c63076e0dd5c498be16d477
+        origin: created
+    engineering/implementation/contract-v1-2-reconcile-decisions.md:
+        mapping: 46eaaed0e0016f01c6cf1a16284bc6157b6a33726f32cdc2f478d82f42519c45
+        sha256: d31dde0109bc003a5cef33974c4910903b9482bdcc531bc01252821edf617228
+        origin: created
+    engineering/implementation/gitlab-forge-decisions.md:
+        mapping: b0fb869891dd4b81dd6917535a4fce5ed01475dd0375287fc6def34e1f666064
+        sha256: 86d152cfb70c4bc2a4d72eb96b15988e53b6a4b6d09e9229153a4fb4524aa143
+        origin: created
+    engineering/implementation/shared-directory-ownership-decisions.md:
+        mapping: 52a3d0525752874315721889c21c7793ee0a0ef8f5c8468880b8d10989d2bb00
+        sha256: c279813910b4a0be1438ad7d93c81b5759aa774d5b2f79be7ce3bd6b3bb1edf1
+        origin: created
+    engineering/other/phase-b-deferral.md:
+        mapping: de11468bc0f89a494dfa1863c12714e0e8719670dab32cddcd08f35c9e2d8b1f
+        sha256: 9f4207c32347629d6fc1ad228a49fb07841fde1e5ede84ff1a8535353063f277
+        origin: created
+    engineering/product/glossary.md:
+        mapping: 2b603f2e4144e4298bb10ce2714ae0151d06edb34013008270c318ef2504cd03
+        sha256: e017b93d6088444bc85c313f2fe10d328ed04643441cb8f54db6e592f4437f73
+        origin: created
+    engineering/product/porcelain-plumbing-lineage.md:
+        mapping: 5b855f13fc36443b36f99a57abde779bc36cb82d08dcac3813f8acbfd75c83ea
+        sha256: 434550cc34a6ea488af86771855c2b174f4040fdb1c795b11102e2a0cccbf0e1
+        origin: created
+    engineering/specs/chassis.md:
+        mapping: 9affa88ba776d8aef7e362e0039ec7c21688ade5059cef17c5615efb0733618d
+        sha256: 336142f123056fd38693b4762d57034235da8f7f59e988c0539a09e767895b07
+        origin: created
+    engineering/specs/check.md:
+        mapping: 54709c97760b4efc6ce0db6d2affd58334c51d4dec39b464a2aa6feaa4a78877
+        sha256: 5ff4aaee4340df377991ebbbdfc44d189a53e96ec6ba7c11581efcac763dba90
+        origin: created
+    engineering/specs/component-ownership.md:
+        mapping: 72d4a79221ebb98c381bf9e4d19186a0dc605a09157afe3b1b88b5782097bbd0
+        sha256: aaa1bce0be281f138e514793a7a03a018f2efdf7f421c4128c52d57e4b7559e2
+        origin: created
+    engineering/specs/fleet-audit.md:
+        mapping: 3a898e2137f55cbe448ad2f2a3530d4f2167b4c91345b3f86e44a6918c684792
+        sha256: 1e555697dc2e3a70ff721eeb9e5aa9db35936126b7ced52a0e2450533bbeed4e
+        origin: created
+    engineering/specs/handoff-kit.md:
+        mapping: 7e990848cbfc6be22ad668b2bed8ee6d4c6469a47beeb49cf14d85aee1fa3ef5
+        sha256: bcaaeef7d5d5233689d5569c130c2f178b9d4a070c1ddafd5c9178716c4b6e5c
+        origin: created
+    engineering/specs/harness-projection.md:
+        mapping: f5f07801e587164ca73afd92bce9e2900dc4b35c0b83642ae3a30da5cc2ce71c
+        sha256: 62379b778409820aa805a935450086fe40518f6e8acef1438257dbee8f48eb1b
+        origin: created
+    engineering/specs/manifest.md:
+        mapping: 0216f77e62cf73bca4efcdcfbb41c8a285f6f4109ea6737f57646efc3f909ece
+        sha256: 236603ba24fc20df6a3e8f54342fca099ba778196735eb91a71da8c2453fa031
+        origin: created
+    engineering/specs/project-local-assets.md:
+        mapping: 0c2c9dcbca3242b95bc0c20c388b2afcd2e0c510f3dadd06b9d699b1ce1a6014
+        sha256: f7eaaa42a12f7da0f9ac8c59a981ba657f2eb557373e23e0e5d5463e54f16f8f
+        origin: created
+    engineering/specs/release-kit.md:
+        mapping: 717da58cd0d095f1fab8948eb39af23de377d377529096ec9a580d6196457af2
+        sha256: e33bdb3a0228f1b478aeba44e9f1618ebd2c84174685827fdcc3fd65370bf164
+        origin: created
+    engineering/specs/skeleton.md:
+        mapping: 852cd2341a35dad9884687af4735508fa66cfba97f168fb3e34175a833e9edb8
+        sha256: 0e8748c1a462eacdce314bbfc1add9d112089e64211d54b29a30597835030cb0
+        origin: created
