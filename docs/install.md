@@ -1,8 +1,8 @@
 # Install toolsmith
 
 The [README](../README.md) has the quick install. This guide has the other
-ways to install toolsmith: a pinned release, Nix, the unstable track and a
-build from source.
+ways to install toolsmith: a pinned release, Nix, the unstable track, Home
+Manager and a build from source.
 
 Prebuilt binaries exist for Linux amd64 and macOS arm64. On another
 platform, build from source.
@@ -77,6 +77,41 @@ Only the newest 10 unstable builds stay downloadable, so pin `stable` or a
 Unstable builds run daily, after each successful release, and by hand with
 `contrib/release --unstable`. They build the current default branch only when it changed
 since the last unstable build. They never copy the stable branch.
+
+## Home Manager
+
+The flake exports a Home Manager module. The module installs the binary
+and runs `toolsmith install` on each activation, so the skills always match
+the binary. A Home Manager rollback also puts back the skills of the old
+generation.
+
+Add the flake as an input:
+
+```nix
+inputs.toolsmith.url = "github:procrastivity/toolsmith/stable";
+```
+
+Then import the module and enable it:
+
+```nix
+imports = [ inputs.toolsmith.homeModules.default ];
+programs.toolsmith.enable = true;
+```
+
+Each flake above works as the input: `stable`, a `bin-vX.Y.Z` tag,
+`unstable`, a `vX.Y.Z` tag or the default branch.
+
+The module has three more options:
+
+- `programs.toolsmith.package`: the package to install. The default is the
+  package of the input flake.
+- `programs.toolsmith.harnesses`: the harnesses to install into, for
+  example `[ "claude-code" ]`. The default, an empty list, installs into
+  each harness that toolsmith finds on the host.
+- `programs.toolsmith.failOnInstallError`: when `true`, a failed install
+  stops the activation. The default, `false`, shows a warning and
+  continues. For example, the install fails when someone changed a
+  projected skill. To see which skill, run `toolsmith doctor`.
 
 ## Build from source
 
