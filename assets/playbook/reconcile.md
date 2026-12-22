@@ -6,6 +6,10 @@ whether the tool semantically conforms. A current integer is a record of a
 review, not a verdict. Use this procedure when C3.10 reports a stale minor, or
 when an existing tool needs a contract review for another reason.
 
+For discovery-specific changes, read
+`toolsmith doc playbook/retrofit-discovery.md`. Its proposed entry defaults
+do not replace the clause-by-clause review below or authorize writes.
+
 ## Establish the review range
 
 Read the target's actual `manifest --json` and note

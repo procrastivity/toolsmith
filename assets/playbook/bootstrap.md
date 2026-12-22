@@ -8,6 +8,10 @@ If something *does* exist — a skill directory, scripts, a prompt with
 install steps — you are migrating, not bootstrapping. Start at
 `playbook/intake.md`.
 
+Before filling skill assets, read `toolsmith doc playbook/author-discovery.md`
+to choose automatic, explicit, both or no skill and the first live read.
+That advice does not change the starter or require every app to ship a shape.
+
 ---
 
 ## 1. Name the verb surface before you name the tool

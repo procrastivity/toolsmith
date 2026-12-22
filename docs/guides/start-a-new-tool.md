@@ -37,6 +37,17 @@ legacy code to migrate.
 
 3. Follow the checklist that `new` prints.
 
+   Before filling skill assets, choose how users and agents reach the work:
+
+   ```
+   toolsmith doc playbook/author-discovery.md
+   ```
+
+   The [author discovery playbook](../../assets/playbook/author-discovery.md)
+   covers entry modes, grouped command names and on-demand guidance. These
+   are author decisions; the starter does not generate the proposed runtime
+   reader or choose invocation modes for you.
+
 ## Result
 
 Run the contract audit in the new tool. It prints the findings, or
