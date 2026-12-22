@@ -10,6 +10,10 @@ Every page this playbook names is read with `toolsmith doc <name>` (for
 example, `toolsmith doc playbook/migrate.md`); `toolsmith doc` on its
 own lists them all.
 
+Use `toolsmith doc playbook/author-discovery.md` to choose the new entry;
+use `toolsmith doc playbook/retrofit-discovery.md` to preserve existing
+entries, ownership and policy while changing discovery.
+
 Rule of engagement: when classification is ambiguous, **ask the owner**
 — the questions list per shape below is what to ask. Do not guess a
 tool's purpose from its prompts.

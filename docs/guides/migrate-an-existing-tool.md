@@ -28,6 +28,14 @@ a prompt.
    toolsmith doc playbook/migrate.md
    ```
 
+   When revising discovery, use the
+   [retrofit checklist](../../assets/playbook/retrofit-discovery.md) to
+   preserve existing entry points and safety rules:
+
+   ```
+   toolsmith doc playbook/retrofit-discovery.md
+   ```
+
 3. Optional: run the conversion from its own planning sidecar. Create the
    sidecar from the handoff kit, and seed the session with CONTRACT.md,
    the playbook page for your entry mode and the handoff:
