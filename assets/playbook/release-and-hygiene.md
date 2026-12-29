@@ -842,9 +842,11 @@ each default branch (T49) and covers only these items of the list: the stable
 track and the old stable kit (column T39), the unstable track (T41) and the
 unanchored cliff `tag_pattern` (C6.2). The other items are not audited; check
 them by hand. Mark each item with a status line on the first non-blank line
-after its heading (`**N. Title (Cx.y).**`, which may wrap): `Status: open`,
-`Status: landed <commit>` or `Status: declined — <reason>`, optionally followed
-by `; backlog <entry-id>`. An item without a status line counts as `unmarked`.
+after its heading (`**N. Title (Cx.y).**`, which may wrap): `Status: open` or
+`Status: declined — <reason>`, optionally followed by `; backlog <entry-id>`.
+An item without a status line counts as `unmarked`. Remove an item when its fix
+lands: git history keeps it. The audit still counts an older
+`Status: landed <commit>` line, which marks an item to remove.
 To review the items of every tool at once, follow
 `toolsmith doc playbook/fleet-review.md`.
 

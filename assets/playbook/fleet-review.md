@@ -71,7 +71,7 @@ Do not edit, commit or open anything before I choose.
    - quick fix
    - needs an ADR
    - needs an owner decision
-   - already done: only the status line is stale.
+   - already done: the entry only needs to be removed.
 
 8. **Recommend an order, then stop.** Give a reason for the order and name the
    entries that depend on each other. Wait for the owner to choose.
@@ -82,9 +82,13 @@ Do not edit, commit or open anything before I choose.
   together, or stack them.
 - Change a sibling repo only through a worktree off its `origin/main` (or its
   other default branch) and a PR or MR. Do not edit its main checkout.
-- When a change lands, update the status line in the source tool in the same
-  way: `Status: landed <commit>` or `Status: declined — <reason>`. Update every
-  source tool of a merged entry.
+- When a change lands, remove the item from the notes file of the source tool,
+  in the same way. Git history keeps it, so name the toolsmith or tool commit in
+  the message. Do this in every source tool of a merged entry.
+- Keep an item that the owner declines, with `Status: declined — <reason>`, so
+  that nobody raises it again.
+- Do not change the numbers of the other items, and do not use a removed number
+  again: other files cite them. Write the next free number in the notes file.
 
 ## Private tools
 
