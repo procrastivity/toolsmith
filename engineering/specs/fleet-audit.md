@@ -32,6 +32,13 @@ line on the first non-blank line after it: `Status: open`, `Status: landed <comm
 `Status: declined — <reason>`, optionally followed by `; backlog <entry-id>`;
 an item without one is `unmarked` (T49).
 
+An item is removed when its fix lands, because git history keeps it and a file
+of finished items hides the open ones. The audit still reads
+`Status: landed <commit>`: a count of landed items above zero is work to
+clean up. A declined item stays, because its reason stops a second proposal.
+Item numbers never change and are never used again, because other files cite
+them.
+
 `contrib/fleet-audit` is the read-only audit of the whole family: one row per
 tool, read from each default branch, with the release, installer, vendoring,
 stable and unstable features, the C3.10 result and the notes counts by
