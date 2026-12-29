@@ -64,7 +64,7 @@ func TestPublishUnstableGate(t *testing.T) {
 
 			origin := filepath.Join(root, "origin.git")
 			work := filepath.Join(root, "toolname")
-			git(t, env, root, "init", "-q", "--bare", "-b", "main", origin)
+			initBareOrigin(t, env, root, "main", origin)
 			git(t, env, root, "init", "-q", "-b", "main", work)
 			git(t, env, work, "remote", "add", "origin", origin)
 			git(t, env, work, "commit", "-q", "--allow-empty", "-m", "one")
@@ -212,6 +212,16 @@ func git(t *testing.T, env []string, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// initBareOrigin makes a bare repository that a test pushes to. For a push to
+// a local repository, git removes GIT_CONFIG_COUNT from the environment of
+// git-receive-pack, so gitTestEnv cannot turn off the detached auto maintenance
+// that receive-pack starts there. The repository's own config can.
+func initBareOrigin(t *testing.T, env []string, dir, branch, path string) {
+	t.Helper()
+	git(t, env, dir, "init", "-q", "--bare", "-b", branch, path)
+	git(t, env, path, "config", "receive.autogc", "false")
+}
+
 // copyPublishUnstable puts the script, its library and the flake template into the clone.
 func copyPublishUnstable(t *testing.T, work string) {
 	t.Helper()
@@ -262,7 +272,7 @@ func TestPublishUnstablePublishesAndPrunes(t *testing.T) {
 
 	origin := filepath.Join(root, "origin.git")
 	work := filepath.Join(root, "toolname")
-	git(t, env, root, "init", "-q", "--bare", "-b", "trunk", origin)
+	initBareOrigin(t, env, root, "trunk", origin)
 	git(t, env, root, "init", "-q", "-b", "trunk", work)
 	git(t, env, work, "remote", "add", "origin", origin)
 	copyPublishUnstable(t, work)
@@ -420,7 +430,7 @@ func TestPublishUnstableDryRunReadmeBranch(t *testing.T) {
 
 			origin := filepath.Join(root, "origin.git")
 			work := filepath.Join(root, "toolname")
-			git(t, env, root, "init", "-q", "--bare", "-b", "main", origin)
+			initBareOrigin(t, env, root, "main", origin)
 			git(t, env, root, "init", "-q", "-b", "trunk", work)
 			git(t, env, work, "remote", "add", "origin", origin)
 			copyPublishUnstable(t, work)
@@ -504,7 +514,7 @@ func TestPublishUnstableMissingLockCreatesNothing(t *testing.T) {
 
 	origin := filepath.Join(root, "origin.git")
 	work := filepath.Join(root, "toolname")
-	git(t, env, root, "init", "-q", "--bare", "-b", "main", origin)
+	initBareOrigin(t, env, root, "main", origin)
 	git(t, env, root, "init", "-q", "-b", "main", work)
 	git(t, env, work, "remote", "add", "origin", origin)
 	copyPublishUnstable(t, work)
@@ -553,7 +563,7 @@ func TestPublishUnstableRejectsBadKeep(t *testing.T) {
 
 			origin := filepath.Join(root, "origin.git")
 			work := filepath.Join(root, "toolname")
-			git(t, env, root, "init", "-q", "--bare", "-b", "main", origin)
+			initBareOrigin(t, env, root, "main", origin)
 			git(t, env, root, "init", "-q", "-b", "main", work)
 			git(t, env, work, "remote", "add", "origin", origin)
 			copyPublishUnstable(t, work)

@@ -118,7 +118,7 @@ func (f *fleet) tool(name string, files map[string]string, tags ...string) strin
 	f.t.Helper()
 	origin := filepath.Join(f.root, "origins", name+".git")
 	work := filepath.Join(f.code, name)
-	git(f.t, f.env, f.root, "init", "-q", "--bare", "-b", "main", origin)
+	initBareOrigin(f.t, f.env, f.root, "main", origin)
 	git(f.t, f.env, f.root, "init", "-q", "-b", "main", work)
 	git(f.t, f.env, work, "remote", "add", "origin", origin)
 	for p, body := range files {

@@ -259,7 +259,7 @@ func newPromoteStableFixture(t *testing.T) *promoteStableFixture {
 		// A case that reaches the download must not wait out the retries.
 		"BF_RETRY_MAX=0", "BF_RETRY_DELAY=0",
 	)
-	git(t, env, root, "init", "-q", "--bare", "-b", "trunk", upstream)
+	initBareOrigin(t, env, root, "trunk", upstream)
 	git(t, env, root, "init", "-q", "-b", "trunk", work)
 	for _, rel := range []string{"promote-stable", "lib/binary-flake.sh"} {
 		body, err := os.ReadFile(filepath.Join("..", "contrib", rel))
@@ -399,7 +399,7 @@ func TestPromoteStableReadsTheRemoteAndDefaultBranch(t *testing.T) {
 		// The fetch URL names a repository that has the tag but no trunk;
 		// the push URL, which names the default branch, stays.
 		fetchOnly := filepath.Join(filepath.Dir(f.work), "fetchonly.git")
-		git(t, f.env, filepath.Dir(f.work), "init", "-q", "--bare", "-b", "elsewhere", fetchOnly)
+		initBareOrigin(t, f.env, filepath.Dir(f.work), "elsewhere", fetchOnly)
 		f.git("push", "-q", fetchOnly, "refs/tags/v0.0.1")
 		f.git("remote", "set-url", "upstream", fetchOnly)
 		f.git("remote", "set-url", "--push", "upstream", f.upstream)
