@@ -75,6 +75,9 @@ Rules the copy must keep:
 - **`Available()` keys off the harness's root config directory**, not
   its skills subdirectory — a fresh install may not have created the
   latter yet.
+- **Retire old files.** `Install` calls `harness.RemoveRetired` after it
+  writes the new files and before it writes the stamp. Without that call, a
+  release that drops a generated file leaves a stale tree `modified` (C4.6).
 - **One judgment asset**, at
   `assets/templates/skills/<harness>/judgment.md`. Copy the nearest
   one and add at most a line about how this harness exposes the skill.
@@ -91,6 +94,14 @@ In the skeleton's layout, a new target touches four places:
 3. `internal/cli/e2e_test.go` — add the new `<TOOL>_<HARNESS>_SKILLS_DIR`
    seam to `hermeticEnv`'s list, then add a round-trip test.
 4. The target's own package tests.
+
+`doctor` shows one text row for each group of harnesses in the same state
+(C4.7), so a new harness needs no text of its own. When one harness gets
+more than one target, for example one for each skill, join them first: give
+`readout.Harness` one entry for the harness, with the worst state, and a
+`Label` such as `pi (2 of 6 skills)`. Set `Component` on each finding to the
+name of its target, because each can have a file with the same name, such as
+`SKILL.md`.
 
 Keep the registry's existing order and append; the first row is the
 tool's primary harness, and reordering rewrites every help string for

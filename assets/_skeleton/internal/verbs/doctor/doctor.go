@@ -1,14 +1,15 @@
 // Package doctor implements the `toolname doctor` verb: it reports every
-// registered harness target's drift state (C4.5) and every finding, flat
-// and with no severity levels (C4.7). Only a code without the "advisory."
-// prefix fails the run. A tool grows doctor by registering checks, never
+// registered harness target's drift state (C4.5) and every finding, with no
+// severity levels (C4.7). Only a code without the "advisory." prefix fails the
+// run. --json lists each target and finding; the text groups them into one row
+// for each set of harnesses in the same state (text.go). A tool grows doctor by registering checks, never
 // by a second command or a second output path.
 package doctor
 
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/procrastivity/toolname/internal/checks"
 	"github.com/procrastivity/toolname/internal/cliflags"
 	"github.com/procrastivity/toolname/internal/iostreams"
+	"github.com/procrastivity/toolname/internal/readout"
 	"github.com/procrastivity/toolname/internal/surface"
 )
 
@@ -43,6 +45,8 @@ func Command(streams *iostreams.Streams, build buildinfo.Info, root *cobra.Comma
 				return err
 			}
 
+			rows := textRows(targets, findings)
+
 			if flags.JSON {
 				out := findings
 				if out == nil {
@@ -58,47 +62,39 @@ func Command(streams *iostreams.Streams, build buildinfo.Info, root *cobra.Comma
 				if _, err := fmt.Fprintln(streams.Out, string(b)); err != nil {
 					return err
 				}
-				return findingsError(findings)
+				return findingsError(rows)
 			}
 
-			for _, t := range targets {
-				if _, err := fmt.Fprintf(streams.Out, "%s: %s at %s\n", t.Harness, t.State, t.Dir); err != nil {
-					return err
-				}
-				for _, c := range t.Components {
-					if _, err := fmt.Fprintf(streams.Out, "  %s: %s at %s\n", c.ID, c.State, c.Root); err != nil {
-						return err
-					}
-				}
+			home, err := os.UserHomeDir()
+			if err != nil {
+				home = "" // the paths stay in full
 			}
-			if len(findings) == 0 {
-				_, err := fmt.Fprintln(streams.Out, "no issues found")
+			if err := readout.Render(streams.Out, toolName, home, rows); err != nil {
 				return err
 			}
-			for _, f := range findings {
-				if _, err := fmt.Fprintf(streams.Out, "%s: %s\n", f.Code, f.Message); err != nil {
-					return err
-				}
-			}
-			return findingsError(findings)
+			return findingsError(rows)
 		},
 	}
 	surface.Annotate(cmd, surface.Plumbing)
 	return cmd
 }
 
-// findingsError signals doctor's exit posture — 0 with no failing
-// findings, 1 with one or more failing findings. Advisory-prefixed codes
-// remain in the same flat output list but never make doctor fail (C4.7).
-func findingsError(findings []checks.Finding) error {
+// findingsError signals doctor's exit posture: nil when no row fails the
+// run, else one error that counts the rows that do, as the summary of the text
+// does. Each failing finding has a row that fails (textRows), and an
+// advisory finding never does (C4.7).
+func findingsError(rows []readout.Row) error {
 	failing := 0
-	for _, finding := range findings {
-		if !strings.HasPrefix(finding.Code, "advisory.") {
+	for _, r := range rows {
+		if r.Mark == readout.Problem {
 			failing++
 		}
 	}
-	if failing == 0 {
+	switch failing {
+	case 0:
 		return nil
+	case 1:
+		return toolnameerr.New("doctor.findings-present", "1 problem blocks toolname; see above")
 	}
-	return toolnameerr.New("doctor.findings-present", fmt.Sprintf("%d finding(s) reported; see above", failing))
+	return toolnameerr.New("doctor.findings-present", fmt.Sprintf("%d problems block toolname; see above", failing))
 }

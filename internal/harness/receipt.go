@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/procrastivity/toolsmith/internal/manifest"
 	"github.com/procrastivity/toolsmith/internal/toolsmitherr"
@@ -24,33 +25,57 @@ func (t *Target) Inspect() (Inspection, error) {
 		return Inspection{}, err
 	}
 	result := Inspection{State: Missing}
+	// A nil problems means that the whole receipt is invalid.
+	var problems map[string]error
 	if invalid != nil {
 		result.State = Incompatible
-		result.Findings = append(result.Findings, Finding{CodeIncompatible, invalid.Error()})
+		problems, _ = t.evidenceProblems(r)
+		receipt := filepath.Join(t.Dir, manifest.StampFileName)
+		result.Findings = append(result.Findings, Finding{
+			Code: CodeIncompatible, Message: invalid.Error(), Harness: t.Name,
+			Paths: []string{receipt}, Notes: []string{invalid.Error(), "receipt file: " + receipt},
+		})
 	}
-	_, pending, err := readJSON[operation](filepath.Join(t.Dir, pendingName))
+	recorded := filepath.Join(t.Dir, pendingName)
+	op, pending, err := readJSON[operation](recorded)
+	recoverFix, refused := "", ""
+	if err == nil && pending {
+		if why := t.checkRecovery(op); why != nil {
+			refused = why.Error()
+		} else {
+			recoverFix = "toolsmith " + op.Verb + " " + t.Name + " --recover"
+		}
+	}
 	if err != nil {
 		var syntax *json.SyntaxError
 		var typed *json.UnmarshalTypeError
 		if !errors.As(err, &syntax) && !errors.As(err, &typed) {
 			return result, err
 		}
-		pending = true
+		pending, refused = true, err.Error()
 	}
 	if pending {
 		result.Pending = true
-		result.Findings = append(result.Findings, Finding{"refusal.incomplete-operation", fmt.Sprintf("%s has a pending operation at %s; inspect it, then explicitly repeat its verb with --recover", t.Name, t.Dir)})
-	}
-	var problems map[string]error
-	if invalid != nil {
-		problems, _ = t.evidenceProblems(r)
+		message := fmt.Sprintf("%s has a pending operation at %s; inspect it, then explicitly repeat its verb with --recover", t.Name, t.Dir)
+		notes := []string{message}
+		if refused != "" {
+			notes = append(notes, "--recover cannot finish it: "+refused)
+		}
+		result.Findings = append(result.Findings, Finding{
+			Code: "refusal.incomplete-operation", Message: message,
+			Harness: t.Name, Paths: []string{recorded}, Fix: recoverFix, Notes: notes,
+		})
 	}
 	for _, c := range t.Components {
 		if invalid != nil && (problems == nil || problems[c.ID] != nil) {
 			// Never inspect paths from an invalid binding. Other components
 			// may still have independently valid evidence worth comparing.
 			result.Components = append(result.Components, ComponentState{c.ID, c.Root, Incompatible})
-			result.Findings = append(result.Findings, Finding{CodeIncompatible, fmt.Sprintf("%s/%s: receipt invalid; ownership comparison unavailable at %s", t.Name, c.ID, c.Root)})
+			result.Findings = append(result.Findings, Finding{
+				Code:    CodeIncompatible,
+				Message: fmt.Sprintf("%s/%s: receipt invalid; ownership comparison unavailable at %s", t.Name, c.ID, c.Root),
+				Harness: t.Name, Component: c.ID, Paths: []string{c.Root},
+			})
 			continue
 		}
 		old := receiptFiles(r, c.ID)
@@ -62,13 +87,18 @@ func (t *Target) Inspect() (Inspection, error) {
 		if receipted {
 			state = Current
 		}
+		var conflicts []string
 		if err != nil {
 			fs, ok := scopeFindings(err)
 			if !ok {
 				return result, err
 			}
 			state = Incompatible
-			result.Findings = append(result.Findings, fs...)
+			for _, f := range fs {
+				f.Harness, f.Component = t.Name, c.ID
+				conflicts = append(conflicts, f.Paths...)
+				result.Findings = append(result.Findings, f)
+			}
 		}
 		for _, d := range manifest.Drift(actual, manifest.Stamp{Files: old}) {
 			code := "advisory.modified-harness-target"
@@ -78,14 +108,27 @@ func (t *Target) Inspect() (Inspection, error) {
 				code, s = "advisory.unowned-harness-target", UnownedConflict
 			}
 			state = aggregate(state, s)
-			result.Findings = append(result.Findings, Finding{code, fmt.Sprintf("%s/%s: disk versus receipt: %s %s", t.Name, c.ID, d.Reason, filepath.Join(c.Root, d.Path))})
+			p := filepath.Join(c.Root, d.Path)
+			f := Finding{
+				Code: code, Message: fmt.Sprintf("%s/%s: disk versus receipt: %s %s", t.Name, c.ID, d.Reason, p),
+				Harness: t.Name, Component: c.ID, Paths: []string{p},
+			}
+			// A path in conflict was not read, so it is not listed as removed.
+			if !slices.ContainsFunc(conflicts, func(at string) bool { return containsPath(at, p) }) {
+				f.Notes = []string{p + " (" + d.Reason + ")"}
+			}
+			result.Findings = append(result.Findings, f)
 		}
 		if exists && c.Output != nil {
 			for _, d := range manifest.Drift(manifest.ChecksumFiles(c.Output), manifest.Stamp{Files: old}) {
 				if receipted {
 					state = aggregate(state, Stale)
 				}
-				result.Findings = append(result.Findings, Finding{"advisory.stale-harness-artifact", fmt.Sprintf("%s/%s: desired versus receipt: %s %s", t.Name, c.ID, d.Reason, filepath.Join(c.Root, d.Path))})
+				p := filepath.Join(c.Root, d.Path)
+				result.Findings = append(result.Findings, Finding{
+					Code: "advisory.stale-harness-artifact", Message: fmt.Sprintf("%s/%s: desired versus receipt: %s %s", t.Name, c.ID, d.Reason, p),
+					Harness: t.Name, Component: c.ID, Paths: []string{p},
+				})
 			}
 		}
 		result.Components = append(result.Components, ComponentState{c.ID, c.Root, state})
@@ -96,7 +139,31 @@ func (t *Target) Inspect() (Inspection, error) {
 	for _, c := range result.Components {
 		result.State = aggregate(result.State, c.State)
 	}
+	// A drift finding gets the fix of the whole target, so it is known only
+	// now. A pending operation allows no fix but its own.
+	if !result.Pending {
+		for i, f := range result.Findings {
+			if strings.HasPrefix(f.Code, "advisory.") {
+				result.Findings[i].Fix = stateFix(t.Name, result.State)
+			}
+		}
+	}
 	return result, nil
+}
+
+// stateFix is the command that repairs a component target in state s. No
+// command repairs an incompatible one: --force does not touch its receipt.
+func stateFix(name string, s State) string {
+	install := "toolsmith install " + name
+	switch s {
+	case Modified:
+		return install + " --force (this destroys the edits and deletes added files)"
+	case UnownedConflict:
+		return install + " --force (this overwrites or deletes files that toolsmith did not write)"
+	case Incompatible:
+		return ""
+	}
+	return install
 }
 
 func aggregate(a, b State) State {
@@ -190,7 +257,12 @@ func scopeFindings(err error) ([]Finding, bool) {
 	}
 	var typed *toolsmitherr.Error
 	if errors.As(err, &typed) && typed.Code == "refusal.path-scope-conflict" {
-		return []Finding{{Code: typed.Code, Message: typed.Message}}, true
+		f := Finding{Code: typed.Code, Message: typed.Message, Notes: []string{typed.Message}}
+		var at *conflictError
+		if errors.As(err, &at) {
+			f.Paths = []string{at.path}
+		}
+		return []Finding{f}, true
 	}
 	return nil, false
 }

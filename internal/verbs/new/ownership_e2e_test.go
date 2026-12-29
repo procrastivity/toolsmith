@@ -386,6 +386,64 @@ func TestGeneratedOwnershipBoundaries(t *testing.T) {
 	})
 }
 
+// The fix that doctor gives for a component target must repair it when
+// followed (C4.7), in --json and in the text.
+func TestGeneratedOwnershipDoctorFix(t *testing.T) {
+	a := buildOwnershipApp(t, "fixapp", false)
+	for _, tc := range []struct {
+		state  string
+		env    map[string]string
+		damage func(t *testing.T, root string)
+		note   string
+	}{
+		{state: "stale", env: map[string]string{"CONTENT": "v2"}, damage: func(*testing.T, string) {}},
+		{state: "modified", damage: func(t *testing.T, root string) {
+			writeFixtureFile(t, fragment(root, a.name), []byte("edited"))
+			writeFixtureFile(t, filepath.Join(root, "data", a.name, "skill/added.txt"), []byte("added"))
+		}, note: "skill/added.txt (added)"},
+		{state: "unowned_conflict", damage: func(t *testing.T, root string) {
+			if err := os.Remove(receipt(root, a.name)); err != nil {
+				t.Fatal(err)
+			}
+		}, note: a.name + ".yaml (added)"},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			root := t.TempDir()
+			expectOwnership(t, a.run(t, root, nil, "install", "shared"), 0, "installed")
+			tc.damage(t, root)
+			r := assertOwnershipState(t, a, root, tc.env, tc.state)
+			var report struct {
+				Findings []struct{ Code, Harness, Component, Fix string }
+			}
+			if err := json.Unmarshal([]byte(r.stdout), &report); err != nil {
+				t.Fatal(err)
+			}
+			if len(report.Findings) == 0 {
+				t.Fatal("no findings", r.stdout)
+			}
+			fix := report.Findings[0].Fix
+			for _, f := range report.Findings {
+				if f.Harness != "shared" || f.Component == "" || f.Fix != fix {
+					t.Errorf("finding %+v, want harness shared, a component and the fix %q", f, fix)
+				}
+			}
+			text := runGenerated(t, a.binary, a.dir, ownershipEnv(t, root, tc.env), "doctor")
+			for _, want := range []string{"fix: " + fix, tc.note, "1 warning, nothing blocks " + a.name} {
+				if !strings.Contains(text.stdout, want) {
+					t.Errorf("text lacks %q:\n%s", want, text.stdout)
+				}
+			}
+			command, _, _ := strings.Cut(fix, " (")
+			args := strings.Fields(command)
+			if len(args) < 2 || args[0] != a.name {
+				t.Fatalf("fix = %q, want a command of %s", fix, a.name)
+			}
+			expectOwnership(t, a.run(t, root, tc.env, args[1:]...), 0, "installed")
+			assertOwnershipState(t, a, root, tc.env, "current")
+		})
+	}
+}
+
 func TestGeneratedOwnershipRetirement(t *testing.T) {
 	a := buildOwnershipApp(t, "renameapp", false)
 	for _, force := range []bool{false, true} {

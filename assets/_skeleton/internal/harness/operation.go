@@ -197,6 +197,15 @@ func (t *Target) prepare(version string, uninstall bool) (operation, error) {
 	return op, nil
 }
 
+// checkRecovery is why Apply cannot finish the pending op: nil when it can.
+// It makes the checks of a recovery, and they write nothing.
+func (t *Target) checkRecovery(op operation) error {
+	if err := t.validateOperation(op); err != nil {
+		return err
+	}
+	return t.checkOperation(op, true)
+}
+
 func (t *Target) validateOperation(op operation) error {
 	if op.Format != 1 || (op.Verb != "install" && op.Verb != "uninstall") || (op.Verb == "install") != (op.New != nil) || op.Verb == "uninstall" && op.Old == nil {
 		return errors.New("invalid pending operation format or verb")

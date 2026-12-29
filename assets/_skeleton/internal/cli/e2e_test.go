@@ -716,27 +716,36 @@ func TestDoctor_JSON_States(t *testing.T) {
 	}
 }
 
-// TestDoctor_TextMode_StateLine asserts the text-mode "<harness>: <state>
-// at <dir>" line appears ahead of the "no issues found" line.
-func TestDoctor_TextMode_StateLine(t *testing.T) {
-	skills := t.TempDir()
-	env := []string{"TOOLNAME_CLAUDE_SKILLS_DIR=" + skills}
-	skillDir := filepath.Join(skills, "toolname")
-
-	r := run(t, env, "doctor")
-	if r.exitCode != 0 {
-		t.Fatalf("doctor: exit=%d, want 0; stdout=%q stderr=%q", r.exitCode, r.stdout, r.stderr)
-	}
-	wantLine := fmt.Sprintf("claude-code: missing at %s", skillDir)
-	stateIdx := strings.Index(r.stdout, wantLine)
-	if stateIdx < 0 {
-		t.Fatalf("doctor stdout = %q, want it to contain %q", r.stdout, wantLine)
-	}
-	issuesIdx := strings.Index(r.stdout, "no issues found")
-	if issuesIdx < 0 {
-		t.Fatalf("doctor stdout = %q, want it to still say no issues found", r.stdout)
-	}
-	if stateIdx > issuesIdx {
-		t.Fatalf("doctor stdout = %q, want the state line ahead of the findings/no-issues line", r.stdout)
+// TestDoctor_TextMode pins the text of each state: one row for each group of
+// harnesses, with a command that repairs it (C4.7).
+func TestDoctor_TextMode(t *testing.T) {
+	const forced = "toolname install claude-code --force "
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T, skills string, env []string) string
+		want  []string
+		exit  int
+	}{
+		{"missing", makeMissing, []string{"· skills    missing: claude-code (optional: toolname install claude-code)", "no issues found"}, 0},
+		{"current", installClean, []string{"✓ skills    current: claude-code", "no issues found"}, 0},
+		{"stale", makeStale, []string{"! skills    stale: claude-code", "fix: toolname install claude-code\n", "1 warning, nothing blocks toolname"}, 0},
+		{"modified", makeModified, []string{"! skills    claude-code: modified", "SKILL.md was edited", "fix: " + forced + "(this destroys the edits)"}, 0},
+		{"unowned_conflict", makeUnownedConflict, []string{"! skills    claude-code: unowned_conflict", forced + "(this overwrites files that toolname did not write)"}, 0},
+		{"incompatible", makeIncompatibleUnparseable, []string{"✗ skills    claude-code: incompatible", forced + "(this replaces the stamp", "1 problem blocks toolname"}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			skills := t.TempDir()
+			env := []string{"TOOLNAME_CLAUDE_SKILLS_DIR=" + skills}
+			c.setup(t, skills, env)
+			r := run(t, env, "doctor")
+			if r.exitCode != c.exit {
+				t.Fatalf("doctor: exit=%d, want %d; stdout=%q stderr=%q", r.exitCode, c.exit, r.stdout, r.stderr)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(r.stdout, want) {
+					t.Errorf("doctor stdout lacks %q:\n%s", want, r.stdout)
+				}
+			}
+		})
 	}
 }
