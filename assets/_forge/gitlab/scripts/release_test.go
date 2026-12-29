@@ -66,7 +66,7 @@ func newReleaseRepo(t *testing.T) *releaseRepo {
 	}
 	r.env = append(gitTestEnv(root), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"SHIM_STATE="+r.state, "SHIM_ORIGIN="+r.origin, "RELEASE_LOOKUP_TRIES=3", "RELEASE_LOOKUP_DELAY=0", "RELEASE_WATCH_INTERVAL=0")
-	git(t, r.env, root, "init", "-q", "--bare", "-b", "main", r.origin)
+	initBareOrigin(t, r.env, root, "main", r.origin)
 	git(t, r.env, root, "init", "-q", "-b", "main", r.work)
 	git(t, r.env, r.work, "remote", "add", "origin", r.origin)
 
