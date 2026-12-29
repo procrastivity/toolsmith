@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // contrib/fleet-audit against synthetic repositories: made-up tools (alpha,
@@ -154,13 +155,29 @@ func (f *fleet) run(args ...string) (string, string, int) {
 	return so.String(), se.String(), 0
 }
 
+type checkoutCounts struct {
+	Ahead  int `json:"ahead"`
+	Behind int `json:"behind"`
+}
+
 type auditRow struct {
 	Tool    string   `json:"tool"`
 	Path    string   `json:"path"`
 	Sources []string `json:"sources"`
 	Error   *string  `json:"error"`
 	Release *string  `json:"release"`
-	Checks  map[string]struct {
+	// Checkout is nil in an error row.
+	Checkout *struct {
+		Value        string          `json:"value"`
+		Detail       string          `json:"detail"`
+		Branch       *string         `json:"branch"`
+		Ahead        *int            `json:"ahead"`
+		Behind       *int            `json:"behind"`
+		LocalDefault *checkoutCounts `json:"localDefault"`
+		Changed      *int            `json:"changed"`
+		Untracked    *int            `json:"untracked"`
+	} `json:"checkout"`
+	Checks map[string]struct {
 		Value  string `json:"value"`
 		Detail string `json:"detail"`
 	} `json:"checks"`
@@ -290,6 +307,13 @@ func TestFleetAuditConfigRefusesUnreadableForms(t *testing.T) {
 		"relative":      "fleet:\n  tools:\n    - code/a\n",
 		"anchor":        "fleet:\n  tools:\n    - &x ~/Code/a\n",
 		"stray in list": "fleet:\n  tools:\n    - ~/Code/a\n    key: value\n",
+
+		"ignore flow list":     "fleet:\n  ignore: [~/Code/a]\n",
+		"ignore scalar":        "fleet:\n  ignore: ~/Code/a\n",
+		"ignore relative":      "fleet:\n  ignore:\n    - code/a\n",
+		"ignore anchor":        "fleet:\n  ignore:\n    - &x ~/Code/a\n",
+		"ignore mapping item":  "fleet:\n  ignore:\n    - /abs/a: x\n",
+		"ignore stray in list": "fleet:\n  tools:\n    - ~/Code/a\n  ignore:\n    - ~/Code/b\n    key: value\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFleet(t)
@@ -840,5 +864,298 @@ func TestFleetAuditTestEnvDropsFleetAuditVariables(t *testing.T) {
 		if strings.HasPrefix(kv, "FLEET_AUDIT_") {
 			t.Errorf("the test env carries %s", kv)
 		}
+	}
+}
+
+const declaresContract = "package manifest\n\nconst Contract = \"toolsmith/v1\"\n"
+
+// A tool with no notes and no register row is found by the contract string
+// that its default branch declares.
+func TestFleetAuditScanFindsTheContractString(t *testing.T) {
+	f := newFleet(t)
+	f.register()
+	f.tool("declares", map[string]string{"internal/manifest/manifest.go": declaresContract})
+	f.tool("latermajor", map[string]string{"internal/manifest/contract.go": "const c = \"toolsmith/v12\"\n"})
+	f.tool("elsewhere", map[string]string{"internal/other/manifest.go": declaresContract})
+	f.tool("nested", map[string]string{
+		"internal/manifest/sub/manifest.go":              declaresContract,
+		"assets/_skeleton/internal/manifest/manifest.go": declaresContract,
+	})
+	f.tool("notgo", map[string]string{"internal/manifest/README.md": declaresContract})
+	f.tool("otherstring", map[string]string{"internal/manifest/manifest.go": "const c = \"toolsmith/vNext\"\n"})
+
+	// Only the default branch counts, in both directions.
+	local := f.tool("localonly", nil)
+	f.write(filepath.Join(local, "internal", "manifest", "manifest.go"), declaresContract)
+	git(t, f.env, local, "add", "-A")
+	git(t, f.env, local, "commit", "-q", "-m", "feat: local only")
+	stale := f.tool("stale", nil)
+	f.write(filepath.Join(stale, "internal", "manifest", "manifest.go"), declaresContract)
+	git(t, f.env, stale, "add", "-A")
+	git(t, f.env, stale, "commit", "-q", "-m", "feat: adopt")
+	git(t, f.env, stale, "push", "-q", "origin", "main")
+	git(t, f.env, stale, "reset", "-q", "--hard", "HEAD~1")
+
+	// The default-branch fallback applies to the scan too.
+	dangling := f.tool("dangling", map[string]string{"internal/manifest/manifest.go": declaresContract})
+	git(t, f.env, dangling, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
+
+	// A linked worktree of a declaring tool is still not a second tool.
+	git(t, f.env, filepath.Join(f.code, "declares"), "worktree", "add", "-q", "-b", "topic", filepath.Join(f.code, "declares-topic"))
+
+	rows := f.audit()
+	if got := names(rows); got != "dangling,declares,latermajor,stale" {
+		t.Fatalf("tools = %s, want dangling,declares,latermajor,stale", got)
+	}
+	if s := strings.Join(rows["declares"].Sources, "+"); s != "scan" {
+		t.Errorf("sources = %s, want scan", s)
+	}
+}
+
+func TestFleetAuditIgnoreFiltersTheScanOnly(t *testing.T) {
+	f := newFleet(t)
+	notes := map[string]string{".toolsmith/backport.md": "# b\n"}
+	for _, n := range []string{"kept", "abandoned", "registered", "configured"} {
+		f.tool(n, notes)
+	}
+	f.tool("oldcontract", map[string]string{"internal/manifest/manifest.go": declaresContract})
+	f.register("registered")
+	// one path goes through a symlink: ignore matches by real path.
+	link := filepath.Join(f.root, "link")
+	if err := os.Symlink(filepath.Join(f.code, "abandoned"), link); err != nil {
+		t.Fatal(err)
+	}
+	f.config("fleet:\n  ignore:\n    - " + link + "\n    - \"~/Code/oldcontract\"  # done\n    - ~/Code/registered\n    - ~/Code/configured\n    - ~/Code/gone\n" +
+		"  tools:\n    - ~/Code/configured\n")
+	rows := f.audit()
+	if got := names(rows); got != "configured,kept,registered" {
+		t.Fatalf("tools = %s, want configured,kept,registered", got)
+	}
+	for tool, want := range map[string]string{"registered": "register", "configured": "config", "kept": "scan"} {
+		if got := strings.Join(rows[tool].Sources, "+"); got != want {
+			t.Errorf("%s sources = %s, want %s", tool, got, want)
+		}
+	}
+}
+
+func TestFleetAuditIgnoreAcceptsAnEmptyList(t *testing.T) {
+	f := newFleet(t)
+	f.tool("alpha", nil)
+	f.register("alpha")
+	f.config("fleet:\n  tools: []\n  ignore: []\n")
+	if got := names(f.audit()); got != "alpha" {
+		t.Fatalf("tools = %s", got)
+	}
+}
+
+// pushThenRewind gives origin/main n commits that local main lacks.
+func (f *fleet) pushThenRewind(work string, n int) {
+	f.t.Helper()
+	for i := range n {
+		git(f.t, f.env, work, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("chore: %d", i))
+	}
+	git(f.t, f.env, work, "push", "-q", "origin", "main")
+	git(f.t, f.env, work, "reset", "-q", "--hard", fmt.Sprintf("HEAD~%d", n))
+}
+
+func TestFleetAuditCheckoutColumn(t *testing.T) {
+	str := func(s string) *string { return &s }
+	cases := []struct {
+		name               string
+		setup              func(f *fleet, work string)
+		cell               string
+		branch             *string
+		ahead, behind      int
+		localDefault       *checkoutCounts
+		changed, untracked int
+	}{
+		{name: "clean", setup: func(*fleet, string) {}, cell: "main", branch: str("main")},
+		{name: "stale", setup: func(f *fleet, w string) { f.pushThenRewind(w, 3) }, cell: "main -3", branch: str("main"), behind: 3},
+		{name: "diverged", setup: func(f *fleet, w string) {
+			f.pushThenRewind(w, 1)
+			git(f.t, f.env, w, "commit", "-q", "--allow-empty", "-m", "feat: a")
+			git(f.t, f.env, w, "commit", "-q", "--allow-empty", "-m", "feat: b")
+		}, cell: "main +2 -1", branch: str("main"), ahead: 2, behind: 1},
+		{name: "dirty", setup: func(f *fleet, w string) {
+			// a user setting that hides untracked files must not hide them here.
+			git(f.t, f.env, w, "config", "status.showUntrackedFiles", "no")
+			f.write(filepath.Join(w, "README.md"), "edited\n")
+			f.write(filepath.Join(w, "staged"), "x\n")
+			git(f.t, f.env, w, "add", "staged")
+			f.write(filepath.Join(w, "new file"), "x\n")
+		}, cell: "main m2 ?1", branch: str("main"), changed: 2, untracked: 1},
+		{name: "other branch, stale default", setup: func(f *fleet, w string) {
+			f.pushThenRewind(w, 2)
+			git(f.t, f.env, w, "switch", "-q", "-c", "feat/topic", "origin/main")
+			git(f.t, f.env, w, "commit", "-q", "--allow-empty", "-m", "feat: t")
+		}, cell: "feat/topic +1 (main -2)", branch: str("feat/topic"), ahead: 1, localDefault: &checkoutCounts{Behind: 2}},
+		{name: "other branch, current default", setup: func(f *fleet, w string) {
+			git(f.t, f.env, w, "switch", "-q", "-c", "topic")
+		}, cell: "topic", branch: str("topic"), localDefault: &checkoutCounts{}},
+		{name: "other branch, no local default", setup: func(f *fleet, w string) {
+			git(f.t, f.env, w, "branch", "-q", "-m", "main", "topic")
+		}, cell: "topic", branch: str("topic")},
+		{name: "detached", setup: func(f *fleet, w string) {
+			f.pushThenRewind(w, 1)
+			git(f.t, f.env, w, "switch", "-q", "--detach")
+		}, cell: "detached -1 (main -1)", behind: 1, localDefault: &checkoutCounts{Behind: 1}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFleet(t)
+			tc.setup(f, f.tool("alpha", nil))
+			f.register("alpha")
+			co := f.audit()["alpha"].Checkout
+			if co == nil || co.Ahead == nil || co.Behind == nil || co.Changed == nil || co.Untracked == nil {
+				t.Fatalf("checkout = %+v, want every count", co)
+			}
+			if co.Value != tc.cell {
+				t.Errorf("cell = %q, want %q (%s)", co.Value, tc.cell, co.Detail)
+			}
+			if got := [4]int{*co.Ahead, *co.Behind, *co.Changed, *co.Untracked}; got != [4]int{tc.ahead, tc.behind, tc.changed, tc.untracked} {
+				t.Errorf("ahead, behind, changed, untracked = %v", got)
+			}
+			if (co.Branch == nil) != (tc.branch == nil) || (co.Branch != nil && *co.Branch != *tc.branch) {
+				t.Errorf("branch = %v, want %v", co.Branch, tc.branch)
+			}
+			if (co.LocalDefault == nil) != (tc.localDefault == nil) || (co.LocalDefault != nil && *co.LocalDefault != *tc.localDefault) {
+				t.Errorf("localDefault = %+v, want %+v", co.LocalDefault, tc.localDefault)
+			}
+			out, _, code := f.run("--verbose")
+			if code != 0 || !strings.Contains(out, "main@") || !strings.Contains(out, "checkout "+tc.cell+" (") || !strings.Contains(out, co.Detail) {
+				t.Errorf("--verbose lacks the evidence %q: exit %d\n%s", co.Detail, code, out)
+			}
+		})
+	}
+}
+
+func TestFleetAuditCheckoutWithoutCommits(t *testing.T) {
+	f := newFleet(t)
+	work := f.tool("alpha", nil)
+	git(t, f.env, work, "switch", "-q", "--orphan", "fresh")
+	f.register("alpha")
+	co := f.audit()["alpha"].Checkout
+	if co == nil || co.Value != "fresh (no commits)" || co.Ahead != nil || co.Behind != nil {
+		t.Errorf("checkout = %+v, want no ahead/behind counts", co)
+	}
+}
+
+// The column is only as fresh as the last fetch, and says which it was.
+func TestFleetAuditCheckoutFollowsFetch(t *testing.T) {
+	f := newFleet(t)
+	work := f.tool("alpha", nil)
+	other := filepath.Join(f.root, "other")
+	git(t, f.env, f.root, "clone", "-q", filepath.Join(f.root, "origins", "alpha.git"), other)
+	git(t, f.env, other, "commit", "-q", "--allow-empty", "-m", "feat: elsewhere")
+	git(t, f.env, other, "push", "-q", "origin", "main")
+	f.register("alpha")
+	if co := f.audit()["alpha"].Checkout; co.Value != "main" || !strings.Contains(co.Detail, "last fetch") {
+		t.Errorf("without --fetch: %+v", co)
+	}
+	if co := f.audit("--fetch")["alpha"].Checkout; co.Value != "main -1" || !strings.Contains(co.Detail, "fetched in this run") {
+		t.Errorf("with --fetch: %+v", co)
+	}
+	git(t, f.env, work, "remote", "set-url", "origin", filepath.Join(f.root, "gone.git"))
+	if co := f.audit("--fetch")["alpha"].Checkout; co.Value != "main -1" || !strings.Contains(co.Detail, "fetch failed") {
+		t.Errorf("with a failed fetch: %+v", co)
+	}
+}
+
+// `git status` refreshes the index when a file's stat data changed; the audit
+// must not.
+func TestFleetAuditCheckoutDoesNotRefreshTheIndex(t *testing.T) {
+	f := newFleet(t)
+	work := f.tool("alpha", nil)
+	f.register("alpha")
+	readme, index := filepath.Join(work, "README.md"), filepath.Join(work, ".git", "index")
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(readme, past, past); err != nil {
+		t.Fatal(err)
+	}
+	read := func() []byte {
+		b, err := os.ReadFile(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	before := read()
+	f.audit()
+	if !bytes.Equal(before, read()) {
+		t.Error("the audit rewrote the index")
+	}
+	git(t, f.env, work, "status", "--porcelain")
+	if bytes.Equal(before, read()) {
+		t.Error("a plain git status left the index alone, so this test proves nothing")
+	}
+}
+
+// Every table row, error rows included, has one cell per header column.
+func TestFleetAuditErrorRowsKeepTheCellCount(t *testing.T) {
+	f := newFleet(t)
+	f.tool("alpha", nil)
+	bare := filepath.Join(f.code, "noorigin")
+	git(t, f.env, f.root, "init", "-q", "-b", "main", bare)
+	f.register("alpha", "gone", "noorigin")
+	out, _, code := f.run()
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("%d lines, want a header and 3 rows:\n%s", len(lines), out)
+	}
+	header := strings.Fields(lines[0])
+	if strings.Join(header[:5], " ") != "tool source branch@tip checkout release" {
+		t.Errorf("header = %v", header)
+	}
+	for _, line := range lines[2:] {
+		// tool, source and the error text, then a dash for each other column
+		got, want := 0, len(header)-3
+		for _, field := range strings.Fields(line) {
+			if field == "-" {
+				got++
+			}
+		}
+		if got != want {
+			t.Errorf("%d dash cells, want %d: %s", got, want, line)
+		}
+	}
+	if co := f.audit()["gone"].Checkout; co != nil {
+		t.Errorf("gone has a checkout: %+v", co)
+	}
+}
+
+// Without go every tool gets a C3.1 finding; the audit names the real cause.
+func TestFleetAuditSaysOnceThatGoIsMissing(t *testing.T) {
+	f := newFleet(t)
+	fake := map[string]string{".fake-check": "C3.1: `x manifest --json` failed or is not implemented\n"}
+	f.tool("alpha", fake)
+	f.tool("beta", fake)
+	f.register("alpha", "beta")
+	if _, errOut, _ := f.run(); strings.Contains(errOut, "go is not on PATH") {
+		t.Fatalf("the note shows with go on PATH: %s", errOut)
+	}
+	// a PATH with the shims and the tools the script needs, but no go
+	tools := filepath.Join(f.root, "tools")
+	if err := os.MkdirAll(tools, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"awk", "basename", "bash", "cat", "dirname", "grep", "jq", "mktemp", "realpath", "rm", "sed", "tar", "timeout", "wc"} {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			t.Skipf("%s not on PATH", name)
+		}
+		if err := os.Symlink(p, filepath.Join(tools, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.env = append(f.env, "PATH="+filepath.Join(f.root, "bin")+string(os.PathListSeparator)+tools)
+	out, errOut, code := f.run("--verbose")
+	if code != 0 || strings.Count(errOut, "go is not on PATH") != 1 || !strings.Contains(errOut, "nix develop") {
+		t.Errorf("exit %d, want one note on stderr:\n%s", code, errOut)
+	}
+	if got := strings.Count(out, "go is not on PATH"); got != 2 {
+		t.Errorf("%d C3.10 details name the cause, want 2:\n%s", got, out)
 	}
 }
