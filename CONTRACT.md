@@ -1,4 +1,4 @@
-# The toolsmith contract — v1.12
+# The toolsmith contract — v1.13
 
 **Status: normative.** This document is the cross-tool contract for
 procrastivity-style CLI tools. A tool that conforms declares
@@ -223,6 +223,9 @@ marked **[check]** are mechanically verifiable.
   (report `current`, write nothing), binary vs stamp alone (doctor's
   advisory staleness). A version bump whose generated content is
   byte-identical is still `current`.
+  The `install` of a tree target MAY remove a retired member: one that the
+  stamp lists, that the new output does not contain, and whose content
+  still matches its stamped checksum. It removes nothing else (ADR-0024).
   Component targets name both comparisons as disk versus receipt and
   desired output versus receipt. Inspect only desired/receipted members
   for `files`, but the whole exclusive root for `tree`. No receipt and
@@ -250,14 +253,21 @@ marked **[check]** are mechanically verifiable.
   levels; advisory codes never fail the run. Doctor may also collect
   garbage (orphaned generated trees) behind an injected keep-predicate
   (from duo).
+  A finding MAY also carry `harness`, `component`, `paths` and `fix`. The
+  flat, exhaustive list is `--json`'s. The text MAY group findings and
+  targets, and MAY leave out codes, file names and healthy directories,
+  but it MUST show every target that is not healthy, with its state, and
+  every finding that fails the run. A `fix` MUST repair the whole target
+  when followed: it names any step that a person must do by hand, and it
+  is absent when nothing repairs the target (ADR-0024).
   For component targets, uninstall first validates the whole receipt
   and inspects every component, then removes only verified recorded
   members. An edited or missing stamped member refuses before deletion;
   no receipt provides no deletion authority. It has no `--force`.
   Shared roots and neighbors remain, even if the root becomes empty;
   only empty exclusive-tree/bookkeeping directories may be removed.
-  Doctor retains flat findings and names every relevant member and
-  comparison, including incomplete operations and path-scope conflicts.
+  Doctor's `--json` retains flat findings and names every relevant member
+  and comparison, including incomplete operations and path-scope conflicts.
 - **C4.8** Ratified target extensions beyond plain file projection:
   - **Splice targets** (from ste9, T10): a tool may edit a foreign file
     in place only via a marker block (`<!-- BEGIN <tool> ... -->`) or,
@@ -611,6 +621,7 @@ would be invention.
 | v1.10 | C4.6 (T45) | A compiled component absent from an otherwise valid component receipt owns nothing when none of its destinations exist, so a release that adds a component upgrades an earlier install with a plain `install`; content at its destinations keeps the receipt `incompatible`. Tools that carry the T40 receipt code refuse that upgrade until their own backport; they refuse safely and change nothing. Tools with only legacy tree targets conform with no change. |
 | v1.11 | C7.1, C7.2 (ADR-0021) | A tool with an `engineering/` track may keep its Matter records in `engineering/implementation/`: `<matter>-decisions.md` and `<matter>-port-spec.md`. `docs/<matter>/` stays valid, so every existing tool conforms with no change. |
 | v1.12 | C8.1, C8.4, C8.6 (ADR-0023) | The reserved `plumbing toolsmith` group. C8.4 is now the flat layout, one of two. In the grouped layout, shape documents are `plumbing toolsmith shape <shape>` and the asset-resolving verb is `plumbing toolsmith asset <name>`, so a domain verb may carry a shape's name. A tool must use the grouped layout when a `plumbing` verb would share a shape's name, or when it ships its first shape. A moving tool keeps the old spellings as hidden, deprecated commands for at least one release. When a porcelain verb and a shape share a name, the tool delivers the shape in its skill form only (C8.1). The flat layout stays valid, so every tool conforms with no change. |
+| v1.13 | C4.6, C4.7 (ADR-0024) | The text of `doctor` may group findings and targets, while `--json` stays flat and exhaustive. A finding may carry `harness`, `component`, `paths` and `fix`, and a `fix` must repair the whole target when followed. The `install` of a tree target may remove a retired member that still matches its stamp. Every part is optional, so every tool conforms with no change. |
 
 A tool's declared string does not move with this table (T24) — see
 **Versioning** above.

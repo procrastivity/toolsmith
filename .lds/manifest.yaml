@@ -120,6 +120,15 @@ files:
       number: "0023"
       title: Toolsmith concepts live under a reserved `plumbing toolsmith` group
     rendered: sha256:c566c08f6dcafe9bdac774cbc64c2ab146f2f893b183a3bc144b5e55732bcd05
+  - path: engineering/decisions/0024-the-text-of-doctor-groups-findings-by-harness.md
+    asset: templates/adr-madr-minimal.md
+    source: embedded
+    template: sha256:0bc301412b08cee539a3a09e4b2820d27d8b2646f2506ff2cf9a80202837ec92
+    vars:
+      date: "2026-12-29"
+      number: "0024"
+      title: The text of doctor groups findings by harness
+    rendered: sha256:f29950c40cbbaf6b7e701c5cfb3a27863c0bd1d862606e3df044a92c347e05c1
   - path: engineering/decisions/README.md
     asset: templates/readme-decisions.md
     source: embedded
