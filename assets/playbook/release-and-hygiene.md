@@ -845,6 +845,8 @@ them by hand. Mark each item with a status line on the first non-blank line
 after its heading (`**N. Title (Cx.y).**`, which may wrap): `Status: open`,
 `Status: landed <commit>` or `Status: declined — <reason>`, optionally followed
 by `; backlog <entry-id>`. An item without a status line counts as `unmarked`.
+To review the items of every tool at once, follow
+`toolsmith doc playbook/fleet-review.md`.
 
 - no stable track and no `bin-` tags (no `contrib/promote-stable`);
 - the old stable kit: `contrib/stable-flake.nix.in` and no

@@ -35,7 +35,7 @@ needs no clone of this repo: `toolsmith doc` lists them, and
 |---|---|
 | [CONTRACT.md](../../CONTRACT.md) | The versioned cross-tool contract (normative). `contract.go` embeds it. |
 | [TOOLS.md](../../TOOLS.md) | The fleet register: every public tool, its contract version, its status. |
-| `assets/playbook/` | Intake, migrate, bootstrap, port-spec, parity-gate, new-harness-target, reconcile, release-and-hygiene. |
+| `assets/playbook/` | Intake, migrate, bootstrap, port-spec, parity-gate, new-harness-target, reconcile, release-and-hygiene, author-discovery, retrofit-discovery, fleet-review. |
 | `assets/handoff-kit/` | Templates for a conversion that runs from its own planning sidecar ([The handoff kit](../specs/handoff-kit.md)). |
 | `assets/_skeleton/` | A compiling Go module with `toolname` placeholders: the chassis, the manifest, one worked harness target and the hygiene files ([The skeleton](../specs/skeleton.md)). |
 | `assets/_forge/` | Whole-file forge overlays that `new` lays over the skeleton. `github/` holds the CI workflows, the installer, the release and unstable drivers and their tests. `gitlab/` holds the same for GitLab, with `.gitlab-ci.yml` in place of the workflows, plus `README.md` and `docs/install.md` with GitLab URLs. |

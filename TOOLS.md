@@ -26,6 +26,9 @@ marks a manifest that does not carry the field, or a tool that has no
 manifest. In Release it marks a repository with no release. Values are
 plain text, not backticked.
 
+To review the whole family, follow
+[the fleet review](assets/playbook/fleet-review.md).
+
 Conformance runs live in [evidence/](evidence/).
 [The Stage 7 adjudicated run](evidence/2026-09-10-stage-7-adjudicated-run.md)
 audited wip, duo, ste9, and toolsmith on 2026-09-10.
