@@ -44,6 +44,16 @@ Former ID: T13.
 
 A materialized data dir is a ratified artifact class (C4.9): write-side, stamped, drift-checked, distinct from the read-side asset chain. From ste9's greppable references.
 
+### Doctor text and fixes
+
+The text of `doctor` groups harnesses by state, and `--json` stays flat and exhaustive (C4.7, [ADR-0024](../decisions/0024-the-text-of-doctor-groups-findings-by-harness.md)). `internal/readout` holds the format and nothing about one tool, and `internal/verbs/doctor/text.go` joins each target with its findings. A finding that no harness row shows gets a row of its own, so a check that a tool adds always reaches the text.
+
+A `fix` repairs the whole target when followed. For a tree target, `install --force` deletes no added file, so `internal/checks/drift.go` finds what it leaves behind, and the fix names it. For a component target, `--force` replaces the whole owned scope, but it does not repair an invalid receipt, so an `incompatible` one has no fix.
+
+### Retired files in a tree target
+
+`install` removes a file that the old stamp lists and the new output does not contain, only while its content matches the stamp (C4.6, `harness.RemoveRetired`). An edited retired file stays, and `doctor` names it.
+
 ### Fixed template text is generated output
 
 Former ID: T27.

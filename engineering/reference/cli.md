@@ -172,6 +172,12 @@ toolsmith uninstall <harness> [--recover]
 Diagnoses this host's toolsmith installation and reports stale or drifted
 projections.
 
+The text groups the harnesses by state, one row for each group. A row that
+needs action has a `fix:` line that repairs it. `--json` lists each target and
+each finding, with the optional fields `harness`, `component`, `paths` and
+`fix`. A script must read `--json`, not the text
+([ADR-0024](../decisions/0024-the-text-of-doctor-groups-findings-by-harness.md)).
+
 ---
 
 ### `version`
