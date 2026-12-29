@@ -290,6 +290,13 @@ func TestFleetAuditConfigRefusesUnreadableForms(t *testing.T) {
 		"relative":      "fleet:\n  tools:\n    - code/a\n",
 		"anchor":        "fleet:\n  tools:\n    - &x ~/Code/a\n",
 		"stray in list": "fleet:\n  tools:\n    - ~/Code/a\n    key: value\n",
+
+		"ignore flow list":     "fleet:\n  ignore: [~/Code/a]\n",
+		"ignore scalar":        "fleet:\n  ignore: ~/Code/a\n",
+		"ignore relative":      "fleet:\n  ignore:\n    - code/a\n",
+		"ignore anchor":        "fleet:\n  ignore:\n    - &x ~/Code/a\n",
+		"ignore mapping item":  "fleet:\n  ignore:\n    - /abs/a: x\n",
+		"ignore stray in list": "fleet:\n  tools:\n    - ~/Code/a\n  ignore:\n    - ~/Code/b\n    key: value\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFleet(t)
@@ -840,5 +847,86 @@ func TestFleetAuditTestEnvDropsFleetAuditVariables(t *testing.T) {
 		if strings.HasPrefix(kv, "FLEET_AUDIT_") {
 			t.Errorf("the test env carries %s", kv)
 		}
+	}
+}
+
+const declaresContract = "package manifest\n\nconst Contract = \"toolsmith/v1\"\n"
+
+// A tool with no notes and no register row is found by the contract string
+// that its default branch declares.
+func TestFleetAuditScanFindsTheContractString(t *testing.T) {
+	f := newFleet(t)
+	f.register()
+	f.tool("declares", map[string]string{"internal/manifest/manifest.go": declaresContract})
+	f.tool("latermajor", map[string]string{"internal/manifest/contract.go": "const c = \"toolsmith/v12\"\n"})
+	f.tool("elsewhere", map[string]string{"internal/other/manifest.go": declaresContract})
+	f.tool("nested", map[string]string{
+		"internal/manifest/sub/manifest.go":              declaresContract,
+		"assets/_skeleton/internal/manifest/manifest.go": declaresContract,
+	})
+	f.tool("notgo", map[string]string{"internal/manifest/README.md": declaresContract})
+	f.tool("otherstring", map[string]string{"internal/manifest/manifest.go": "const c = \"toolsmith/vNext\"\n"})
+
+	// Only the default branch counts, in both directions.
+	local := f.tool("localonly", nil)
+	f.write(filepath.Join(local, "internal", "manifest", "manifest.go"), declaresContract)
+	git(t, f.env, local, "add", "-A")
+	git(t, f.env, local, "commit", "-q", "-m", "feat: local only")
+	stale := f.tool("stale", nil)
+	f.write(filepath.Join(stale, "internal", "manifest", "manifest.go"), declaresContract)
+	git(t, f.env, stale, "add", "-A")
+	git(t, f.env, stale, "commit", "-q", "-m", "feat: adopt")
+	git(t, f.env, stale, "push", "-q", "origin", "main")
+	git(t, f.env, stale, "reset", "-q", "--hard", "HEAD~1")
+
+	// The default-branch fallback applies to the scan too.
+	dangling := f.tool("dangling", map[string]string{"internal/manifest/manifest.go": declaresContract})
+	git(t, f.env, dangling, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
+
+	// A linked worktree of a declaring tool is still not a second tool.
+	git(t, f.env, filepath.Join(f.code, "declares"), "worktree", "add", "-q", "-b", "topic", filepath.Join(f.code, "declares-topic"))
+
+	rows := f.audit()
+	if got := names(rows); got != "dangling,declares,latermajor,stale" {
+		t.Fatalf("tools = %s, want dangling,declares,latermajor,stale", got)
+	}
+	if s := strings.Join(rows["declares"].Sources, "+"); s != "scan" {
+		t.Errorf("sources = %s, want scan", s)
+	}
+}
+
+func TestFleetAuditIgnoreFiltersTheScanOnly(t *testing.T) {
+	f := newFleet(t)
+	notes := map[string]string{".toolsmith/backport.md": "# b\n"}
+	for _, n := range []string{"kept", "abandoned", "registered", "configured"} {
+		f.tool(n, notes)
+	}
+	f.tool("oldcontract", map[string]string{"internal/manifest/manifest.go": declaresContract})
+	f.register("registered")
+	// one path goes through a symlink: ignore matches by real path.
+	link := filepath.Join(f.root, "link")
+	if err := os.Symlink(filepath.Join(f.code, "abandoned"), link); err != nil {
+		t.Fatal(err)
+	}
+	f.config("fleet:\n  ignore:\n    - " + link + "\n    - \"~/Code/oldcontract\"  # done\n    - ~/Code/registered\n    - ~/Code/configured\n    - ~/Code/gone\n" +
+		"  tools:\n    - ~/Code/configured\n")
+	rows := f.audit()
+	if got := names(rows); got != "configured,kept,registered" {
+		t.Fatalf("tools = %s, want configured,kept,registered", got)
+	}
+	for tool, want := range map[string]string{"registered": "register", "configured": "config", "kept": "scan"} {
+		if got := strings.Join(rows[tool].Sources, "+"); got != want {
+			t.Errorf("%s sources = %s, want %s", tool, got, want)
+		}
+	}
+}
+
+func TestFleetAuditIgnoreAcceptsAnEmptyList(t *testing.T) {
+	f := newFleet(t)
+	f.tool("alpha", nil)
+	f.register("alpha")
+	f.config("fleet:\n  tools: []\n  ignore: []\n")
+	if got := names(f.audit()); got != "alpha" {
+		t.Fatalf("tools = %s", got)
 	}
 }

@@ -7,10 +7,13 @@
 #   register  the table in this checkout's TOOLS.md (Tool and Repo cells);
 #   scan      every sibling directory of this checkout that is a git repo and
 #             holds per-tool notes (.toolsmith/backport.md, .toolsmith/feedback.md
-#             or .toolsmith/evidence/); a .toolsmith/ with only assets/ does not
-#             count, it is the project-local asset directory (T38);
+#             or .toolsmith/evidence/), or whose default branch declares the
+#             contract ("toolsmith/v<N>" in internal/manifest/*.go); a
+#             .toolsmith/ with only assets/ does not count, it is the
+#             project-local asset directory (T38);
 #   config    fleet.tools in ${XDG_CONFIG_HOME:-$HOME/.config}/toolsmith/config.yaml,
 #             in the restricted form this script documents in usage().
+# fleet.ignore in the same file drops paths from the scan, and only from it.
 #
 # Every fact comes from the default-branch ref (origin/HEAD) of each repo,
 # through git cat-file, git show and git archive. The script never reads a
@@ -39,7 +42,9 @@ Discovery: the union, de-duplicated by real path, of
   register  the table in this checkout's TOOLS.md
   scan      sibling directories of this checkout that are git repos with
             .toolsmith/backport.md, .toolsmith/feedback.md or .toolsmith/evidence/
-            (a .toolsmith/ with only assets/ does not count)
+            (a .toolsmith/ with only assets/ does not count), or whose default
+            branch has the string "toolsmith/v<N>" in internal/manifest/*.go.
+            The scan runs before --fetch, so it reads the refs as they are
   config    fleet.tools in ${XDG_CONFIG_HOME:-~/.config}/toolsmith/config.yaml,
             in this form. Only this form is read; other forms are refused or
             ignored:
@@ -47,6 +52,10 @@ Discovery: the union, de-duplicated by real path, of
                 tools:
                   - ~/Code/some-tool
                   - /abs/path/other-tool
+                ignore:
+                  - ~/Code/abandoned-tool
+            fleet.ignore drops those checkouts, by real path, from the scan
+            only: a register row or a fleet.tools entry still shows
 
 Columns:
   tool, source, branch@tip, release (latest vX.Y.Z tag)
@@ -107,10 +116,25 @@ ROOT=$(git -C "$(dirname "$SELF")" rev-parse --show-toplevel 2>/dev/null) ||
 ROOT=$(realpath "$ROOT")
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/toolsmith/config.yaml"
 
+# default_ref REPO: print the remote default branch as origin/<branch>, or fail.
+default_ref() {
+  local ref b
+  ref=$(git -C "$1" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || ref=""
+  # a dangling origin/HEAD (its target branch is gone) counts as unset
+  if [ -n "$ref" ] && ! git -C "$1" rev-parse -q --verify "refs/remotes/$ref" >/dev/null; then ref=""; fi
+  if [ -z "$ref" ]; then
+    for b in origin/main origin/master; do
+      if git -C "$1" rev-parse -q --verify "refs/remotes/$b" >/dev/null; then ref=$b; break; fi
+    done
+  fi
+  [ -n "$ref" ] || return 1
+  printf '%s' "$ref"
+}
+
 # --- Discovery ---------------------------------------------------------------
 
-declare -A SRC NAME
-ORDER=()
+declare -A SRC NAME IGNORED
+ORDER=() CONFIG_TOOLS=()
 
 expand_tilde() {
   local p=$1
@@ -178,8 +202,17 @@ discover_register() {
   [ $state = rows ] || die "TOOLS.md: no fleet table found (the header row \`| ${want//|/ | } |\` is missing)"
 }
 
+# declares_contract REPO: the default branch carries the contract string in its
+# manifest package. The pathspec names one directory of one tree, so a large
+# repo costs no more than a small one.
+declares_contract() {
+  local ref
+  ref=$(default_ref "$1") || return 1
+  git -C "$1" grep -qE '"toolsmith/v[0-9]+"' "refs/remotes/$ref" -- ':(glob)internal/manifest/*.go' 2>/dev/null
+}
+
 discover_scan() {
-  local parent d top gd cd_
+  local parent d top gd cd_ rp
   parent=$(dirname "$ROOT")
   for d in "$parent"/*/; do
     d=${d%/}
@@ -191,34 +224,40 @@ discover_scan() {
     gd=$(git -C "$d" rev-parse --absolute-git-dir 2>/dev/null) || continue
     cd_=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
     [ "$(realpath "$gd")" = "$(realpath "$cd_")" ] || continue
-    if [ -f "$d/.toolsmith/backport.md" ] || [ -f "$d/.toolsmith/feedback.md" ] || [ -d "$d/.toolsmith/evidence" ]; then
+    rp=$(realpath "$d")
+    [ -z "${IGNORED[$rp]+x}" ] || continue
+    if [ -f "$d/.toolsmith/backport.md" ] || [ -f "$d/.toolsmith/feedback.md" ] || [ -d "$d/.toolsmith/evidence" ] ||
+      declares_contract "$d"; then
       add_tool "$(basename "$d")" "$d" scan
     fi
   done
   return 0
 }
 
-# Restricted reader for fleet.tools. It reads exactly the documented form and
-# refuses anything else, so it never guesses at YAML it cannot parse.
-discover_config() {
+# Restricted reader for fleet.tools and fleet.ignore, into CONFIG_TOOLS and
+# IGNORED. It reads exactly the documented form and refuses anything else, so
+# it never guesses at YAML it cannot parse.
+read_config() {
   [ -f "$CONFIG" ] || return 0
-  local line lineno=0 in_fleet=0 in_tools=0 tools_indent=0 child_indent=-1 v ind
+  local line lineno=0 in_fleet=0 list="" list_indent=0 child_indent=-1 v ind
   refuse() {
-    die "$CONFIG line $lineno: $1. fleet.tools is read only in this form:
+    die "$CONFIG line $lineno: $1. fleet.tools and fleet.ignore are read only in this form:
   fleet:
     tools:
       - ~/Code/some-tool
-      - /abs/path/other-tool"
+      - /abs/path/other-tool
+    ignore:
+      - ~/Code/abandoned-tool"
   }
   while IFS= read -r line || [ -n "$line" ]; do
     lineno=$((lineno + 1))
     line=${line%$'\r'}
     [[ $line == *$'\t'* ]] && refuse "tab characters are not supported"
     [[ $line =~ ^[[:space:]]*(#.*)?$ ]] && continue
-    [[ $line == "---" || $line == "{}" ]] && { in_fleet=0; in_tools=0; continue; }
+    [[ $line == "---" || $line == "{}" ]] && { in_fleet=0; list=""; continue; }
     [[ $line =~ ^[\{\[] ]] && refuse "a top-level flow collection is not supported"
     if [[ $line =~ ^[^[:space:]] ]]; then
-      in_fleet=0 in_tools=0 child_indent=-1
+      in_fleet=0 list="" child_indent=-1
       if [[ $line =~ ^fleet:[[:space:]]*(#.*)?$ ]]; then
         in_fleet=1
       elif [[ $line =~ ^fleet: ]]; then
@@ -229,17 +268,17 @@ discover_config() {
     [ $in_fleet = 1 ] || continue
     ind=${line%%[![:space:]]*}
     if [ "$child_indent" -lt 0 ] && ! [[ $line =~ ^[[:space:]]*-[[:space:]] ]]; then child_indent=${#ind}; fi
-    if [ $in_tools = 1 ] && ! [[ $line =~ ^[[:space:]]*-[[:space:]] ]] && [ ${#ind} -le "$tools_indent" ]; then
-      in_tools=0
+    if [ -n "$list" ] && ! [[ $line =~ ^[[:space:]]*-[[:space:]] ]] && [ ${#ind} -le "$list_indent" ]; then
+      list=""
     fi
-    if [[ $line =~ ^[[:space:]]+tools:[[:space:]]*(#.*)?$ ]] && [ ${#ind} -eq "$child_indent" ]; then
-      in_tools=1
-      tools_indent=${#ind}
-    elif [[ $line =~ ^[[:space:]]+tools:[[:space:]]*\[\][[:space:]]*(#.*)?$ ]] && [ ${#ind} -eq "$child_indent" ]; then
-      in_tools=0
-    elif [[ $line =~ ^[[:space:]]+tools: ]] && [ ${#ind} -eq "$child_indent" ]; then
-      refuse "tools must be a block list"
-    elif [[ $in_tools = 1 && $line =~ ^[[:space:]]*-[[:space:]]+(.+)$ ]]; then
+    if [[ $line =~ ^[[:space:]]+(tools|ignore):[[:space:]]*(#.*)?$ ]] && [ ${#ind} -eq "$child_indent" ]; then
+      list=${BASH_REMATCH[1]}
+      list_indent=${#ind}
+    elif [[ $line =~ ^[[:space:]]+(tools|ignore):[[:space:]]*\[\][[:space:]]*(#.*)?$ ]] && [ ${#ind} -eq "$child_indent" ]; then
+      list=""
+    elif [[ $line =~ ^[[:space:]]+(tools|ignore): ]] && [ ${#ind} -eq "$child_indent" ]; then
+      refuse "${BASH_REMATCH[1]} must be a block list"
+    elif [[ -n $list && $line =~ ^[[:space:]]*-[[:space:]]+(.+)$ ]]; then
       v=${BASH_REMATCH[1]}
       if [[ $v =~ ^\"([^\"]*)\"[[:space:]]*(#.*)?$ ]]; then v=${BASH_REMATCH[1]}
       elif [[ $v =~ ^\'([^\']*)\'[[:space:]]*(#.*)?$ ]]; then v=${BASH_REMATCH[1]}
@@ -252,16 +291,17 @@ discover_config() {
       [ -n "$v" ] || refuse "empty list item"
       v=$(expand_tilde "$v")
       [[ $v == /* ]] || refuse "the path '$v' is not absolute or under ~/"
-      add_tool "$(basename "$v")" "$v" config
-    elif [[ $in_tools = 1 ]]; then
-      refuse "cannot read '$(trim "$line")' under fleet.tools"
+      if [ "$list" = ignore ]; then v=$(realpath -m "$v"); IGNORED[$v]=1; else CONFIG_TOOLS+=("$v"); fi
+    elif [[ -n $list ]]; then
+      refuse "cannot read '$(trim "$line")' under fleet.$list"
     fi
   done <"$CONFIG"
 }
 
 discover_register
+read_config # before the scan, which needs fleet.ignore
 discover_scan
-discover_config
+for p in ${CONFIG_TOOLS[@]+"${CONFIG_TOOLS[@]}"}; do add_tool "$(basename "$p")" "$p" config; done
 [ ${#ORDER[@]} -gt 0 ] || die "discovery found no tools"
 
 # --- Per-tool checks -----------------------------------------------------------
@@ -425,16 +465,7 @@ audit_one() { # name path sources
     git -C "$REPO" fetch -q --tags origin 2>/dev/null || echo "fleet-audit: $name: git fetch failed, using the refs as they are" >&2
   fi
   REMOTE=$(git -C "$REPO" remote get-url origin 2>/dev/null || true)
-  REF=$(git -C "$REPO" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || REF=""
-  # a dangling origin/HEAD (its target branch is gone) counts as unset
-  if [ -n "$REF" ] && ! git -C "$REPO" rev-parse -q --verify "refs/remotes/$REF" >/dev/null; then REF=""; fi
-  if [ -z "$REF" ]; then
-    local b
-    for b in origin/main origin/master; do
-      if git -C "$REPO" rev-parse -q --verify "refs/remotes/$b" >/dev/null; then REF=$b; break; fi
-    done
-  fi
-  [ -n "$REF" ] || { emit_row "$name" "$sources" "$REPO" "no origin/HEAD (try: git remote set-head origin -a)"; return; }
+  REF=$(default_ref "$REPO") || { emit_row "$name" "$sources" "$REPO" "no origin/HEAD (try: git remote set-head origin -a)"; return; }
   BRANCH=${REF#origin/}
   TIP=$(git -C "$REPO" rev-parse --short "$REF" 2>/dev/null) || { emit_row "$name" "$sources" "$REPO" "cannot resolve $REF"; return; }
 

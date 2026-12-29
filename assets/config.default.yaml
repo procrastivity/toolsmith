@@ -4,10 +4,14 @@
 #
 # fleet.tools: extra tool checkouts for contrib/fleet-audit (T49), in addition
 # to the TOOLS.md register and the sibling scan. A list of absolute or ~/ paths.
+# fleet.ignore: checkouts that the sibling scan must skip, such as an abandoned
+# tool. A register row or a fleet.tools entry still shows.
 # contrib/fleet-audit reads only this block form; it refuses any other.
 #
 # fleet:
 #   tools:
 #     - ~/Code/some-tool
 #     - /abs/path/other-tool
+#   ignore:
+#     - ~/Code/abandoned-tool
 {}
