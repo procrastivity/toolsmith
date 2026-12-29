@@ -15,10 +15,13 @@
 #             in the restricted form this script documents in usage().
 # fleet.ignore in the same file drops paths from the scan, and only from it.
 #
-# Every fact comes from the default-branch ref (origin/HEAD) of each repo,
-# through git cat-file, git show and git archive. The script never reads a
-# working tree, never checks anything out and never writes to a repo. It runs
-# no git fetch unless --fetch is given, and that only updates remote-tracking
+# Every feature fact comes from the default-branch ref (origin/HEAD) of each
+# repo, through git cat-file, git show, git grep and git archive. Two things
+# look at the checkout itself: the scan tests that the notes files exist, and
+# the checkout column reports HEAD and `git status`. Neither changes a feature
+# cell. The script never checks anything out and never writes to a repo;
+# --no-optional-locks keeps `git status` from refreshing the index. It runs no
+# git fetch unless --fetch is given, and that only updates remote-tracking
 # refs. The one tool it runs is `toolsmith check`, on a git archive export in a
 # temporary directory.
 set -euo pipefail
@@ -28,11 +31,14 @@ usage() {
 Usage: contrib/fleet-audit [--fetch] [--verbose] [--json]
 
 Audit every tool in the family, read-only, on each repo's default branch
-(origin/HEAD). One row per tool.
+(origin/HEAD). One row per tool. The checkout column alone describes the local
+checkout.
 
 Options:
   --fetch         run `git fetch -q --tags origin` in each repo first (this only
-                  updates remote-tracking refs); without it nothing is fetched
+                  updates remote-tracking refs); without it nothing is fetched,
+                  and every column, checkout included, is only as fresh as the
+                  last fetch of each repo
   -v, --verbose   after the table, print the evidence for every cell
       --details   same as --verbose
       --json      print one JSON array with one object per tool, no table
@@ -59,6 +65,11 @@ Discovery: the union, de-duplicated by real path, of
 
 Columns:
   tool, source, branch@tip, release (latest vX.Y.Z tag)
+  checkout  the checkout on disk against branch@tip: the current branch or
+            `detached`, +N commits ahead, -N behind, then (main +N -N) when
+            another branch is checked out and the local default branch differs
+            from its remote, then mN changed tracked files and ?N untracked
+            entries. A bare branch name means even and clean
   T37/T42   scripts/install.sh, and the release workflow publishes *-install.sh
   T44       n/a when the repo has no go.mod or its flake builds no Go package;
             else: vendor/ not committed, a pinned flake vendorHash (not null, not the
@@ -76,7 +87,7 @@ Columns:
   backport, feedback
             items in .toolsmith/backport.md and feedback.md by status:
             o open, l landed, d declined, u unmarked
-Cells are yes, no, partial or n/a. A missing or non-git repo is an error row.
+The other cells are yes, no, partial or n/a. A missing or non-git repo is an error row.
 
 Item status lines: an item is a heading `**N. Title (Cx.y).**` (it may wrap
 onto more lines; it ends at the line that closes the `**`). The first non-blank
@@ -401,6 +412,72 @@ notes_cell() {
     '{open:$o, landed:$l, declined:$d, unmarked:$u}')
 }
 
+# delta AHEAD BEHIND: " +A -B" with the zero counts left out.
+delta() {
+  local out=""
+  if [ "$1" -gt 0 ]; then out+=" +$1"; fi
+  if [ "$2" -gt 0 ]; then out+=" -$2"; fi
+  printf '%s' "$out"
+}
+
+# checkout_state FRESHNESS: sets V[checkout] (the compact cell), D[checkout]
+# (the evidence) and COJ (JSON) for the checkout at REPO against REF.
+checkout_state() {
+  local head cur ahead=null behind=null la=null lb=null st line m=null u=null cell detail d
+  head=$(git -C "$REPO" rev-parse -q --verify --short HEAD 2>/dev/null) || head=""
+  cur=$(git -C "$REPO" symbolic-ref -q HEAD 2>/dev/null) || cur=""
+  cur=${cur#refs/heads/}
+  cell=${cur:-detached}
+  if [ -n "$cur" ]; then detail="on $cur at ${head:-no commit}"; else detail="detached at $head"; fi
+  if [ -z "$head" ]; then
+    cell+=" (no commits)"
+  elif read -r ahead behind < <(git -C "$REPO" rev-list --left-right --count "HEAD...refs/remotes/$REF" 2>/dev/null); then
+    cell+=$(delta "$ahead" "$behind")
+    detail+=", $ahead ahead and $behind behind $REF"
+  else
+    ahead=null behind=null
+    cell+=" (ahead/behind unknown)"
+    detail+=", cannot compare with $REF"
+  fi
+  if [ "$cur" != "$BRANCH" ]; then
+    if ! git -C "$REPO" rev-parse -q --verify "refs/heads/$BRANCH" >/dev/null; then
+      detail+="; no local $BRANCH"
+    elif read -r la lb < <(git -C "$REPO" rev-list --left-right --count "refs/heads/$BRANCH...refs/remotes/$REF" 2>/dev/null); then
+      d=$(delta "$la" "$lb")
+      if [ -n "$d" ]; then cell+=" ($BRANCH$d)"; fi
+      detail+="; local $BRANCH is $la ahead and $lb behind"
+    else
+      la=null lb=null
+      detail+="; cannot compare local $BRANCH"
+    fi
+  fi
+  # --no-optional-locks and no fsmonitor: status must not write to the repo.
+  # --untracked-files overrides a user's status.showUntrackedFiles=no.
+  if st=$(git --no-optional-locks -C "$REPO" -c core.fsmonitor=false status --porcelain --untracked-files=normal 2>/dev/null); then
+    m=0 u=0
+    while IFS= read -r line; do
+      case $line in
+        '') ;;
+        '??'*) u=$((u + 1)) ;;
+        *) m=$((m + 1)) ;;
+      esac
+    done <<<"$st"
+    if [ $m -gt 0 ]; then cell+=" m$m"; fi
+    if [ $u -gt 0 ]; then cell+=" ?$u"; fi
+    detail+="; $m changed tracked, $u untracked"
+  else
+    cell+=" (status failed)"
+    detail+="; git status failed"
+  fi
+  detail+="; $1"
+  V[checkout]=$cell
+  D[checkout]=$detail
+  COJ=$(jq -nc --arg v "$cell" --arg d "$detail" --arg b "$cur" --argjson a "$ahead" --argjson bh "$behind" \
+    --argjson la "$la" --argjson lb "$lb" --argjson m "$m" --argjson u "$u" '
+    {value:$v, detail:$d, branch:(if $b == "" then null else $b end), ahead:$a, behind:$bh,
+     localDefault:(if $la == null then null else {ahead:$la, behind:$lb} end), changed:$m, untracked:$u}')
+}
+
 CELLS=("T37/T42:inst" "T44:vend" "T39:stab" "T41:unst" "C6.2:cliff")
 
 emit_row() { # name sources path error
@@ -410,7 +487,7 @@ emit_row() { # name sources path error
     jq -nc --arg tool "$name" --arg path "$path" --arg sources "$sources" --arg error "$err" \
       '{tool:$tool, path:$path, sources:($sources|split(",")), error:$error}' >>"$JSONL" ||
       { echo "fleet-audit: jq failed on the error row of $name" >&2; exit 1; }
-    printf '%s\t%s\terror: %s\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\n' "$name" "${sources//,/+}" "$err" >>"$TSV"
+    printf '%s\t%s\terror: %s\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\n' "$name" "${sources//,/+}" "$err" >>"$TSV"
     {
       echo "== $name (${sources//,/+}) $path"
       echo "   error: $err"
@@ -424,9 +501,9 @@ emit_row() { # name sources path error
       { emit_row "$name" "$sources" "$path" "internal error: jq failed building this row"; return 0; }
   done
   if ! row=$(jq -nc --arg tool "$name" --arg path "$path" --arg sources "$sources" --arg branch "$BRANCH" --arg tip "$TIP" \
-    --arg release "$TAG" --argjson checks "$checks" --arg c310 "${V[c310]}" --arg c310d "${D[c310]:-}" \
+    --arg release "$TAG" --argjson checks "$checks" --argjson co "$COJ" --arg c310 "${V[c310]}" --arg c310d "${D[c310]:-}" \
     --arg other "${V[other]}" --arg tsbin "${TS_BIN:-}" --argjson bp "${NOTEJ[backport]}" --argjson fb "${NOTEJ[feedback]}" '
-    {tool:$tool, path:$path, sources:($sources|split(",")), error:null, defaultBranch:$branch, tip:$tip,
+    {tool:$tool, path:$path, sources:($sources|split(",")), error:null, defaultBranch:$branch, tip:$tip, checkout:$co,
      release:(if $release == "" then null else $release end), checks:$checks,
      "C3.10":{value:$c310, detail:$c310d},
      toolsmith:(if $tsbin == "" then null else $tsbin end),
@@ -436,13 +513,14 @@ emit_row() { # name sources path error
     return 0
   fi
   printf '%s\n' "$row" >>"$JSONL"
-  cols=("$name" "${sources//,/+}" "$BRANCH@$TIP" "${TAG:--}")
+  cols=("$name" "${sources//,/+}" "$BRANCH@$TIP" "${V[checkout]}" "${TAG:--}")
   for k in "${CELLS[@]}"; do cols+=("${V[${k#*:}]}"); done
   cols+=("${V[c310]}" "${V[other]}" "${NOTE[backport]}" "${NOTE[feedback]}")
   (IFS=$'\t'; printf '%s\n' "${cols[*]}") >>"$TSV"
   {
     echo "== $name (${sources//,/+}) $path"
     echo "   default branch: $BRANCH  tip: $TIP  remote: ${REMOTE:-none}"
+    printf '   %-8s %s (%s)\n' "checkout" "${V[checkout]}" "${D[checkout]}"
     echo "   latest release tag: ${TAG:-none}"
     for k in "${CELLS[@]}"; do
       printf '   %-8s %-8s %s\n' "${k%%:*}" "${V[${k#*:}]}" "${D[${k#*:}]:-}"
@@ -457,17 +535,24 @@ emit_row() { # name sources path error
 audit_one() { # name path sources
   local name=$1 REPO=$2 sources=$3 top
   local -A V=() D=() NOTE=() NOTEJ=()
-  local BRANCH TIP TAG REF REMOTE=""
+  local BRANCH TIP TAG REF REMOTE="" COJ=null fresh="refs as of the last fetch"
   if [ ! -d "$REPO" ]; then emit_row "$name" "$sources" "$REPO" "not found"; return; fi
   top=$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null) || { emit_row "$name" "$sources" "$REPO" "not a git repo"; return; }
   [ "$(realpath "$top")" = "$(realpath "$REPO")" ] || { emit_row "$name" "$sources" "$REPO" "not a git repo"; return; }
   if [ $FETCH = 1 ]; then
-    git -C "$REPO" fetch -q --tags origin 2>/dev/null || echo "fleet-audit: $name: git fetch failed, using the refs as they are" >&2
+    if git -C "$REPO" fetch -q --tags origin 2>/dev/null; then
+      fresh="refs fetched in this run"
+    else
+      fresh="git fetch failed, refs may be old"
+      echo "fleet-audit: $name: git fetch failed, using the refs as they are" >&2
+    fi
   fi
   REMOTE=$(git -C "$REPO" remote get-url origin 2>/dev/null || true)
   REF=$(default_ref "$REPO") || { emit_row "$name" "$sources" "$REPO" "no origin/HEAD (try: git remote set-head origin -a)"; return; }
   BRANCH=${REF#origin/}
   TIP=$(git -C "$REPO" rev-parse --short "$REF" 2>/dev/null) || { emit_row "$name" "$sources" "$REPO" "cannot resolve $REF"; return; }
+
+  checkout_state "$fresh"
 
   has() { git -C "$REPO" cat-file -e "$REF:$1" 2>/dev/null && echo yes || echo no; }
   show() { git -C "$REPO" show "$REF:$1" 2>/dev/null || true; }
@@ -617,7 +702,7 @@ if [ $JSON = 1 ]; then
 fi
 
 {
-  printf 'tool\tsource\tbranch@tip\trelease\tT37/T42\tT44\tT39\tT41\tC6.2\tC3.10\tother\tbackport\tfeedback\n'
+  printf 'tool\tsource\tbranch@tip\tcheckout\trelease\tT37/T42\tT44\tT39\tT41\tC6.2\tC3.10\tother\tbackport\tfeedback\n'
   cat "$TSV"
 } | awk -F'\t' '
   { for (i = 1; i <= NF; i++) { if (length($i) > w[i]) w[i] = length($i); cell[NR, i] = $i } rows = NR; cols = NF }

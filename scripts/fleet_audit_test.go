@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // contrib/fleet-audit against synthetic repositories: made-up tools (alpha,
@@ -154,13 +155,29 @@ func (f *fleet) run(args ...string) (string, string, int) {
 	return so.String(), se.String(), 0
 }
 
+type checkoutCounts struct {
+	Ahead  int `json:"ahead"`
+	Behind int `json:"behind"`
+}
+
 type auditRow struct {
 	Tool    string   `json:"tool"`
 	Path    string   `json:"path"`
 	Sources []string `json:"sources"`
 	Error   *string  `json:"error"`
 	Release *string  `json:"release"`
-	Checks  map[string]struct {
+	// Checkout is nil in an error row.
+	Checkout *struct {
+		Value        string          `json:"value"`
+		Detail       string          `json:"detail"`
+		Branch       *string         `json:"branch"`
+		Ahead        *int            `json:"ahead"`
+		Behind       *int            `json:"behind"`
+		LocalDefault *checkoutCounts `json:"localDefault"`
+		Changed      *int            `json:"changed"`
+		Untracked    *int            `json:"untracked"`
+	} `json:"checkout"`
+	Checks map[string]struct {
 		Value  string `json:"value"`
 		Detail string `json:"detail"`
 	} `json:"checks"`
@@ -928,5 +945,183 @@ func TestFleetAuditIgnoreAcceptsAnEmptyList(t *testing.T) {
 	f.config("fleet:\n  tools: []\n  ignore: []\n")
 	if got := names(f.audit()); got != "alpha" {
 		t.Fatalf("tools = %s", got)
+	}
+}
+
+// pushThenRewind gives origin/main n commits that local main lacks.
+func (f *fleet) pushThenRewind(work string, n int) {
+	f.t.Helper()
+	for i := range n {
+		git(f.t, f.env, work, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("chore: %d", i))
+	}
+	git(f.t, f.env, work, "push", "-q", "origin", "main")
+	git(f.t, f.env, work, "reset", "-q", "--hard", fmt.Sprintf("HEAD~%d", n))
+}
+
+func TestFleetAuditCheckoutColumn(t *testing.T) {
+	str := func(s string) *string { return &s }
+	cases := []struct {
+		name               string
+		setup              func(f *fleet, work string)
+		cell               string
+		branch             *string
+		ahead, behind      int
+		localDefault       *checkoutCounts
+		changed, untracked int
+	}{
+		{name: "clean", setup: func(*fleet, string) {}, cell: "main", branch: str("main")},
+		{name: "stale", setup: func(f *fleet, w string) { f.pushThenRewind(w, 3) }, cell: "main -3", branch: str("main"), behind: 3},
+		{name: "diverged", setup: func(f *fleet, w string) {
+			f.pushThenRewind(w, 1)
+			git(f.t, f.env, w, "commit", "-q", "--allow-empty", "-m", "feat: a")
+			git(f.t, f.env, w, "commit", "-q", "--allow-empty", "-m", "feat: b")
+		}, cell: "main +2 -1", branch: str("main"), ahead: 2, behind: 1},
+		{name: "dirty", setup: func(f *fleet, w string) {
+			// a user setting that hides untracked files must not hide them here.
+			git(f.t, f.env, w, "config", "status.showUntrackedFiles", "no")
+			f.write(filepath.Join(w, "README.md"), "edited\n")
+			f.write(filepath.Join(w, "staged"), "x\n")
+			git(f.t, f.env, w, "add", "staged")
+			f.write(filepath.Join(w, "new file"), "x\n")
+		}, cell: "main m2 ?1", branch: str("main"), changed: 2, untracked: 1},
+		{name: "other branch, stale default", setup: func(f *fleet, w string) {
+			f.pushThenRewind(w, 2)
+			git(f.t, f.env, w, "switch", "-q", "-c", "feat/topic", "origin/main")
+			git(f.t, f.env, w, "commit", "-q", "--allow-empty", "-m", "feat: t")
+		}, cell: "feat/topic +1 (main -2)", branch: str("feat/topic"), ahead: 1, localDefault: &checkoutCounts{Behind: 2}},
+		{name: "other branch, current default", setup: func(f *fleet, w string) {
+			git(f.t, f.env, w, "switch", "-q", "-c", "topic")
+		}, cell: "topic", branch: str("topic"), localDefault: &checkoutCounts{}},
+		{name: "other branch, no local default", setup: func(f *fleet, w string) {
+			git(f.t, f.env, w, "branch", "-q", "-m", "main", "topic")
+		}, cell: "topic", branch: str("topic")},
+		{name: "detached", setup: func(f *fleet, w string) {
+			f.pushThenRewind(w, 1)
+			git(f.t, f.env, w, "switch", "-q", "--detach")
+		}, cell: "detached -1 (main -1)", behind: 1, localDefault: &checkoutCounts{Behind: 1}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFleet(t)
+			tc.setup(f, f.tool("alpha", nil))
+			f.register("alpha")
+			co := f.audit()["alpha"].Checkout
+			if co == nil || co.Ahead == nil || co.Behind == nil || co.Changed == nil || co.Untracked == nil {
+				t.Fatalf("checkout = %+v, want every count", co)
+			}
+			if co.Value != tc.cell {
+				t.Errorf("cell = %q, want %q (%s)", co.Value, tc.cell, co.Detail)
+			}
+			if got := [4]int{*co.Ahead, *co.Behind, *co.Changed, *co.Untracked}; got != [4]int{tc.ahead, tc.behind, tc.changed, tc.untracked} {
+				t.Errorf("ahead, behind, changed, untracked = %v", got)
+			}
+			if (co.Branch == nil) != (tc.branch == nil) || (co.Branch != nil && *co.Branch != *tc.branch) {
+				t.Errorf("branch = %v, want %v", co.Branch, tc.branch)
+			}
+			if (co.LocalDefault == nil) != (tc.localDefault == nil) || (co.LocalDefault != nil && *co.LocalDefault != *tc.localDefault) {
+				t.Errorf("localDefault = %+v, want %+v", co.LocalDefault, tc.localDefault)
+			}
+			out, _, code := f.run("--verbose")
+			if code != 0 || !strings.Contains(out, "main@") || !strings.Contains(out, "checkout "+tc.cell+" (") || !strings.Contains(out, co.Detail) {
+				t.Errorf("--verbose lacks the evidence %q: exit %d\n%s", co.Detail, code, out)
+			}
+		})
+	}
+}
+
+func TestFleetAuditCheckoutWithoutCommits(t *testing.T) {
+	f := newFleet(t)
+	work := f.tool("alpha", nil)
+	git(t, f.env, work, "switch", "-q", "--orphan", "fresh")
+	f.register("alpha")
+	co := f.audit()["alpha"].Checkout
+	if co == nil || co.Value != "fresh (no commits)" || co.Ahead != nil || co.Behind != nil {
+		t.Errorf("checkout = %+v, want no ahead/behind counts", co)
+	}
+}
+
+// The column is only as fresh as the last fetch, and says which it was.
+func TestFleetAuditCheckoutFollowsFetch(t *testing.T) {
+	f := newFleet(t)
+	work := f.tool("alpha", nil)
+	other := filepath.Join(f.root, "other")
+	git(t, f.env, f.root, "clone", "-q", filepath.Join(f.root, "origins", "alpha.git"), other)
+	git(t, f.env, other, "commit", "-q", "--allow-empty", "-m", "feat: elsewhere")
+	git(t, f.env, other, "push", "-q", "origin", "main")
+	f.register("alpha")
+	if co := f.audit()["alpha"].Checkout; co.Value != "main" || !strings.Contains(co.Detail, "last fetch") {
+		t.Errorf("without --fetch: %+v", co)
+	}
+	if co := f.audit("--fetch")["alpha"].Checkout; co.Value != "main -1" || !strings.Contains(co.Detail, "fetched in this run") {
+		t.Errorf("with --fetch: %+v", co)
+	}
+	git(t, f.env, work, "remote", "set-url", "origin", filepath.Join(f.root, "gone.git"))
+	if co := f.audit("--fetch")["alpha"].Checkout; co.Value != "main -1" || !strings.Contains(co.Detail, "fetch failed") {
+		t.Errorf("with a failed fetch: %+v", co)
+	}
+}
+
+// `git status` refreshes the index when a file's stat data changed; the audit
+// must not.
+func TestFleetAuditCheckoutDoesNotRefreshTheIndex(t *testing.T) {
+	f := newFleet(t)
+	work := f.tool("alpha", nil)
+	f.register("alpha")
+	readme, index := filepath.Join(work, "README.md"), filepath.Join(work, ".git", "index")
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(readme, past, past); err != nil {
+		t.Fatal(err)
+	}
+	read := func() []byte {
+		b, err := os.ReadFile(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	before := read()
+	f.audit()
+	if !bytes.Equal(before, read()) {
+		t.Error("the audit rewrote the index")
+	}
+	git(t, f.env, work, "status", "--porcelain")
+	if bytes.Equal(before, read()) {
+		t.Error("a plain git status left the index alone, so this test proves nothing")
+	}
+}
+
+// Every table row, error rows included, has one cell per header column.
+func TestFleetAuditErrorRowsKeepTheCellCount(t *testing.T) {
+	f := newFleet(t)
+	f.tool("alpha", nil)
+	bare := filepath.Join(f.code, "noorigin")
+	git(t, f.env, f.root, "init", "-q", "-b", "main", bare)
+	f.register("alpha", "gone", "noorigin")
+	out, _, code := f.run()
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("%d lines, want a header and 3 rows:\n%s", len(lines), out)
+	}
+	header := strings.Fields(lines[0])
+	if strings.Join(header[:5], " ") != "tool source branch@tip checkout release" {
+		t.Errorf("header = %v", header)
+	}
+	for _, line := range lines[2:] {
+		// tool, source and the error text, then a dash for each other column
+		got, want := 0, len(header)-3
+		for _, field := range strings.Fields(line) {
+			if field == "-" {
+				got++
+			}
+		}
+		if got != want {
+			t.Errorf("%d dash cells, want %d: %s", got, want, line)
+		}
+	}
+	if co := f.audit()["gone"].Checkout; co != nil {
+		t.Errorf("gone has a checkout: %+v", co)
 	}
 }
