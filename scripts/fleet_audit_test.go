@@ -1125,3 +1125,37 @@ func TestFleetAuditErrorRowsKeepTheCellCount(t *testing.T) {
 		t.Errorf("gone has a checkout: %+v", co)
 	}
 }
+
+// Without go every tool gets a C3.1 finding; the audit names the real cause.
+func TestFleetAuditSaysOnceThatGoIsMissing(t *testing.T) {
+	f := newFleet(t)
+	fake := map[string]string{".fake-check": "C3.1: `x manifest --json` failed or is not implemented\n"}
+	f.tool("alpha", fake)
+	f.tool("beta", fake)
+	f.register("alpha", "beta")
+	if _, errOut, _ := f.run(); strings.Contains(errOut, "go is not on PATH") {
+		t.Fatalf("the note shows with go on PATH: %s", errOut)
+	}
+	// a PATH with the shims and the tools the script needs, but no go
+	tools := filepath.Join(f.root, "tools")
+	if err := os.MkdirAll(tools, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"awk", "basename", "bash", "cat", "dirname", "grep", "jq", "mktemp", "realpath", "rm", "sed", "tar", "timeout", "wc"} {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			t.Skipf("%s not on PATH", name)
+		}
+		if err := os.Symlink(p, filepath.Join(tools, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.env = append(f.env, "PATH="+filepath.Join(f.root, "bin")+string(os.PathListSeparator)+tools)
+	out, errOut, code := f.run("--verbose")
+	if code != 0 || strings.Count(errOut, "go is not on PATH") != 1 || !strings.Contains(errOut, "nix develop") {
+		t.Errorf("exit %d, want one note on stderr:\n%s", code, errOut)
+	}
+	if got := strings.Count(out, "go is not on PATH"); got != 2 {
+		t.Errorf("%d C3.10 details name the cause, want 2:\n%s", got, out)
+	}
+}

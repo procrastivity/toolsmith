@@ -98,7 +98,8 @@ ignored.
 
 C3.10 runs the toolsmith built from this checkout (or the binary named by
 FLEET_AUDIT_TOOLSMITH), else the one on PATH. Needs bash 4+, GNU coreutils,
-git and jq: run it in the dev shell.
+git, jq and go: run it in the dev shell. Without go, C3.10 and other are not
+reliable, and one line on stderr says so.
 
 Exit status: 0 when the audit ran, even if tools lack features; 2 on a usage
 error or when discovery fails.
@@ -333,6 +334,14 @@ JSONL=$TMP/rows.jsonl
 TSV=$TMP/rows.tsv
 DETAILS=$TMP/details.txt
 for f in "$JSONL" "$TSV" "$DETAILS"; do : >"$f"; done
+
+# `toolsmith check` builds each tool's manifest with go. Without go it reports a
+# C3.1 finding for every tool, which reads as if the tools were at fault.
+HAS_GO=1
+if ! command -v go >/dev/null; then
+  HAS_GO=0
+  echo "fleet-audit: go is not on PATH, so C3.10 and other are not reliable. Run it in the dev shell: nix develop --command contrib/fleet-audit" >&2
+fi
 
 # The toolsmith binary for C3.10: FLEET_AUDIT_TOOLSMITH if set, else a build of
 # this checkout (made once per run, so the column judges against this
@@ -667,7 +676,9 @@ audit_one() { # name path sources
         done <<<"$out"
         V[other]=$n
         f31=$({ grep -E '^C3\.1: ' <<<"$out" || true; } | sed -n 1p)
-        if [ -n "$f31" ]; then V[c310]=n/a; f310=$f31
+        if [ -n "$f31" ]; then
+          V[c310]=n/a f310=$f31
+          if [ $HAS_GO = 0 ]; then f310="go is not on PATH, so toolsmith check cannot build the manifest; it reported: $f31"; fi
         elif [ -z "$f310" ]; then V[c310]=current
         elif [[ $f310 =~ stale\ at\ v1\.([0-9]+) ]]; then V[c310]="stale v${BASH_REMATCH[1]}"
         elif [[ $f310 == *"carries no contractReconciledMinor"* ]]; then V[c310]=missing
