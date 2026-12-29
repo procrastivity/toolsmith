@@ -56,10 +56,21 @@ type ReceiptComponent struct {
 }
 
 // Finding is a flat doctor diagnostic. Comparison names distinguish disk from
-// desired drift, including when both comparisons fail for the same path.
+// desired drift, including when both comparisons fail for the same path. The
+// fields after Message are optional (C4.7).
 type Finding struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	Harness string `json:"harness,omitempty"`
+	// Component names the part of the harness target, when it has parts.
+	Component string `json:"component,omitempty"`
+	// Paths are the files that the finding is about.
+	Paths []string `json:"paths,omitempty"`
+	// Fix repairs the whole target, not only this finding. It is empty when
+	// nothing does.
+	Fix string `json:"fix,omitempty"`
+	// Notes are lines for doctor's text output.
+	Notes []string `json:"-"`
 }
 
 // ComponentState exposes each component independently of summary precedence.
@@ -160,8 +171,17 @@ func containsPath(root, p string) bool {
 }
 
 func scopeError(path, reason string) error {
-	return toolsmitherr.New("refusal.path-scope-conflict", fmt.Sprintf("path-scope conflict at %q: %s", path, reason))
+	return &conflictError{path, toolsmitherr.New("refusal.path-scope-conflict", fmt.Sprintf("path-scope conflict at %q: %s", path, reason))}
 }
+
+// conflictError keeps the path of a path-scope conflict beside its error.
+type conflictError struct {
+	path string
+	err  error
+}
+
+func (e *conflictError) Error() string { return e.err.Error() }
+func (e *conflictError) Unwrap() error { return e.err }
 
 // safePath checks only this destination and its ancestors, never neighboring
 // files. Recheck immediately before each mutation; this is not protection

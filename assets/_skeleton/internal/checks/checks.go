@@ -1,12 +1,13 @@
 // Package checks is doctor's pluggable check registry (C4.7): doctor grows
 // by registering a new Check here and in the doctor verb's call site, never
-// by a second command or a second output path. Findings are flat
-// {code, message} pairs with no severity levels; a code with the
+// by a second command or a second output path. Findings are a flat list
+// with no severity levels; a code with the
 // "advisory." prefix never fails the run.
 package checks
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -16,12 +17,9 @@ import (
 	"github.com/procrastivity/toolname/internal/manifest"
 )
 
-// Finding is one reported condition: a stable dotted machine code and the
-// human-readable message.
-type Finding struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
+// Finding is one reported condition: a stable dotted machine code, the
+// human-readable message, and the optional fields of C4.7.
+type Finding = harness.Finding
 
 // Check is one doctor check. Every check reports every instance of its
 // condition present at the time of the run — never just the first (C4.7).
@@ -54,6 +52,8 @@ type TargetState struct {
 	Dir        string                   `json:"dir"`
 	State      harness.State            `json:"state"`
 	Components []harness.ComponentState `json:"components,omitempty"`
+	// BareInstall says that install with no harness name reaches this harness.
+	BareInstall bool `json:"-"`
 }
 
 // HarnessTargets derives every registered harness's drift state
@@ -102,10 +102,8 @@ func HarnessTargets(root *cobra.Command, build buildinfo.Info) ([]Finding, []Tar
 			if err != nil {
 				return nil, nil, err
 			}
-			targets = append(targets, TargetState{Harness: h.Name, Dir: t.Dir, State: i.State, Components: i.Components})
-			for _, f := range i.Findings {
-				findings = append(findings, Finding{Code: f.Code, Message: f.Message})
-			}
+			targets = append(targets, TargetState{Harness: h.Name, Dir: t.Dir, State: i.State, Components: i.Components, BareInstall: h.Available()})
+			findings = append(findings, i.Findings...)
 			continue
 		}
 		dir, err := h.InstallDir()
@@ -120,25 +118,29 @@ func HarnessTargets(root *cobra.Command, build buildinfo.Info) ([]Finding, []Tar
 		if err != nil {
 			return nil, nil, err
 		}
-		targets = append(targets, TargetState{Harness: h.Name, Dir: dir, State: state})
+		targets = append(targets, TargetState{Harness: h.Name, Dir: dir, State: state, BareInstall: h.Available()})
 
-		switch state {
-		case harness.Stale:
-			fs, err := staleFileFindings(h.Name, dir, files)
-			if err != nil {
+		var own []Finding
+		if state == harness.Stale || state == harness.Modified {
+			if own, err = staleFileFindings(h.Name, dir, files); err != nil {
 				return nil, nil, err
 			}
-			findings = append(findings, fs...)
-		case harness.Modified:
-			fs, err := staleFileFindings(h.Name, dir, files)
-			if err != nil {
-				return nil, nil, err
-			}
-			findings = append(findings, fs...)
-			findings = append(findings, driftFinding(h.Name, dir, state))
-		case harness.UnownedConflict, harness.Incompatible:
-			findings = append(findings, driftFinding(h.Name, dir, state))
 		}
+		var d drift
+		switch state {
+		case harness.Modified, harness.UnownedConflict, harness.Incompatible:
+			if d, err = describeDrift(dir, state, files); err != nil {
+				return nil, nil, err
+			}
+			f := driftFinding(h.Name, dir, state)
+			f.Paths, f.Notes = d.paths, d.notes
+			own = append(own, f)
+		}
+		// Each finding gets the fix of the whole target.
+		for i := range own {
+			own[i].Fix = treeFix(h.Name, state, d)
+		}
+		findings = append(findings, own...)
 	}
 
 	return findings, targets, nil
@@ -149,7 +151,9 @@ func HarnessTargets(root *cobra.Command, build buildinfo.Info) ([]Finding, []Tar
 // manifest.SchemaVersion (Stale and Modified both establish that before
 // calling this) — the binary-vs-stamp comparison, independent of whatever
 // disk-vs-stamp said (C4.6). files is the current binary's generated
-// output, already rendered by the caller, so this never re-generates it.
+// output, already rendered by the caller, so this never re-generates it. The
+// message has the full path: a harness with more than one target can have the
+// same file name, such as SKILL.md, in each.
 func staleFileFindings(harnessName, dir string, files map[string][]byte) ([]Finding, error) {
 	stamp, ok, err := manifest.ReadStamp(dir)
 	if err != nil {
@@ -163,10 +167,13 @@ func staleFileFindings(harnessName, dir string, files map[string][]byte) ([]Find
 	drifted := manifest.Drift(want, stamp)
 	findings := make([]Finding, 0, len(drifted))
 	for _, d := range drifted {
+		path := filepath.Join(dir, filepath.FromSlash(d.Path))
 		findings = append(findings, Finding{
-			Code: StaleHarnessCode,
+			Code:    StaleHarnessCode,
+			Harness: harnessName,
+			Paths:   []string{path},
 			Message: fmt.Sprintf("found: %s harness artifact %s %s since last install; run `toolname install %s` to refresh it",
-				harnessName, d.Path, d.Reason, harnessName),
+				harnessName, path, d.Reason, harnessName),
 		})
 	}
 	return findings, nil
@@ -186,6 +193,7 @@ var driftFindingCodes = map[harness.State]string{
 func driftFinding(harnessName, dir string, state harness.State) Finding {
 	return Finding{
 		Code:    driftFindingCodes[state],
+		Harness: harnessName,
 		Message: fmt.Sprintf("found: %s — %s", harness.Risk(harnessName, dir, state), harness.ForceRemedy(harnessName, state)),
 	}
 }

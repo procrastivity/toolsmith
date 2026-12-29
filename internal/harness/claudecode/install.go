@@ -13,7 +13,8 @@ import "github.com/procrastivity/toolsmith/internal/toolsmitherr"
 
 // Install renders m's plumbing-verb subset into InstallDir() and stamps
 // the result with tool.version, schemaVersion, and a per-file checksum
-// (C4.4). It always overwrites whatever it finds and writes the stamp
+// (C4.4). It removes a retired file only while that still matches the old
+// stamp (C4.6). It always overwrites whatever it finds and writes the stamp
 // unconditionally — refusing to overwrite a hand-edited or unstamped
 // target is the install verb's job (internal/harness.Status plus
 // internal/harness.Refusal), not this function's, kept out of Install so
@@ -39,6 +40,10 @@ func Install(m manifest.Manifest) (string, error) {
 		if err := os.WriteFile(full, data, 0o644); err != nil {
 			return "", fmt.Errorf("claudecode: writing %q: %w", full, err)
 		}
+	}
+
+	if err := harness.RemoveRetired(dir, files); err != nil {
+		return "", err
 	}
 
 	stamp := manifest.Stamp{
