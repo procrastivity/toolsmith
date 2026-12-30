@@ -178,6 +178,12 @@ each finding, with the optional fields `harness`, `component`, `paths` and
 `fix`. A script must read `--json`, not the text
 ([ADR-0024](../decisions/0024-the-text-of-doctor-groups-findings-by-harness.md)).
 
+When stdout is a terminal, the text has light styling: a color for each mark
+that needs one, bold headings, dim notes and blue `fix:` lines. There is no
+styling when `TERM` is `dumb`, or when `NO_COLOR` has a value that is not empty.
+Output to a pipe or a file is plain text, and `--json` never has a color
+([Terminal style](../specs/chassis.md#terminal-style)).
+
 ---
 
 ### `version`
@@ -201,4 +207,4 @@ Prints the version, the commit and the build date.
 ## See Also
 
 - [toolsmith commands](../../docs/reference/commands.md), the user summary.
-- [Chassis errors and exit codes](../specs/chassis.md).
+- [Chassis errors, exit codes and terminal style](../specs/chassis.md).
