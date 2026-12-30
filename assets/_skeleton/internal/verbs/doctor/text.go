@@ -6,7 +6,7 @@ import (
 
 	"github.com/procrastivity/toolname/internal/checks"
 	"github.com/procrastivity/toolname/internal/harness"
-	"github.com/procrastivity/toolname/internal/readout"
+	"github.com/procrastivity/toolname/internal/textui"
 )
 
 const toolName = "toolname"
@@ -15,11 +15,11 @@ const toolName = "toolname"
 // for each finding that no harness row shows. The text may leave out detail,
 // but never a target that is not healthy or a finding that fails the run
 // (C4.7).
-func textRows(targets []checks.TargetState, findings []checks.Finding) []readout.Row {
+func textRows(targets []checks.TargetState, findings []checks.Finding) []textui.Entry {
 	shown := make([]bool, len(findings))
-	harnesses := make([]readout.Harness, 0, len(targets))
+	harnesses := make([]textui.Harness, 0, len(targets))
 	for _, t := range targets {
-		h := readout.Harness{Name: t.Harness, State: string(t.State), BareInstall: t.BareInstall}
+		h := textui.Harness{Name: t.Harness, State: string(t.State), BareInstall: t.BareInstall}
 		healthy := t.State == harness.Current || t.State == harness.Missing
 		for i, f := range findings {
 			// The row of a healthy harness shows no notes, so an advisory
@@ -47,14 +47,14 @@ func textRows(targets []checks.TargetState, findings []checks.Finding) []readout
 		harnesses = append(harnesses, h)
 	}
 
-	rows := readout.HarnessRows(toolName, toolName, harnesses)
+	rows := textui.HarnessEntries(toolName, toolName, harnesses)
 	for i, f := range findings {
 		if shown[i] {
 			continue
 		}
-		row := readout.Row{Section: toolName, Name: "check", Mark: readout.Warning, Detail: f.Code, Notes: f.Notes}
+		row := textui.Entry{Section: toolName, Name: "check", Mark: textui.Warning, Detail: f.Code, Notes: f.Notes}
 		if blocks(f) {
-			row.Mark = readout.Problem
+			row.Mark = textui.Problem
 		}
 		if len(row.Notes) == 0 {
 			row.Notes = []string{f.Message}

@@ -1,8 +1,4 @@
-// Package readout renders the text output of a doctor verb: rows under section
-// headings, the notes and fixes of each row, and a one-line summary. It imports
-// only the standard library and holds no text about one tool, so another tool
-// can copy it unchanged. The tool name is always a parameter.
-package readout
+package textui
 
 import (
 	"cmp"
@@ -30,8 +26,12 @@ const (
 
 var glyphs = map[Mark]string{Info: "·", OK: "✓", Warning: "!", Problem: "✗"}
 
-// Row is one entry of the readout.
-type Row struct {
+// markColors has no color for Info.
+var markColors = map[Mark]Color{OK: Green, Warning: Yellow, Problem: Red}
+
+// Entry is one row of the readout of a doctor verb: its section, its mark, and
+// the notes and fixes under it.
+type Entry struct {
 	// Section is the heading of the row. A heading is printed each time it
 	// differs from the one of the row before.
 	Section string
@@ -50,17 +50,36 @@ const (
 	indent   = "              "
 )
 
-// Render writes the rows and then the summary to w, with one call of Write.
-// It writes home as "~" where a path starts with it. An empty home
-// changes nothing.
-func Render(w io.Writer, tool, home string, rows []Row) error {
+// RenderReadout writes the rows and then the summary to w, with one call of
+// Write. It writes home as "~" where a path starts with it. An empty home
+// changes nothing. With color, the headings are bold, the marks and the fixes
+// have a color, and the notes are dim. Without its codes, the styled text is
+// the plain text.
+func RenderReadout(w io.Writer, style Style, tool, home string, rows []Entry) error {
 	var b strings.Builder
+	// The home folder goes first: a code before a path would hide its start
+	// from tilde.
+	write := func(first, rest, text string, look Span, line string) {
+		prefix := first
+		for _, t := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+			t = strings.TrimRight(t, " \r")
+			if t == "" {
+				// No line ends with a space, and an empty line has no codes.
+				b.WriteString(strings.TrimRight(prefix, " ") + "\n")
+			} else {
+				look.Text = tilde(t, home)
+				b.WriteString(prefix + style.write(Cell{look}, line) + "\n")
+			}
+			prefix = rest
+		}
+	}
+
 	section := ""
 	problems, warnings := 0, 0
 	for _, r := range rows {
 		if r.Section != section {
 			section = r.Section
-			b.WriteString(section + "\n")
+			write("", "", section, Span{}, boldOn)
 		}
 		switch r.Mark {
 		case Problem:
@@ -68,24 +87,25 @@ func Render(w io.Writer, tool, home string, rows []Row) error {
 		case Warning:
 			warnings++
 		}
-		writeText(&b, fmt.Sprintf("  %s %-9s ", glyphs[r.Mark], r.Name), indent, r.Detail)
+		mark := style.write(Cell{{Text: glyphs[r.Mark], Color: markColors[r.Mark]}}, "")
+		write("  "+mark+tilde(fmt.Sprintf(" %-9s ", r.Name), home), indent, r.Detail, Span{}, "")
 		for _, note := range r.Notes {
 			if note = strings.TrimRight(note, "\n"); note != "" {
-				writeText(&b, indent, indent, note)
+				write(indent, indent, note, Span{}, dimOn)
 			}
 		}
 		for _, fix := range r.Fixes {
 			if fix = strings.TrimRight(fix, "\n"); fix != "" {
-				writeText(&b, indent+fixLabel, indent+strings.Repeat(" ", len(fixLabel)), fix)
+				write(indent, indent+strings.Repeat(" ", len(fixLabel)), fixLabel+fix, Span{Color: Blue}, "")
 			}
 		}
 	}
 	if len(rows) > 0 {
 		b.WriteString("\n")
 	}
-	b.WriteString(summary(tool, problems, warnings) + "\n")
+	b.WriteString(tilde(summary(tool, problems, warnings), home) + "\n")
 
-	_, err := io.WriteString(w, tilde(b.String(), home))
+	_, err := io.WriteString(w, b.String())
 	return err
 }
 
@@ -122,16 +142,6 @@ func inPath(c byte) bool {
 		c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-// writeText writes text with first before its first line and rest before each
-// other line. No line ends with a space.
-func writeText(b *strings.Builder, first, rest, text string) {
-	prefix := first
-	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
-		b.WriteString(strings.TrimRight(prefix+line, " \r") + "\n")
-		prefix = rest
-	}
-}
-
 // summary counts rows, not findings.
 func summary(tool string, problems, warnings int) string {
 	switch {
@@ -165,7 +175,7 @@ const (
 	stateMissing = "missing"
 )
 
-// harnessRowName is the name of each row that HarnessRows makes.
+// harnessRowName is the name of each row that HarnessEntries makes.
 const harnessRowName = "skills"
 
 // Harness is the state of the skills in one harness.
@@ -180,7 +190,7 @@ type Harness struct {
 	// state, for example "current" with a pending operation.
 	Blocks bool
 	Notes  []string
-	// Fix is what repairs this harness. HarnessRows uses it only for a
+	// Fix is what repairs this harness. HarnessEntries uses it only for a
 	// harness that gets a row of its own. Leave it empty when nothing does.
 	Fix string
 	// BareInstall says that the install command with no harness name reaches
@@ -188,12 +198,12 @@ type Harness struct {
 	BareInstall bool
 }
 
-// HarnessRows groups the harnesses into rows of one section, in this order:
+// HarnessEntries groups the harnesses into rows of one section, in this order:
 // one row for each harness that blocks or needs a look of its own, one row for
 // the stale harnesses, one for the current ones and one for the missing ones.
 // Within a group the order of the input stays.
-func HarnessRows(section, tool string, harnesses []Harness) []Row {
-	var rows []Row
+func HarnessEntries(section, tool string, harnesses []Harness) []Entry {
+	var rows []Entry
 	var stale, staleLabels, staleNotes, current, missing, missingLabels []string
 	bare := true // the bare install reaches every stale harness
 	for _, h := range harnesses {
@@ -219,7 +229,7 @@ func HarnessRows(section, tool string, harnesses []Harness) []Row {
 				continue
 			}
 		}
-		row := Row{Section: section, Name: harnessRowName, Mark: Warning, Detail: label + ": " + h.State, Notes: slices.Clone(h.Notes)}
+		row := Entry{Section: section, Name: harnessRowName, Mark: Warning, Detail: label + ": " + h.State, Notes: slices.Clone(h.Notes)}
 		if h.Blocks {
 			row.Mark = Problem
 		}
@@ -231,7 +241,7 @@ func HarnessRows(section, tool string, harnesses []Harness) []Row {
 	alone := len(rows) // the rows of the harnesses that are not in a group
 
 	if len(stale) > 0 {
-		row := Row{Section: section, Name: harnessRowName, Mark: Warning, Detail: group(stateStale, staleLabels), Notes: staleNotes}
+		row := Entry{Section: section, Name: harnessRowName, Mark: Warning, Detail: group(stateStale, staleLabels), Notes: staleNotes}
 		// The bare command also installs into each available harness that has
 		// no skills, so it is the fix only when no such harness can exist. It
 		// skips a harness that it does not detect, so it must reach them all.
@@ -245,7 +255,7 @@ func HarnessRows(section, tool string, harnesses []Harness) []Row {
 		rows = append(rows, row)
 	}
 	if len(current) > 0 {
-		rows = append(rows, Row{Section: section, Name: harnessRowName, Mark: OK, Detail: group(stateCurrent, current)})
+		rows = append(rows, Entry{Section: section, Name: harnessRowName, Mark: OK, Detail: group(stateCurrent, current)})
 	}
 	if len(missing) > 0 {
 		target := "<harness>"
@@ -253,7 +263,7 @@ func HarnessRows(section, tool string, harnesses []Harness) []Row {
 			target = missing[0]
 		}
 		detail := group(stateMissing, missingLabels) + " (optional: " + tool + " install " + target + ")"
-		rows = append(rows, Row{Section: section, Name: harnessRowName, Mark: Info, Detail: detail})
+		rows = append(rows, Entry{Section: section, Name: harnessRowName, Mark: Info, Detail: detail})
 	}
 	return rows
 }

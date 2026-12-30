@@ -17,8 +17,8 @@ import (
 	"github.com/procrastivity/toolname/internal/checks"
 	"github.com/procrastivity/toolname/internal/cliflags"
 	"github.com/procrastivity/toolname/internal/iostreams"
-	"github.com/procrastivity/toolname/internal/readout"
 	"github.com/procrastivity/toolname/internal/surface"
+	"github.com/procrastivity/toolname/internal/textui"
 )
 
 import "github.com/procrastivity/toolname/internal/toolnameerr"
@@ -69,7 +69,7 @@ func Command(streams *iostreams.Streams, build buildinfo.Info, root *cobra.Comma
 			if err != nil {
 				home = "" // the paths stay in full
 			}
-			if err := readout.Render(streams.Out, toolName, home, rows); err != nil {
+			if err := textui.RenderReadout(streams.Out, streams.Style, toolName, home, rows); err != nil {
 				return err
 			}
 			return findingsError(rows)
@@ -83,10 +83,10 @@ func Command(streams *iostreams.Streams, build buildinfo.Info, root *cobra.Comma
 // run, else one error that counts the rows that do, as the summary of the text
 // does. Each failing finding has a row that fails (textRows), and an
 // advisory finding never does (C4.7).
-func findingsError(rows []readout.Row) error {
+func findingsError(rows []textui.Entry) error {
 	failing := 0
 	for _, r := range rows {
-		if r.Mark == readout.Problem {
+		if r.Mark == textui.Problem {
 			failing++
 		}
 	}

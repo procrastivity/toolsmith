@@ -6,7 +6,7 @@ import (
 
 	"github.com/procrastivity/toolname/internal/checks"
 	"github.com/procrastivity/toolname/internal/harness"
-	"github.com/procrastivity/toolname/internal/readout"
+	"github.com/procrastivity/toolname/internal/textui"
 )
 
 func TestTextRows(t *testing.T) {
@@ -83,7 +83,7 @@ no issues found
 		t.Run(tc.name, func(t *testing.T) {
 			rows := textRows(tc.targets, tc.findings)
 			var b strings.Builder
-			if err := readout.Render(&b, toolName, "", rows); err != nil {
+			if err := textui.RenderReadout(&b, textui.Style{}, toolName, "", rows); err != nil {
 				t.Fatal(err)
 			}
 			if b.String() != tc.want {

@@ -98,7 +98,7 @@ In the skeleton's layout, a new target touches four places:
 `doctor` shows one text row for each group of harnesses in the same state
 (C4.7), so a new harness needs no text of its own. When one harness gets
 more than one target, for example one for each skill, join them first: give
-`readout.Harness` one entry for the harness, with the worst state, and a
+`textui.Harness` one entry for the harness, with the worst state, and a
 `Label` such as `pi (2 of 6 skills)`. Set `Component` on each finding to the
 name of its target, because each can have a file with the same name, such as
 `SKILL.md`.
