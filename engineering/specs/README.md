@@ -6,7 +6,7 @@ changes, the error handling, and the edge cases. Specs change with the
 implementation, and they link to the ADRs for the reasons. Engineers read
 a spec before they build or change a feature.
 
-- [Chassis errors and exit codes](chassis.md)
+- [Chassis errors, exit codes and terminal style](chassis.md)
 - [toolsmith check](check.md)
 - [Component ownership](component-ownership.md)
 - [Fleet audit](fleet-audit.md)

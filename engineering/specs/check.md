@@ -13,7 +13,7 @@
 **Related Documents**:
 
 - [ADR-0010](../decisions/0010-derived-conformance.md): conformance is derived from what the checker audits.
-- [Chassis errors and exit codes](chassis.md): the `check.findings-present` verdict.
+- [Chassis errors, exit codes and terminal style](chassis.md): the `check.findings-present` verdict.
 - [binary port spec](../implementation/binary-port-spec.md) and [binary parity divergences](../implementation/binary-parity-divergences.md).
 
 ---

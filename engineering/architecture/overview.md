@@ -63,7 +63,7 @@ needs no clone of this repo: `toolsmith doc` lists them, and
 
 ### Error Handling
 
-Errors follow C2.4 and C2.5 ([Chassis errors and exit codes](../specs/chassis.md)).
+Errors follow C2.4 and C2.5 ([Chassis errors, exit codes and terminal style](../specs/chassis.md)).
 
 ---
 
